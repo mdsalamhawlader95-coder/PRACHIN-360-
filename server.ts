@@ -1,0 +1,1742 @@
+import 'dotenv/config';
+import express from 'express';
+import http from 'node:http';
+import path from 'node:path';
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import { WebSocketServer, WebSocket } from 'ws';
+import { and, desc, eq, asc, sql } from 'drizzle-orm';
+import { createServer as createViteServer } from 'vite';
+import { db } from './src/db/index.ts';
+import {
+  aiAgentConfig,
+  appSettings,
+  callLogs,
+  chatMembers,
+  chatMessages,
+  chatStatuses,
+  chatThreads,
+  customServices,
+  orders,
+  products,
+  users,
+  vendors,
+  walletTransactions,
+} from './src/db/schema.ts';
+import { ensureSeedData, seedAllSupplements } from './src/db/seed.ts';
+import { ensureSaasSeed } from './src/db/saasSeed.ts';
+import { saasRouter } from './src/routes/saasRoutes.ts';
+import { routeAiRequest } from './src/lib/saas/aiRouter.ts';
+import {
+  isSuperAdminUser,
+  optionalAuth,
+  requireAuth,
+  type AuthRequest,
+} from './src/middleware/auth.ts';
+import { ai, DEFAULT_GEMINI_MODEL } from './src/lib/gemini.ts';
+
+const app = express();
+app.set('trust proxy', 1);
+app.use(express.json({ limit: '15mb' }));
+app.use('/api/saas', saasRouter);
+
+// Helper: sanitize errors
+function handleServerError(res: express.Response, err: unknown, fallbackMsg: string) {
+  console.error(fallbackMsg, err);
+  res.status(500).json({ error: fallbackMsg });
+}
+
+// Helper: ensure user row exists
+async function upsertUser(uid: string, email: string, displayName?: string) {
+  const safeName = (displayName || email.split('@')[0] || 'PRACHIN User').slice(0, 80);
+  const role = email.toLowerCase() === 'mdsalamhawlader95@gmail.com' ? 'admin' : 'customer';
+  const result = await db
+    .insert(users)
+    .values({
+      uid,
+      email,
+      displayName: safeName,
+      role,
+    })
+    .onConflictDoUpdate({
+      target: users.uid,
+      set: {
+        email,
+        updatedAt: new Date(),
+      },
+    })
+    .returning();
+  return result[0];
+}
+
+function makeSlug(raw: string): string {
+  const clean = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .trim()
+    .replace(/\s+/g, '-')
+    .slice(0, 36);
+  return `${clean || 'item'}-${crypto.randomBytes(3).toString('hex')}`;
+}
+
+function getActorUid(req: AuthRequest, bodyGuestId?: unknown): string {
+  if (req.user?.uid) return req.user.uid;
+  const headerGuest = req.headers['x-guest-id'];
+  const raw = typeof headerGuest === 'string' && headerGuest ? headerGuest : String(bodyGuestId || '');
+  const sanitized = raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+  return sanitized ? `guest_${sanitized}` : 'guest_default';
+}
+
+function sanitizeSafeUrl(raw: unknown): string {
+  const s = String(raw || '').trim().slice(0, 600);
+  if (!s) return '';
+  if (s.startsWith('/')) return s;
+  try {
+    const u = new URL(s);
+    if (u.protocol === 'http:' || u.protocol === 'https:') return u.toString();
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+function sanitizeStringArray(raw: unknown, maxLen: number, isUrl = false): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item) => (isUrl ? sanitizeSafeUrl(item) : String(item || '').trim().slice(0, 500)))
+    .filter(Boolean)
+    .slice(0, maxLen);
+}
+
+function sanitizeExtraLinks(raw: unknown): Array<{ label: string; url: string }> {
+  if (!Array.isArray(raw)) return [];
+  const out: Array<{ label: string; url: string }> = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as { label?: unknown; url?: unknown };
+    const url = sanitizeSafeUrl(obj.url);
+    if (!url) continue;
+    const label = String(obj.label || 'লিংক').trim().slice(0, 80) || 'লিংক';
+    out.push({ label, url });
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+function sanitizeLangMode(raw: unknown): 'bn' | 'en' | 'bn_en_mix' {
+  const v = String(raw || '').trim().toLowerCase();
+  if (v === 'bn' || v === 'en' || v === 'bn_en_mix') return v;
+  return 'bn_en_mix';
+}
+
+// ==================== WEBSOCKET HUB ====================
+interface WsClientMeta {
+  ws: WebSocket;
+  userUid: string;
+  displayName: string;
+  threadId: number | null;
+}
+
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server, path: '/ws' });
+const wsClients = new Set<WsClientMeta>();
+
+function broadcastPresence() {
+  const uniqueUsers = new Map<string, string>();
+  for (const c of wsClients) {
+    uniqueUsers.set(c.userUid, c.displayName);
+  }
+  const payload = JSON.stringify({
+    type: 'presence:update',
+    onlineCount: Math.max(uniqueUsers.size, 1),
+    users: Array.from(uniqueUsers.entries()).map(([uid, name]) => ({ uid, name })),
+  });
+  for (const c of wsClients) {
+    if (c.ws.readyState === WebSocket.OPEN) {
+      c.ws.send(payload);
+    }
+  }
+}
+
+function broadcastEvent(event: Record<string, unknown>, targetThreadId?: number | null) {
+  const raw = JSON.stringify(event);
+  for (const c of wsClients) {
+    if (c.ws.readyState !== WebSocket.OPEN) continue;
+    if (targetThreadId !== undefined && targetThreadId !== null) {
+      // Send thread events to everyone so thread list previews update live
+      c.ws.send(raw);
+    } else {
+      c.ws.send(raw);
+    }
+  }
+}
+
+wss.on('connection', (ws) => {
+  const meta: WsClientMeta = {
+    ws,
+    userUid: 'guest_' + crypto.randomBytes(3).toString('hex'),
+    displayName: 'ভিজিটর',
+    threadId: null,
+  };
+  wsClients.add(meta);
+  broadcastPresence();
+
+  ws.on('message', (data) => {
+    try {
+      const msg = JSON.parse(data.toString());
+      if (msg.type === 'hello') {
+        meta.userUid = String(msg.userUid || meta.userUid).slice(0, 64);
+        meta.displayName = String(msg.displayName || 'ভিজিটর').slice(0, 60);
+        broadcastPresence();
+      } else if (msg.type === 'thread:join') {
+        meta.threadId = typeof msg.threadId === 'number' ? msg.threadId : null;
+      } else if (msg.type === 'typing:update' && typeof msg.threadId === 'number') {
+        broadcastEvent({
+          type: 'typing:update',
+          threadId: msg.threadId,
+          userUid: meta.userUid,
+          displayName: meta.displayName,
+          isTyping: Boolean(msg.isTyping),
+        });
+      } else if (msg.type === 'call:signal') {
+        broadcastEvent({
+          type: 'call:signal',
+          fromUid: meta.userUid,
+          fromName: meta.displayName,
+          threadId: msg.threadId ?? null,
+          callType: msg.callType === 'video' ? 'video' : 'audio',
+          signal: msg.signal,
+        });
+      }
+    } catch {
+      // ignore malformed socket frame
+    }
+  });
+
+  ws.on('close', () => {
+    wsClients.delete(meta);
+    broadcastPresence();
+  });
+
+  ws.on('error', () => {
+    wsClients.delete(meta);
+  });
+});
+
+// ==================== BOOTSTRAP ====================
+app.get('/api/bootstrap', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeedData();
+    await ensureSaasSeed();
+    const actorUid = getActorUid(req);
+
+    const [
+      settingsRows,
+      vendorRows,
+      productRows,
+      customSvcRows,
+      threadRows,
+      statusRows,
+      callRows,
+      aiRows,
+    ] = await Promise.all([
+      db.select().from(appSettings).where(eq(appSettings.configKey, 'global')).limit(1),
+      db.select().from(vendors).orderBy(desc(vendors.createdAt)),
+      db.select().from(products).orderBy(asc(products.serialNumber), asc(products.id)),
+      db.select().from(customServices).orderBy(desc(customServices.createdAt)),
+      db.select().from(chatThreads).orderBy(desc(chatThreads.isPinned), desc(chatThreads.lastMessageAt)),
+      db.select().from(chatStatuses).orderBy(desc(chatStatuses.createdAt)).limit(30),
+      db.select().from(callLogs).orderBy(desc(callLogs.createdAt)).limit(30),
+      db.select().from(aiAgentConfig).where(eq(aiAgentConfig.configKey, 'global')).limit(1),
+    ]);
+
+    const vendorMap = new Map(vendorRows.map((v) => [v.id, v.shopNameBn]));
+    const enrichedProducts = productRows.map((p) => ({
+      ...p,
+      vendorName: (p.vendorId && vendorMap.get(p.vendorId)) || 'PRACHIN 360',
+    }));
+
+    const isAdmin = isSuperAdminUser(req.user);
+    const orderRows = isAdmin
+      ? await db.select().from(orders).orderBy(desc(orders.createdAt)).limit(100)
+      : await db
+          .select()
+          .from(orders)
+          .where(eq(orders.userUid, actorUid))
+          .orderBy(desc(orders.createdAt))
+          .limit(50);
+
+    let profile = null;
+    if (req.user?.uid) {
+      profile = await upsertUser(req.user.uid, req.user.email ?? '', req.user.name);
+    }
+
+    const txRows = await db
+      .select()
+      .from(walletTransactions)
+      .where(eq(walletTransactions.userUid, actorUid))
+      .orderBy(desc(walletTransactions.createdAt))
+      .limit(40);
+
+    // Compute guest balance dynamically if not signed in
+    let walletBalance = profile?.walletBalance ?? 12500;
+    if (!profile) {
+      for (const tx of txRows) {
+        if (tx.direction === 'credit') walletBalance += tx.amount;
+        else if (tx.direction === 'debit') walletBalance -= tx.amount + tx.fee;
+      }
+      if (walletBalance < 0) walletBalance = 0;
+    }
+
+    res.json({
+      settings: settingsRows[0] ?? {
+        appName: 'PRACHIN 360 • প্রাচীন ৩৬০',
+        companyName: 'মেসার্স প্রাচীন কেয়ার লিমিটেড',
+        hotline: '01719397864',
+        broadcastEnabled: true,
+        broadcastTitle: 'PRACHIN 360',
+        broadcastMessage: '',
+        primaryColorHex: '#8e1b31',
+        disabledServiceIds: [],
+      },
+      vendors: vendorRows,
+      products: enrichedProducts,
+      customServices: customSvcRows,
+      orders: orderRows,
+      walletBalance,
+      transactions: txRows,
+      threads: threadRows,
+      statuses: statusRows,
+      calls: callRows,
+      aiConfig: aiRows[0] ?? null,
+      profile,
+      isAdmin,
+    });
+  } catch (err) {
+    handleServerError(res, err, 'তথ্য লোড করতে সমস্যা হয়েছে। অনুগ্রহ করে পেজটি রিলোড করুন।');
+  }
+});
+
+// ==================== USER PROFILE & KYC ====================
+app.get('/api/me', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeedData();
+    const user = await upsertUser(req.user!.uid, req.user!.email ?? '', req.user!.name);
+    res.json({ profile: user, isAdmin: isSuperAdminUser(req.user) });
+  } catch (err) {
+    handleServerError(res, err, 'প্রোফাইল তথ্য লোড করা যায়নি।');
+  }
+});
+
+app.put('/api/me', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const uid = req.user!.uid;
+    const displayName = String(req.body.displayName || '').trim().slice(0, 80);
+    const phone = String(req.body.phone || '').trim().slice(0, 30);
+    const bio = String(req.body.bio || '').trim().slice(0, 200);
+    const requestKyc = Boolean(req.body.requestKyc);
+
+    await upsertUser(uid, req.user!.email ?? '', displayName || req.user!.name);
+    const updatePayload: Record<string, unknown> = { updatedAt: new Date() };
+    if (displayName) updatePayload.displayName = displayName;
+    if (phone) updatePayload.phone = phone;
+    if (bio) updatePayload.bio = bio;
+    if (requestKyc) updatePayload.kycStatus = 'Pending';
+
+    const updated = await db
+      .update(users)
+      .set(updatePayload)
+      .where(eq(users.uid, uid))
+      .returning();
+
+    res.json({ profile: updated[0] });
+  } catch (err) {
+    handleServerError(res, err, 'প্রোফাইল আপডেট করা যায়নি।');
+  }
+});
+
+// ==================== VENDORS (MULTIVENDOR) ====================
+app.get('/api/vendors', async (_req, res) => {
+  try {
+    await ensureSeedData();
+    const rows = await db.select().from(vendors).orderBy(desc(vendors.createdAt));
+    res.json({ vendors: rows });
+  } catch (err) {
+    handleServerError(res, err, 'ভেন্ডর তালিকা লোড করা যায়নি।');
+  }
+});
+
+app.post('/api/vendors', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeedData();
+    const shopNameBn = String(req.body.shopNameBn || '').trim().slice(0, 100);
+    const shopNameEn = String(req.body.shopNameEn || shopNameBn).trim().slice(0, 100);
+    const category = String(req.body.category || 'সাধারণ শপ').trim().slice(0, 80);
+    const phone = String(req.body.phone || '').trim().slice(0, 30);
+    const address = String(req.body.address || '').trim().slice(0, 160);
+    const description = String(req.body.description || '').trim().slice(0, 400);
+    const accentHex = /^#[0-9a-fA-F]{6}$/.test(String(req.body.accentHex || ''))
+      ? String(req.body.accentHex)
+      : '#0f766e';
+
+    if (!shopNameBn || !phone || !address) {
+      res.status(400).json({ error: 'দোকানের নাম, মোবাইল নম্বর এবং ঠিকানা আবশ্যক।' });
+      return;
+    }
+
+    const ownerUid = getActorUid(req, req.body.guestId);
+    const [created] = await db
+      .insert(vendors)
+      .values({
+        ownerUid,
+        slug: makeSlug(shopNameEn),
+        shopNameBn,
+        shopNameEn,
+        category,
+        phone,
+        address,
+        description,
+        verified: Boolean(req.user?.uid),
+        accentHex,
+      })
+      .returning();
+
+    // Auto-create a Chat vendor thread so buyers can message this new shop immediately!
+    const avatarText = shopNameBn.slice(0, 2);
+    const [chatThread] = await db
+      .insert(chatThreads)
+      .values({
+        slug: `vendor-${created.slug}`,
+        title: shopNameBn,
+        threadType: 'vendor',
+        subtitle: `${category} · ${address}`,
+        avatarText,
+        avatarColor: accentHex,
+        createdByUid: ownerUid,
+        lastMessageText: `${shopNameBn} স্টোরে আপনাকে স্বাগতম! যেকোনো পণ্যের জন্য মেসেজ করুন।`,
+      })
+      .returning();
+
+    if (chatThread) {
+      await db.insert(chatMessages).values({
+        threadId: chatThread.id,
+        clientMsgId: `welcome-${crypto.randomUUID()}`,
+        senderUid: ownerUid,
+        senderName: shopNameBn,
+        msgType: 'text',
+        body: `${shopNameBn} স্টোরে আপনাকে স্বাগতম! অর্ডার বা পণ্যের তথ্যের জন্য এখানে মেসেজ করুন।`,
+        status: 'sent',
+      });
+      broadcastEvent({ type: 'thread:created', thread: chatThread });
+    }
+
+    res.status(201).json({ vendor: created, thread: chatThread });
+  } catch (err) {
+    handleServerError(res, err, 'ভেন্ডর স্টোর তৈরি করা যায়নি।');
+  }
+});
+
+// ==================== PRODUCTS ====================
+app.get('/api/products', async (_req, res) => {
+  try {
+    await ensureSeedData();
+    const [productRows, vendorRows] = await Promise.all([
+      db.select().from(products).orderBy(asc(products.serialNumber), asc(products.id)),
+      db.select().from(vendors),
+    ]);
+    const vendorMap = new Map(vendorRows.map((v) => [v.id, v.shopNameBn]));
+    res.json({
+      products: productRows.map((p) => ({
+        ...p,
+        vendorName: (p.vendorId && vendorMap.get(p.vendorId)) || 'PRACHIN 360',
+      })),
+    });
+  } catch (err) {
+    handleServerError(res, err, 'পণ্য তালিকা লোড করা যায়নি।');
+  }
+});
+
+app.post('/api/products', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeedData();
+    const name = String(req.body.name || '').trim().slice(0, 140);
+    const formType = String(req.body.formType || '').trim().slice(0, 80);
+    const serialNumber = Math.max(0, Math.round(Number(req.body.serialNumber) || 0));
+    const category = String(req.body.category || 'ফুড সাপ্লিমেন্ট').trim().slice(0, 80);
+    const price = Math.max(1, Math.round(Number(req.body.price) || 0));
+    const oldPrice = Math.max(price, Math.round(Number(req.body.oldPrice) || price));
+    const discountPercent = oldPrice > price ? Math.round(((oldPrice - price) / oldPrice) * 100) : 0;
+    const shortDesc = String(req.body.shortDesc || req.body.whyBuy || '').trim().slice(0, 260);
+    const details = String(req.body.details || shortDesc).trim().slice(0, 1500);
+    const dosagePrimary = String(req.body.dosagePrimary || '').trim().slice(0, 200);
+    const dosageMax = String(req.body.dosageMax || '').trim().slice(0, 240);
+    const whyBuy = String(req.body.whyBuy || shortDesc).trim().slice(0, 300);
+    const contactName = String(req.body.contactName || 'হাকিম কবিরাজ আব্দুস সালাম').trim().slice(0, 100);
+    const contactPhone = String(req.body.contactPhone || '01758401861').trim().slice(0, 30);
+    const imageUrls = sanitizeStringArray(req.body.imageUrls, 12, true);
+    const imageDescriptions = sanitizeStringArray(req.body.imageDescriptions, 6, false);
+    const videoUrl = sanitizeSafeUrl(req.body.videoUrl);
+    const youtubeUrl = sanitizeSafeUrl(req.body.youtubeUrl);
+    const facebookUrl = sanitizeSafeUrl(req.body.facebookUrl);
+    const tiktokUrl = sanitizeSafeUrl(req.body.tiktokUrl);
+    const businessUrl = sanitizeSafeUrl(req.body.businessUrl);
+    const useDirectLinkOnly = Boolean(req.body.useDirectLinkOnly);
+    const extraLinks = sanitizeExtraLinks(req.body.extraLinks);
+    const giftNote = String(req.body.giftNote || '').trim().slice(0, 120);
+    const vendorId = req.body.vendorId ? Number(req.body.vendorId) : null;
+    const whatsappNumber = String(req.body.whatsappNumber || '8801758401861').replace(/\D/g, '').slice(0, 20);
+    const accentTone = ['emerald', 'amber', 'crimson', 'slate'].includes(req.body.accentTone)
+      ? req.body.accentTone
+      : 'emerald';
+
+    if (!name || price <= 0) {
+      res.status(400).json({ error: 'পণ্যের নাম এবং সঠিক মূল্য লিখুন।' });
+      return;
+    }
+
+    const ownerUid = getActorUid(req, req.body.guestId);
+    const providedSlug = String(req.body.slug || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 60);
+    const [created] = await db
+      .insert(products)
+      .values({
+        vendorId: vendorId && Number.isFinite(vendorId) ? vendorId : null,
+        ownerUid,
+        slug: providedSlug || makeSlug(name),
+        serialNumber,
+        name,
+        formType,
+        category,
+        price,
+        oldPrice,
+        discountPercent,
+        shortDesc,
+        details,
+        dosagePrimary,
+        dosageMax,
+        whyBuy,
+        contactName,
+        contactPhone,
+        imageUrls,
+        imageDescriptions,
+        videoUrl,
+        youtubeUrl,
+        facebookUrl,
+        tiktokUrl,
+        businessUrl,
+        useDirectLinkOnly,
+        extraLinks,
+        giftNote,
+        badgeText: discountPercent > 0 ? `${discountPercent}% ছাড়` : 'নতুন',
+        accentTone,
+        whatsappNumber: whatsappNumber || '8801758401861',
+        titleBn: String(req.body.titleBn ?? req.body.title_bn ?? name).trim().slice(0, 180),
+        titleEn: String(req.body.titleEn ?? req.body.title_en ?? '').trim().slice(0, 180),
+        formulaBn: String(req.body.formulaBn ?? req.body.formula_bn ?? '').trim().slice(0, 1000),
+        formulaEn: String(req.body.formulaEn ?? req.body.formula_en ?? '').trim().slice(0, 1000),
+        efficacyBn: String(req.body.efficacyBn ?? req.body.efficacy_bn ?? '').trim().slice(0, 1000),
+        efficacyEn: String(req.body.efficacyEn ?? req.body.efficacy_en ?? '').trim().slice(0, 1000),
+        benefitsBn: String(req.body.benefitsBn ?? req.body.benefits_bn ?? whyBuy).trim().slice(0, 1000),
+        benefitsEn: String(req.body.benefitsEn ?? req.body.benefits_en ?? '').trim().slice(0, 1000),
+        dosageEn: String(req.body.dosageEn ?? req.body.dosage_en ?? '').trim().slice(0, 400),
+        warningBn: String(req.body.warningBn ?? req.body.warning_bn ?? '').trim().slice(0, 500),
+        warningEn: String(req.body.warningEn ?? req.body.warning_en ?? '').trim().slice(0, 500),
+        displayLangMode: sanitizeLangMode(req.body.displayLangMode ?? req.body.display_lang_mode),
+        stock: Math.max(0, Math.round(Number(req.body.stock) || 50)),
+        active: req.body.active !== undefined ? Boolean(req.body.active) : true,
+      })
+      .returning();
+
+    res.status(201).json({ product: created });
+  } catch (err) {
+    handleServerError(res, err, 'নতুন পণ্য যোগ করা যায়নি।');
+  }
+});
+
+app.patch('/api/products/:id', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeedData();
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: 'সঠিক পণ্য আইডি নয়।' });
+      return;
+    }
+    const [existing] = await db.select().from(products).where(eq(products.id, id)).limit(1);
+    if (!existing) {
+      res.status(404).json({ error: 'পণ্য পাওয়া যায়নি।' });
+      return;
+    }
+
+    const patch: Record<string, unknown> = { updatedAt: new Date() };
+    const b = req.body || {};
+
+    if (typeof b.active === 'boolean') patch.active = b.active;
+    if (b.name !== undefined) {
+      const n = String(b.name).trim().slice(0, 140);
+      if (n) patch.name = n;
+    }
+    if (b.formType !== undefined) patch.formType = String(b.formType).trim().slice(0, 80);
+    if (b.category !== undefined) patch.category = String(b.category).trim().slice(0, 80);
+    if (b.serialNumber !== undefined) patch.serialNumber = Math.max(0, Math.round(Number(b.serialNumber) || 0));
+
+    const nextPrice = b.price !== undefined ? Math.max(1, Math.round(Number(b.price) || existing.price)) : existing.price;
+    const nextOldPrice = b.oldPrice !== undefined ? Math.max(nextPrice, Math.round(Number(b.oldPrice) || nextPrice)) : Math.max(nextPrice, existing.oldPrice);
+    if (b.price !== undefined || b.oldPrice !== undefined) {
+      patch.price = nextPrice;
+      patch.oldPrice = nextOldPrice;
+      const disc = nextOldPrice > nextPrice ? Math.round(((nextOldPrice - nextPrice) / nextOldPrice) * 100) : 0;
+      patch.discountPercent = b.discountPercent !== undefined ? Math.min(95, Math.max(0, Math.round(Number(b.discountPercent) || 0))) : disc;
+      patch.badgeText = Number(patch.discountPercent) > 0 ? `${patch.discountPercent}% ছাড়` : existing.badgeText === 'নতুন' ? 'নতুন' : '';
+    } else if (b.discountPercent !== undefined) {
+      const disc = Math.min(95, Math.max(0, Math.round(Number(b.discountPercent) || 0)));
+      patch.discountPercent = disc;
+      patch.badgeText = disc > 0 ? `${disc}% ছাড়` : '';
+    }
+
+    if (b.badgeText !== undefined) patch.badgeText = String(b.badgeText).trim().slice(0, 40);
+    if (b.shortDesc !== undefined) patch.shortDesc = String(b.shortDesc).trim().slice(0, 260);
+    if (b.details !== undefined) patch.details = String(b.details).trim().slice(0, 2000);
+    if (b.dosagePrimary !== undefined) patch.dosagePrimary = String(b.dosagePrimary).trim().slice(0, 200);
+    if (b.dosageMax !== undefined) patch.dosageMax = String(b.dosageMax).trim().slice(0, 240);
+    if (b.whyBuy !== undefined) {
+      const wb = String(b.whyBuy).trim().slice(0, 300);
+      patch.whyBuy = wb;
+      if (b.shortDesc === undefined) patch.shortDesc = wb;
+    }
+    if (b.contactName !== undefined) patch.contactName = String(b.contactName).trim().slice(0, 100);
+    if (b.contactPhone !== undefined) patch.contactPhone = String(b.contactPhone).trim().slice(0, 30);
+    if (b.whatsappNumber !== undefined) patch.whatsappNumber = String(b.whatsappNumber).replace(/\D/g, '').slice(0, 20) || '8801758401861';
+    if (b.giftNote !== undefined) patch.giftNote = String(b.giftNote).trim().slice(0, 120);
+    if (b.stock !== undefined) patch.stock = Math.max(0, Math.round(Number(b.stock) || 0));
+    if (['emerald', 'amber', 'crimson', 'slate'].includes(b.accentTone)) patch.accentTone = b.accentTone;
+
+    if (b.imageUrls !== undefined) patch.imageUrls = sanitizeStringArray(b.imageUrls, 12, true);
+    if (b.imageDescriptions !== undefined) patch.imageDescriptions = sanitizeStringArray(b.imageDescriptions, 6, false);
+    if (b.videoUrl !== undefined) patch.videoUrl = sanitizeSafeUrl(b.videoUrl);
+    if (b.youtubeUrl !== undefined) patch.youtubeUrl = sanitizeSafeUrl(b.youtubeUrl);
+    if (b.facebookUrl !== undefined) patch.facebookUrl = sanitizeSafeUrl(b.facebookUrl);
+    if (b.tiktokUrl !== undefined) patch.tiktokUrl = sanitizeSafeUrl(b.tiktokUrl);
+    if (b.businessUrl !== undefined) patch.businessUrl = sanitizeSafeUrl(b.businessUrl);
+    if (typeof b.useDirectLinkOnly === 'boolean') patch.useDirectLinkOnly = b.useDirectLinkOnly;
+    if (b.extraLinks !== undefined) patch.extraLinks = sanitizeExtraLinks(b.extraLinks);
+
+    if (b.titleBn !== undefined || b.title_bn !== undefined) {
+      patch.titleBn = String(b.titleBn ?? b.title_bn).trim().slice(0, 180);
+    }
+    if (b.titleEn !== undefined || b.title_en !== undefined) {
+      patch.titleEn = String(b.titleEn ?? b.title_en).trim().slice(0, 180);
+    }
+    if (b.formulaBn !== undefined || b.formula_bn !== undefined) {
+      patch.formulaBn = String(b.formulaBn ?? b.formula_bn).trim().slice(0, 1000);
+    }
+    if (b.formulaEn !== undefined || b.formula_en !== undefined) {
+      patch.formulaEn = String(b.formulaEn ?? b.formula_en).trim().slice(0, 1000);
+    }
+    if (b.efficacyBn !== undefined || b.efficacy_bn !== undefined) {
+      patch.efficacyBn = String(b.efficacyBn ?? b.efficacy_bn).trim().slice(0, 1000);
+    }
+    if (b.efficacyEn !== undefined || b.efficacy_en !== undefined) {
+      patch.efficacyEn = String(b.efficacyEn ?? b.efficacy_en).trim().slice(0, 1000);
+    }
+    if (b.benefitsBn !== undefined || b.benefits_bn !== undefined) {
+      patch.benefitsBn = String(b.benefitsBn ?? b.benefits_bn).trim().slice(0, 1000);
+    }
+    if (b.benefitsEn !== undefined || b.benefits_en !== undefined) {
+      patch.benefitsEn = String(b.benefitsEn ?? b.benefits_en).trim().slice(0, 1000);
+    }
+    if (b.dosageEn !== undefined || b.dosage_en !== undefined) {
+      patch.dosageEn = String(b.dosageEn ?? b.dosage_en).trim().slice(0, 400);
+    }
+    if (b.warningBn !== undefined || b.warning_bn !== undefined) {
+      patch.warningBn = String(b.warningBn ?? b.warning_bn).trim().slice(0, 500);
+    }
+    if (b.warningEn !== undefined || b.warning_en !== undefined) {
+      patch.warningEn = String(b.warningEn ?? b.warning_en).trim().slice(0, 500);
+    }
+    if (b.displayLangMode !== undefined || b.display_lang_mode !== undefined) {
+      patch.displayLangMode = sanitizeLangMode(b.displayLangMode ?? b.display_lang_mode);
+    }
+
+    const [updated] = await db.update(products).set(patch).where(eq(products.id, id)).returning();
+    let vendorName = 'PRACHIN 360';
+    if (updated.vendorId) {
+      const [v] = await db.select().from(vendors).where(eq(vendors.id, updated.vendorId)).limit(1);
+      if (v) vendorName = v.shopNameBn;
+    }
+
+    res.json({ product: { ...updated, vendorName } });
+  } catch (err) {
+    handleServerError(res, err, 'পণ্য আপডেট করা যায়নি।');
+  }
+});
+
+app.post('/api/products/bulk', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeedData();
+    const rawItems = Array.isArray(req.body.items) ? req.body.items : [];
+    if (rawItems.length === 0) {
+      res.status(400).json({ error: 'কমপক্ষে একটি প্রোডাক্ট তথ্য দিন।' });
+      return;
+    }
+    if (rawItems.length > 2500) {
+      res.status(400).json({ error: 'একবারে সর্বোচ্চ ২,৫০০টি প্রোডাক্ট আপডেট করা যাবে।' });
+      return;
+    }
+
+    const existingVendors = await db.select().from(vendors).limit(1);
+    const defaultVendorId = existingVendors[0]?.id ?? null;
+    const ownerUid = getActorUid(req, req.body.guestId);
+    const tones = ['emerald', 'amber', 'crimson', 'slate'] as const;
+
+    const prepared: Array<typeof products.$inferInsert> = [];
+    for (let idx = 0; idx < rawItems.length; idx++) {
+      const item = (rawItems[idx] || {}) as Record<string, unknown>;
+      const name = String(item.name || '').trim().slice(0, 140);
+      if (!name) continue;
+      const serialNumber = Math.max(0, Math.round(Number(item.serialNumber) || 0));
+      const slugBase = String(item.slug || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 60);
+        const hash = crypto.createHash('md5').update(name).digest('hex').slice(0, 8);
+        const slug =
+          slugBase ||
+          (serialNumber > 0
+            ? `supplement-${String(serialNumber).padStart(3, '0')}`
+            : `bulk-${hash}-${idx}`);
+        const price = Math.max(1, Math.round(Number(item.price) || 500));
+        const oldPrice = Math.max(price, Math.round(Number(item.oldPrice) || Math.round(price * 1.2)));
+        const discountPercent = oldPrice > price ? Math.round(((oldPrice - price) / oldPrice) * 100) : 0;
+        const formType = String(item.formType || 'ট্যাবলেট').trim().slice(0, 80);
+        const category = String(item.category || 'ফুড সাপ্লিমেন্ট').trim().slice(0, 80);
+        const details = String(item.details || '').trim().slice(0, 2000);
+        const dosagePrimary = String(item.dosagePrimary || '').trim().slice(0, 200);
+        const dosageMax = String(item.dosageMax || '').trim().slice(0, 240);
+        const whyBuy = String(item.whyBuy || item.shortDesc || '').trim().slice(0, 300);
+        const contactName = String(item.contactName || 'হাকিম কবিরাজ আব্দুস সালাম').trim().slice(0, 100);
+        const contactPhone = String(item.contactPhone || '01758401861').trim().slice(0, 30);
+        const imageUrls = Array.isArray(item.imageUrls)
+          ? sanitizeStringArray(item.imageUrls, 12, true)
+          : String(item.imageUrls || '')
+              .split(',')
+              .map((u) => sanitizeSafeUrl(u))
+              .filter(Boolean)
+              .slice(0, 12);
+        const imageDescriptions = sanitizeStringArray(item.imageDescriptions, 6, false);
+        const videoUrl = sanitizeSafeUrl(item.videoUrl);
+        const youtubeUrl = sanitizeSafeUrl(item.youtubeUrl);
+        const facebookUrl = sanitizeSafeUrl(item.facebookUrl);
+        const tiktokUrl = sanitizeSafeUrl(item.tiktokUrl);
+        const businessUrl = sanitizeSafeUrl(item.businessUrl);
+        const useDirectLinkOnly = Boolean(item.useDirectLinkOnly);
+        const extraLinks = sanitizeExtraLinks(item.extraLinks);
+        const stock = Math.max(0, Math.round(Number(item.stock ?? 100)));
+        const active = item.active === false || String(item.active).toLowerCase() === 'false' ? false : true;
+
+        prepared.push({
+          vendorId: defaultVendorId,
+          ownerUid,
+          slug,
+          serialNumber,
+          name,
+          formType,
+          category,
+          price,
+          oldPrice,
+          discountPercent,
+          shortDesc: whyBuy || details.slice(0, 160),
+          details,
+          dosagePrimary,
+          dosageMax,
+          whyBuy,
+          contactName,
+          contactPhone,
+          imageUrls,
+          imageDescriptions,
+          videoUrl,
+          youtubeUrl,
+          facebookUrl,
+          tiktokUrl,
+          businessUrl,
+          useDirectLinkOnly,
+          extraLinks,
+          giftNote: String(item.giftNote || '').trim().slice(0, 120),
+          badgeText: discountPercent > 0 ? `${discountPercent}% ছাড়` : '',
+          accentTone: tones.includes(item.accentTone as (typeof tones)[number])
+            ? (item.accentTone as string)
+            : tones[idx % tones.length],
+          whatsappNumber: '8801758401861',
+          titleBn: String(item.titleBn ?? item.title_bn ?? name).trim().slice(0, 180),
+          titleEn: String(item.titleEn ?? item.title_en ?? '').trim().slice(0, 180),
+          formulaBn: String(item.formulaBn ?? item.formula_bn ?? '').trim().slice(0, 1000),
+          formulaEn: String(item.formulaEn ?? item.formula_en ?? '').trim().slice(0, 1000),
+          efficacyBn: String(item.efficacyBn ?? item.efficacy_bn ?? '').trim().slice(0, 1000),
+          efficacyEn: String(item.efficacyEn ?? item.efficacy_en ?? '').trim().slice(0, 1000),
+          benefitsBn: String(item.benefitsBn ?? item.benefits_bn ?? whyBuy).trim().slice(0, 1000),
+          benefitsEn: String(item.benefitsEn ?? item.benefits_en ?? '').trim().slice(0, 1000),
+          dosageEn: String(item.dosageEn ?? item.dosage_en ?? '').trim().slice(0, 400),
+          warningBn: String(item.warningBn ?? item.warning_bn ?? '').trim().slice(0, 500),
+          warningEn: String(item.warningEn ?? item.warning_en ?? '').trim().slice(0, 500),
+          displayLangMode: sanitizeLangMode(item.displayLangMode ?? item.display_lang_mode ?? req.body.defaultLangMode),
+          stock,
+          active,
+          updatedAt: new Date(),
+        });
+    }
+
+    // Deduplicate by slug within batch so Postgres ON CONFLICT never hits the same row twice
+    const uniqueBySlug = new Map<string, typeof products.$inferInsert>();
+    for (const row of prepared) {
+      uniqueBySlug.set(row.slug, row);
+    }
+    const deduped = Array.from(uniqueBySlug.values());
+
+    const chunkSize = 100;
+    for (let i = 0; i < deduped.length; i += chunkSize) {
+      const chunk = deduped.slice(i, i + chunkSize);
+      await db
+        .insert(products)
+        .values(chunk)
+        .onConflictDoUpdate({
+          target: products.slug,
+          set: {
+            serialNumber: sql`excluded.serial_number`,
+            name: sql`excluded.name`,
+            formType: sql`excluded.form_type`,
+            category: sql`excluded.category`,
+            price: sql`excluded.price`,
+            oldPrice: sql`excluded.old_price`,
+            discountPercent: sql`excluded.discount_percent`,
+            shortDesc: sql`excluded.short_desc`,
+            details: sql`excluded.details`,
+            dosagePrimary: sql`excluded.dosage_primary`,
+            dosageMax: sql`excluded.dosage_max`,
+            whyBuy: sql`excluded.why_buy`,
+            contactName: sql`excluded.contact_name`,
+            contactPhone: sql`excluded.contact_phone`,
+            imageUrls: sql`CASE WHEN jsonb_array_length(excluded.image_urls) > 0 THEN excluded.image_urls ELSE ${products.imageUrls} END`,
+            imageDescriptions: sql`CASE WHEN jsonb_array_length(excluded.image_descriptions) > 0 THEN excluded.image_descriptions ELSE ${products.imageDescriptions} END`,
+            videoUrl: sql`CASE WHEN excluded.video_url <> '' THEN excluded.video_url ELSE ${products.videoUrl} END`,
+            youtubeUrl: sql`CASE WHEN excluded.youtube_url <> '' THEN excluded.youtube_url ELSE ${products.youtubeUrl} END`,
+            facebookUrl: sql`CASE WHEN excluded.facebook_url <> '' THEN excluded.facebook_url ELSE ${products.facebookUrl} END`,
+            tiktokUrl: sql`CASE WHEN excluded.tiktok_url <> '' THEN excluded.tiktok_url ELSE ${products.tiktokUrl} END`,
+            businessUrl: sql`CASE WHEN excluded.business_url <> '' THEN excluded.business_url ELSE ${products.businessUrl} END`,
+            useDirectLinkOnly: sql`excluded.use_direct_link_only`,
+            badgeText: sql`excluded.badge_text`,
+            titleBn: sql`CASE WHEN excluded.title_bn <> '' THEN excluded.title_bn ELSE ${products.titleBn} END`,
+            titleEn: sql`CASE WHEN excluded.title_en <> '' THEN excluded.title_en ELSE ${products.titleEn} END`,
+            formulaBn: sql`CASE WHEN excluded.formula_bn <> '' THEN excluded.formula_bn ELSE ${products.formulaBn} END`,
+            formulaEn: sql`CASE WHEN excluded.formula_en <> '' THEN excluded.formula_en ELSE ${products.formulaEn} END`,
+            efficacyBn: sql`CASE WHEN excluded.efficacy_bn <> '' THEN excluded.efficacy_bn ELSE ${products.efficacyBn} END`,
+            efficacyEn: sql`CASE WHEN excluded.efficacy_en <> '' THEN excluded.efficacy_en ELSE ${products.efficacyEn} END`,
+            benefitsBn: sql`CASE WHEN excluded.benefits_bn <> '' THEN excluded.benefits_bn ELSE ${products.benefitsBn} END`,
+            benefitsEn: sql`CASE WHEN excluded.benefits_en <> '' THEN excluded.benefits_en ELSE ${products.benefitsEn} END`,
+            dosageEn: sql`CASE WHEN excluded.dosage_en <> '' THEN excluded.dosage_en ELSE ${products.dosageEn} END`,
+            warningBn: sql`CASE WHEN excluded.warning_bn <> '' THEN excluded.warning_bn ELSE ${products.warningBn} END`,
+            warningEn: sql`CASE WHEN excluded.warning_en <> '' THEN excluded.warning_en ELSE ${products.warningEn} END`,
+            displayLangMode: sql`excluded.display_lang_mode`,
+            stock: sql`excluded.stock`,
+            active: sql`excluded.active`,
+            updatedAt: new Date(),
+          },
+        });
+    }
+
+    const [allRows, vendorRows] = await Promise.all([
+      db.select().from(products).orderBy(asc(products.serialNumber), asc(products.id)),
+      db.select().from(vendors),
+    ]);
+    const vendorMap = new Map(vendorRows.map((v) => [v.id, v.shopNameBn]));
+
+    res.json({
+      processed: deduped.length,
+      total: allRows.length,
+      products: allRows.map((p) => ({
+        ...p,
+        vendorName: (p.vendorId && vendorMap.get(p.vendorId)) || 'PRACHIN 360',
+      })),
+    });
+  } catch (err) {
+    handleServerError(res, err, 'বাল্ক প্রোডাক্ট আপডেট করতে সমস্যা হয়েছে।');
+  }
+});
+
+app.post('/api/products/seed-supplements', optionalAuth, async (_req, res) => {
+  try {
+    await ensureSeedData();
+    const seeded = await seedAllSupplements();
+    const [allRows, vendorRows] = await Promise.all([
+      db.select().from(products).orderBy(asc(products.serialNumber), asc(products.id)),
+      db.select().from(vendors),
+    ]);
+    const vendorMap = new Map(vendorRows.map((v) => [v.id, v.shopNameBn]));
+    res.json({
+      seeded,
+      total: allRows.length,
+      products: allRows.map((p) => ({
+        ...p,
+        vendorName: (p.vendorId && vendorMap.get(p.vendorId)) || 'PRACHIN 360',
+      })),
+    });
+  } catch (err) {
+    handleServerError(res, err, '১০০টি ফুড সাপ্লিমেন্ট সিড করা যায়নি।');
+  }
+});
+
+app.delete('/api/products/:id', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: 'সঠিক পণ্য আইডি নয়।' });
+      return;
+    }
+    const [existing] = await db.select().from(products).where(eq(products.id, id)).limit(1);
+    if (!existing) {
+      res.status(404).json({ error: 'পণ্য পাওয়া যায়নি।' });
+      return;
+    }
+    if (!isSuperAdminUser(req.user) && existing.ownerUid !== req.user!.uid) {
+      res.status(403).json({ error: 'এই পণ্য মোছার অনুমতি নেই।' });
+      return;
+    }
+    await db.delete(products).where(eq(products.id, id));
+    res.json({ deletedId: id });
+  } catch (err) {
+    handleServerError(res, err, 'পণ্য মুছে ফেলা যায়নি।');
+  }
+});
+
+// ==================== ORDERS ====================
+app.get('/api/orders', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeedData();
+    const actorUid = getActorUid(req);
+    const isAdmin = isSuperAdminUser(req.user);
+    const rows = isAdmin
+      ? await db.select().from(orders).orderBy(desc(orders.createdAt)).limit(100)
+      : await db
+          .select()
+          .from(orders)
+          .where(eq(orders.userUid, actorUid))
+          .orderBy(desc(orders.createdAt))
+          .limit(50);
+    res.json({ orders: rows });
+  } catch (err) {
+    handleServerError(res, err, 'অর্ডার তালিকা লোড করা যায়নি।');
+  }
+});
+
+app.post('/api/orders', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeedData();
+    const actorUid = getActorUid(req, req.body.guestId);
+    const productId = req.body.productId ? Number(req.body.productId) : null;
+    const quantity = Math.min(99, Math.max(1, Math.round(Number(req.body.quantity) || 1)));
+    const customerName = String(req.body.customerName || '').trim().slice(0, 100);
+    const customerPhone = String(req.body.customerPhone || '').trim().slice(0, 30);
+    const customerAge = String(req.body.customerAge || '').trim().slice(0, 15);
+    const customerAddress = String(req.body.customerAddress || '').trim().slice(0, 300);
+    const issueNote = String(req.body.issueNote || '').trim().slice(0, 400);
+    const paymentMethod = String(req.body.paymentMethod || 'Cash on Delivery').slice(0, 120);
+
+    if (!customerName || !customerPhone || !customerAddress) {
+      res.status(400).json({ error: 'নাম, মোবাইল নম্বর এবং সম্পূর্ণ ঠিকানা আবশ্যক।' });
+      return;
+    }
+
+    let productName = String(req.body.productName || 'PRACHIN পণ্য').trim().slice(0, 200);
+    let unitPrice = Math.max(1, Math.round(Number(req.body.unitPrice) || 100));
+    let vendorId: number | null = null;
+
+    if (productId && Number.isInteger(productId)) {
+      const [prod] = await db.select().from(products).where(eq(products.id, productId)).limit(1);
+      if (prod) {
+        productName = prod.name;
+        unitPrice = prod.price;
+        vendorId = prod.vendorId;
+      }
+    }
+
+    const totalPrice = unitPrice * quantity;
+    const orderCode = `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
+
+    const [created] = await db
+      .insert(orders)
+      .values({
+        orderCode,
+        userUid: actorUid,
+        productId: productId && Number.isInteger(productId) ? productId : null,
+        vendorId,
+        productName,
+        quantity,
+        unitPrice,
+        totalPrice,
+        customerName,
+        customerPhone,
+        customerAge,
+        customerAddress,
+        issueNote,
+        paymentMethod,
+        status: 'Confirmed (24-72h)',
+      })
+      .returning();
+
+    res.status(201).json({ order: created });
+  } catch (err) {
+    handleServerError(res, err, 'অর্ডার জমা দেওয়া যায়নি। আবার চেষ্টা করুন।');
+  }
+});
+
+app.patch('/api/orders/:id', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: 'সঠিক অর্ডার আইডি নয়।' });
+      return;
+    }
+
+    const [existing] = await db.select().from(orders).where(eq(orders.id, id)).limit(1);
+    if (!existing) {
+      res.status(404).json({ error: 'অর্ডার পাওয়া যায়নি।' });
+      return;
+    }
+
+    const actorUid = getActorUid(req, req.body.guestId);
+    if (!isSuperAdminUser(req.user) && existing.userUid !== actorUid) {
+      res.status(403).json({ error: 'এই অর্ডার আপডেট করার অনুমতি নেই।' });
+      return;
+    }
+
+    const allowedStatuses = ['Pending', 'Confirmed (24-72h)', 'Courier Booked', 'Delivered'];
+    const status = allowedStatuses.includes(req.body.status) ? req.body.status : existing.status;
+    const courier = typeof req.body.courier === 'string' ? req.body.courier.slice(0, 60) : existing.courier;
+    const trackingId =
+      typeof req.body.trackingId === 'string' && req.body.trackingId.trim()
+        ? req.body.trackingId.trim().slice(0, 60)
+        : courier && !existing.trackingId
+          ? `TRK-${Math.floor(10000000 + Math.random() * 89999999)}`
+          : existing.trackingId;
+
+    const [updated] = await db
+      .update(orders)
+      .set({
+        status,
+        courier,
+        trackingId,
+        updatedAt: new Date(),
+      })
+      .where(eq(orders.id, id))
+      .returning();
+
+    res.json({ order: updated });
+  } catch (err) {
+    handleServerError(res, err, 'অর্ডার স্ট্যাটাস আপডেট করা যায়নি।');
+  }
+});
+
+// ==================== WALLET & FINTECH TRANSACTIONS ====================
+app.get('/api/wallet', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeedData();
+    const actorUid = getActorUid(req);
+    const txRows = await db
+      .select()
+      .from(walletTransactions)
+      .where(eq(walletTransactions.userUid, actorUid))
+      .orderBy(desc(walletTransactions.createdAt))
+      .limit(50);
+
+    let balance = 12500;
+    if (req.user?.uid) {
+      const profile = await upsertUser(req.user.uid, req.user.email ?? '', req.user.name);
+      balance = profile.walletBalance;
+    } else {
+      for (const tx of txRows) {
+        if (tx.direction === 'credit') balance += tx.amount;
+        else if (tx.direction === 'debit') balance -= tx.amount + tx.fee;
+      }
+      if (balance < 0) balance = 0;
+    }
+
+    res.json({ balance, transactions: txRows });
+  } catch (err) {
+    handleServerError(res, err, 'ওয়ালেট তথ্য লোড করা যায়নি।');
+  }
+});
+
+app.post('/api/wallet/tx', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeedData();
+    const actorUid = getActorUid(req, req.body.guestId);
+    const txType = String(req.body.txType || 'send_money').slice(0, 40);
+    const serviceName = String(req.body.serviceName || 'লেনদেন').slice(0, 80);
+    const amount = Math.round(Number(req.body.amount) || 0);
+    const counterparty = String(req.body.counterparty || '').trim().slice(0, 100);
+    const note = String(req.body.note || '').trim().slice(0, 200);
+
+    if (amount <= 0 || amount > 500000) {
+      res.status(400).json({ error: 'সঠিক টাকার পরিমাণ লিখুন (৳১ - ৳৫,০০,০০০)।' });
+      return;
+    }
+    if (!counterparty) {
+      res.status(400).json({ error: 'প্রাপক নম্বর বা বিবরণ লিখুন।' });
+      return;
+    }
+
+    const direction =
+      txType === 'add_money' || txType === 'loan'
+        ? 'credit'
+        : txType === 'request_money'
+          ? 'request'
+          : 'debit';
+    const fee = txType === 'cash_out' ? Math.round(amount * 0.014) : txType === 'send_money' && amount > 1000 ? 5 : 0;
+    const txRef = `TXN${Date.now().toString().slice(-8)}${Math.floor(10 + Math.random() * 89)}`;
+
+    const [created] = await db
+      .insert(walletTransactions)
+      .values({
+        txRef,
+        userUid: actorUid,
+        txType,
+        serviceName,
+        direction,
+        amount,
+        fee,
+        counterparty,
+        note,
+        status: direction === 'request' ? 'Requested (Demo)' : 'Completed (Demo)',
+      })
+      .returning();
+
+    let newBalance = 12500;
+    if (req.user?.uid) {
+      await upsertUser(req.user.uid, req.user.email ?? '', req.user.name);
+      const delta = direction === 'credit' ? amount : direction === 'debit' ? -(amount + fee) : 0;
+      const [updatedUser] = await db
+        .update(users)
+        .set({
+          walletBalance: sql`GREATEST(0, ${users.walletBalance} + ${delta})`,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.uid, req.user.uid))
+        .returning();
+      newBalance = updatedUser.walletBalance;
+    } else {
+      const txRows = await db
+        .select()
+        .from(walletTransactions)
+        .where(eq(walletTransactions.userUid, actorUid));
+      for (const tx of txRows) {
+        if (tx.direction === 'credit') newBalance += tx.amount;
+        else if (tx.direction === 'debit') newBalance -= tx.amount + tx.fee;
+      }
+      if (newBalance < 0) newBalance = 0;
+    }
+
+    res.status(201).json({ transaction: created, balance: newBalance });
+  } catch (err) {
+    handleServerError(res, err, 'লেনদেন সম্পন্ন করা যায়নি।');
+  }
+});
+
+// ==================== CUSTOM SERVICES & APP SETTINGS ====================
+app.post('/api/services/custom', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    const nameBn = String(req.body.nameBn || '').trim().slice(0, 60);
+    const nameEn = String(req.body.nameEn || nameBn).trim().slice(0, 60);
+    const categoryId = String(req.body.categoryId || 'business').slice(0, 40);
+    const iconKey = String(req.body.iconKey || 'Store').slice(0, 40);
+    const url = String(req.body.url || '').trim().slice(0, 300);
+    const notes = String(req.body.notes || '').trim().slice(0, 200);
+    const badge = String(req.body.badge || '').trim().slice(0, 12);
+
+    if (!nameBn) {
+      res.status(400).json({ error: 'সার্ভিসের বাংলা নাম আবশ্যক।' });
+      return;
+    }
+
+    const ownerUid = getActorUid(req, req.body.guestId);
+    const [created] = await db
+      .insert(customServices)
+      .values({
+        ownerUid,
+        categoryId,
+        nameBn,
+        nameEn,
+        iconKey,
+        url,
+        notes,
+        serviceType: url ? 'link' : 'info',
+        badge,
+        enabled: true,
+      })
+      .returning();
+
+    res.status(201).json({ service: created });
+  } catch (err) {
+    handleServerError(res, err, 'নতুন সার্ভিস যোগ করা যায়নি।');
+  }
+});
+
+app.patch('/api/services/custom/:id', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: 'সঠিক আইডি নয়।' });
+      return;
+    }
+    const [existing] = await db.select().from(customServices).where(eq(customServices.id, id)).limit(1);
+    if (!existing) {
+      res.status(404).json({ error: 'সার্ভিস পাওয়া যায়নি।' });
+      return;
+    }
+    if (!isSuperAdminUser(req.user) && existing.ownerUid !== req.user!.uid) {
+      res.status(403).json({ error: 'অনুমতি নেই।' });
+      return;
+    }
+    const [updated] = await db
+      .update(customServices)
+      .set({ enabled: Boolean(req.body.enabled) })
+      .where(eq(customServices.id, id))
+      .returning();
+    res.json({ service: updated });
+  } catch (err) {
+    handleServerError(res, err, 'সার্ভিস আপডেট করা যায়নি।');
+  }
+});
+
+app.delete('/api/services/custom/:id', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: 'সঠিক আইডি নয়।' });
+      return;
+    }
+    const [existing] = await db.select().from(customServices).where(eq(customServices.id, id)).limit(1);
+    if (!existing) {
+      res.status(404).json({ error: 'সার্ভিস পাওয়া যায়নি।' });
+      return;
+    }
+    if (!isSuperAdminUser(req.user) && existing.ownerUid !== req.user!.uid) {
+      res.status(403).json({ error: 'অনুমতি নেই।' });
+      return;
+    }
+    await db.delete(customServices).where(eq(customServices.id, id));
+    res.json({ deletedId: id });
+  } catch (err) {
+    handleServerError(res, err, 'সার্ভিস মুছে ফেলা যায়নি।');
+  }
+});
+
+app.put('/api/settings', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    if (!isSuperAdminUser(req.user)) {
+      res.status(403).json({ error: 'সুপার অ্যাডমিন সেটিংস পরিবর্তনের অনুমতি কেবল অ্যাডমিনের আছে।' });
+      return;
+    }
+    await ensureSeedData();
+    const appName = String(req.body.appName || 'PRACHIN 360 • প্রাচীন ৩৬০').slice(0, 80);
+    const companyName = String(req.body.companyName || 'মেসার্স প্রাচীন কেয়ার লিমিটেড').slice(0, 100);
+    const hotline = String(req.body.hotline || '01719397864').slice(0, 30);
+    const broadcastEnabled = Boolean(req.body.broadcastEnabled);
+    const broadcastTitle = String(req.body.broadcastTitle || '').slice(0, 120);
+    const broadcastMessage = String(req.body.broadcastMessage || '').slice(0, 300);
+    const primaryColorHex = /^#[0-9a-fA-F]{6}$/.test(String(req.body.primaryColorHex || ''))
+      ? String(req.body.primaryColorHex)
+      : '#8e1b31';
+    const disabledServiceIds = Array.isArray(req.body.disabledServiceIds)
+      ? req.body.disabledServiceIds.map(String).slice(0, 120)
+      : [];
+
+    const [updated] = await db
+      .update(appSettings)
+      .set({
+        appName,
+        companyName,
+        hotline,
+        broadcastEnabled,
+        broadcastTitle,
+        broadcastMessage,
+        primaryColorHex,
+        disabledServiceIds,
+        updatedAt: new Date(),
+      })
+      .where(eq(appSettings.configKey, 'global'))
+      .returning();
+
+    res.json({ settings: updated });
+  } catch (err) {
+    handleServerError(res, err, 'সেটিংস সেভ করা যায়নি।');
+  }
+});
+
+// ==================== REAL-TIME CHAT ("চ্যাট") ====================
+app.get('/api/chat/threads', async (_req, res) => {
+  try {
+    await ensureSeedData();
+    const rows = await db
+      .select()
+      .from(chatThreads)
+      .orderBy(desc(chatThreads.isPinned), desc(chatThreads.lastMessageAt));
+    res.json({ threads: rows });
+  } catch (err) {
+    handleServerError(res, err, 'চ্যাট তালিকা লোড করা যায়নি।');
+  }
+});
+
+app.post('/api/chat/threads', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeedData();
+    const title = String(req.body.title || '').trim().slice(0, 80);
+    const threadType = ['direct', 'group', 'channel', 'vendor', 'support'].includes(req.body.threadType)
+      ? req.body.threadType
+      : 'group';
+    const subtitle = String(req.body.subtitle || '').trim().slice(0, 120);
+    const avatarColor = /^#[0-9a-fA-F]{6}$/.test(String(req.body.avatarColor || ''))
+      ? String(req.body.avatarColor)
+      : '#0f766e';
+
+    if (!title) {
+      res.status(400).json({ error: 'চ্যাট বা গ্রুপের নাম লিখুন।' });
+      return;
+    }
+
+    const creatorUid = getActorUid(req, req.body.guestId);
+    const creatorName = String(req.user?.name || req.body.displayName || 'আপনি').slice(0, 60);
+
+    const [created] = await db
+      .insert(chatThreads)
+      .values({
+        slug: makeSlug(title),
+        title,
+        threadType,
+        subtitle:
+          subtitle ||
+          (threadType === 'group'
+            ? 'নতুন গ্রুপ চ্যাট'
+            : threadType === 'channel'
+              ? 'ব্রডকাস্ট চ্যানেল'
+              : 'সরাসরি চ্যাট'),
+        avatarText: title.slice(0, 2),
+        avatarColor,
+        createdByUid: creatorUid,
+        lastMessageText: `${creatorName} এই চ্যাটটি শুরু করেছেন।`,
+      })
+      .returning();
+
+    await db
+      .insert(chatMembers)
+      .values({
+        threadId: created.id,
+        userUid: creatorUid,
+        displayName: creatorName,
+        role: 'owner',
+      })
+      .onConflictDoNothing();
+
+    await db.insert(chatMessages).values({
+      threadId: created.id,
+      clientMsgId: `sys-${crypto.randomUUID()}`,
+      senderUid: 'system',
+      senderName: 'সিস্টেম',
+      msgType: 'system',
+      body: `${creatorName} "${title}" তৈরি করেছেন।`,
+      status: 'read',
+    });
+
+    broadcastEvent({ type: 'thread:created', thread: created });
+    res.status(201).json({ thread: created });
+  } catch (err) {
+    handleServerError(res, err, 'নতুন চ্যাট তৈরি করা যায়নি।');
+  }
+});
+
+app.get('/api/chat/threads/:id/messages', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: 'সঠিক চ্যাট আইডি নয়।' });
+      return;
+    }
+    const rows = await db
+      .select()
+      .from(chatMessages)
+      .where(eq(chatMessages.threadId, id))
+      .orderBy(asc(chatMessages.createdAt))
+      .limit(200);
+    res.json({ messages: rows });
+  } catch (err) {
+    handleServerError(res, err, 'মেসেজ লোড করা যায়নি।');
+  }
+});
+
+app.post('/api/chat/threads/:id/messages', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    const threadId = Number(req.params.id);
+    if (!Number.isInteger(threadId)) {
+      res.status(400).json({ error: 'সঠিক চ্যাট আইডি নয়।' });
+      return;
+    }
+    const senderUid = getActorUid(req, req.body.guestId);
+    const senderName = String(req.user?.name || req.body.senderName || 'আপনি').slice(0, 60);
+    const msgType = ['text', 'audio', 'image', 'location', 'product', 'payment', 'system'].includes(
+      req.body.msgType,
+    )
+      ? req.body.msgType
+      : 'text';
+    const body = String(req.body.body || '').trim().slice(0, 2000);
+    const metaJson =
+      req.body.metaJson && typeof req.body.metaJson === 'object' ? req.body.metaJson : {};
+    const replyToId = req.body.replyToId ? Number(req.body.replyToId) : null;
+    const replySnippet = String(req.body.replySnippet || '').slice(0, 120);
+    const clientMsgId = String(req.body.clientMsgId || `msg-${crypto.randomUUID()}`).slice(0, 80);
+
+    if (!body && msgType === 'text') {
+      res.status(400).json({ error: 'মেসেজ খালি হতে পারে না।' });
+      return;
+    }
+
+    const previewText =
+      msgType === 'audio'
+        ? 'ভয়েস মেসেজ'
+        : msgType === 'image'
+          ? 'ছবি পাঠানো হয়েছে'
+          : msgType === 'location'
+            ? `লোকেশন: ${body || 'শেয়ার করা হয়েছে'}`
+            : msgType === 'product'
+              ? `পণ্য: ${body}`
+              : msgType === 'payment'
+                ? `পেমেন্ট অনুরোধ: ${body}`
+                : body;
+
+    const inserted = await db
+      .insert(chatMessages)
+      .values({
+        threadId,
+        clientMsgId,
+        senderUid,
+        senderName,
+        msgType,
+        body: body || previewText,
+        metaJson,
+        replyToId: replyToId && Number.isInteger(replyToId) ? replyToId : null,
+        replySnippet,
+        status: 'delivered',
+      })
+      .onConflictDoNothing({ target: chatMessages.clientMsgId })
+      .returning();
+
+    let message = inserted[0];
+    if (!message) {
+      const [existing] = await db
+        .select()
+        .from(chatMessages)
+        .where(eq(chatMessages.clientMsgId, clientMsgId))
+        .limit(1);
+      message = existing;
+    } else {
+      await db
+        .update(chatThreads)
+        .set({
+          lastMessageText: previewText.slice(0, 120),
+          lastMessageAt: new Date(),
+        })
+        .where(eq(chatThreads.id, threadId));
+
+      broadcastEvent({ type: 'message:new', threadId, message }, threadId);
+    }
+
+    res.status(201).json({ message });
+  } catch (err) {
+    handleServerError(res, err, 'মেসেজ পাঠানো যায়নি।');
+  }
+});
+
+// Statuses
+app.get('/api/chat/statuses', async (_req, res) => {
+  try {
+    await ensureSeedData();
+    const rows = await db.select().from(chatStatuses).orderBy(desc(chatStatuses.createdAt)).limit(30);
+    res.json({ statuses: rows });
+  } catch (err) {
+    handleServerError(res, err, 'স্ট্যাটাস লোড করা যায়নি।');
+  }
+});
+
+app.post('/api/chat/statuses', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    const content = String(req.body.content || '').trim().slice(0, 320);
+    const bgTone = /^#[0-9a-fA-F]{6}$/.test(String(req.body.bgTone || ''))
+      ? String(req.body.bgTone)
+      : '#0f766e';
+    if (!content) {
+      res.status(400).json({ error: 'স্ট্যাটাস টেক্সট লিখুন।' });
+      return;
+    }
+    const authorUid = getActorUid(req, req.body.guestId);
+    const authorName = String(req.user?.name || req.body.authorName || 'আপনি').slice(0, 60);
+
+    const [created] = await db
+      .insert(chatStatuses)
+      .values({ authorUid, authorName, content, bgTone, viewCount: 1 })
+      .returning();
+
+    broadcastEvent({ type: 'status:new', status: created });
+    res.status(201).json({ status: created });
+  } catch (err) {
+    handleServerError(res, err, 'স্ট্যাটাস পোস্ট করা যায়নি।');
+  }
+});
+
+app.post('/api/chat/statuses/:id/view', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: 'সঠিক আইডি নয়।' });
+      return;
+    }
+    const [updated] = await db
+      .update(chatStatuses)
+      .set({ viewCount: sql`${chatStatuses.viewCount} + 1` })
+      .where(eq(chatStatuses.id, id))
+      .returning();
+    res.json({ status: updated });
+  } catch (err) {
+    handleServerError(res, err, 'ভিউ আপডেট করা যায়নি।');
+  }
+});
+
+// Calls
+app.get('/api/chat/calls', async (_req, res) => {
+  try {
+    await ensureSeedData();
+    const rows = await db.select().from(callLogs).orderBy(desc(callLogs.createdAt)).limit(30);
+    res.json({ calls: rows });
+  } catch (err) {
+    handleServerError(res, err, 'কল লগ লোড করা যায়নি।');
+  }
+});
+
+app.post('/api/chat/calls', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    const callerUid = getActorUid(req, req.body.guestId);
+    const callerName = String(req.user?.name || req.body.callerName || 'আপনি').slice(0, 60);
+    const calleeName = String(req.body.calleeName || 'প্রাচীন ৩৬০ সাপোর্ট').slice(0, 80);
+    const callType = req.body.callType === 'video' ? 'video' : 'audio';
+    const durationSeconds = Math.max(0, Math.round(Number(req.body.durationSeconds) || 0));
+    const threadId = req.body.threadId ? Number(req.body.threadId) : null;
+
+    const [created] = await db
+      .insert(callLogs)
+      .values({
+        threadId: threadId && Number.isInteger(threadId) ? threadId : null,
+        callerUid,
+        callerName,
+        calleeName,
+        callType,
+        direction: 'outgoing',
+        durationSeconds,
+        status: durationSeconds > 0 ? 'Completed' : 'Cancelled',
+      })
+      .returning();
+
+    res.status(201).json({ call: created });
+  } catch (err) {
+    handleServerError(res, err, 'কল লগ সেভ করা যায়নি।');
+  }
+});
+
+// ==================== AI AGENT MANAGER (SERVER-SIDE GEMINI) ====================
+app.get('/api/ai-agent/config', async (_req, res) => {
+  try {
+    await ensureSeedData();
+    const [row] = await db
+      .select()
+      .from(aiAgentConfig)
+      .where(eq(aiAgentConfig.configKey, 'global'))
+      .limit(1);
+    res.json({ config: row ?? null });
+  } catch (err) {
+    handleServerError(res, err, 'AI এজেন্ট তথ্য লোড করা যায়নি।');
+  }
+});
+
+app.put('/api/ai-agent/config', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeedData();
+    const priceList = String(req.body.priceList || '').slice(0, 3000);
+    const ingredients = String(req.body.ingredients || '').slice(0, 2000);
+    const colorsSizes = String(req.body.colorsSizes || '').slice(0, 1000);
+    const doctorsInfo = String(req.body.doctorsInfo || '').slice(0, 2000);
+    const mediaLinks = String(req.body.mediaLinks || '').slice(0, 1000);
+    const updatedByUid = getActorUid(req, req.body.guestId);
+
+    const [updated] = await db
+      .insert(aiAgentConfig)
+      .values({
+        configKey: 'global',
+        priceList,
+        ingredients,
+        colorsSizes,
+        doctorsInfo,
+        mediaLinks,
+        updatedByUid,
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: aiAgentConfig.configKey,
+        set: {
+          priceList,
+          ingredients,
+          colorsSizes,
+          doctorsInfo,
+          mediaLinks,
+          updatedByUid,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+
+    res.json({ config: updated });
+  } catch (err) {
+    handleServerError(res, err, 'AI ট্রেনিং তথ্য সেভ করা যায়নি।');
+  }
+});
+
+app.post('/api/ai-agent/chat', async (req, res) => {
+  try {
+    await ensureSeedData();
+    const message = String(req.body.message || '').trim().slice(0, 1000);
+    if (!message) {
+      res.status(400).json({ error: 'প্রশ্ন লিখুন।' });
+      return;
+    }
+
+    const [cfg] = await db
+      .select()
+      .from(aiAgentConfig)
+      .where(eq(aiAgentConfig.configKey, 'global'))
+      .limit(1);
+    const prodRows = await db
+      .select()
+      .from(products)
+      .where(eq(products.active, true))
+      .orderBy(asc(products.serialNumber), asc(products.id))
+      .limit(120);
+    const catalogSummary = prodRows
+      .map((p) => {
+        const prefix = p.serialNumber > 0 ? `#${p.serialNumber} ` : '';
+        const form = p.formType ? ` (${p.formType})` : '';
+        const dose = p.dosagePrimary ? ` | প্রাথমিক ডোজ: ${p.dosagePrimary}` : '';
+        return `${prefix}${p.name}${form} | ৳${p.price} | ${p.details || p.shortDesc}${dose}`;
+      })
+      .join('\n');
+
+    const systemInstruction = `তুমি PRACHIN 360 (মেসার্স প্রাচীন কেয়ার লিমিটেড / প্রাচীন কেয়ার ৩৬০)-এর ভদ্র ও সহায়ক বাংলা ওয়েলকাম AI সহকারী।
+স্লোগান: "টাকা নয়, সেবাই আমাদের প্রধান লক্ষ্য"।
+কাস্টমারদের ১০০টি ফুড সাপ্লিমেন্ট এবং "প্রাচীন ৩৬০ উদ্যোক্তা কিট" (৬টি মেগা প্যাকেজ ৳১০০–৳১,২০,০০০ এবং ১০০টি সাব-সার্ভিস) থেকে সঠিক পণ্য/প্যাকেজ খুঁজে দিতে সাহায্য করো।
+একক যোগাযোগ ও পেমেন্ট নম্বর: 01758401861 (বিকাশ, নগদ, রকেট, উপায়, এবং ব্যাংক ট্রান্সফার — পরিচালনায়: হাকিম কবিরাজ আব্দুস সালাম)।
+সতর্কতা: যেকোনো ফুড সাপ্লিমেন্টের প্রাথমিক ও সর্বোচ্চ ডোজ ব্যক্তিবিশেষে ভিন্ন হতে পারে—অবশ্যই রেজিস্টার্ড চিকিৎসকের পরামর্শ অনুযায়ী গ্রহণ করতে বলবে।
+কেবল নিচের তথ্য থেকে উত্তর দেবে; সংক্ষিপ্ত, স্পষ্ট ও প্রাকৃতিক বাংলায় উত্তর দাও।
+
+প্রাচীন ৩৬০ উদ্যোক্তা কিট (মূল ৬টি মেগা প্যাকেজ):
+- সুপার মিনি স্টার্টার গাইড: ৳১০০ (পিডিএফ গাইড ও আইডিয়া সেশন)
+- মাইক্রো উদ্যোক্তা ট্রেনিং: ৳৫০০ (অনলাইন ব্যবসা ও ১ম সেলস গাইড + বেসিক সার্টিফিকেট)
+- স্টার্টআপ অনলাইন কিট: ৳২,৫০০ (ফেসবুক পেজ সেটআপ, মার্কেটিং + ভেরিফায়েড সার্টিফিকেট)
+- সাব-ডিলার স্টার্টার প্যাক: ৳১০,০০০ (স্যাম্পল কিট + অফিশিয়াল ডিলারশিপ সার্টিফিকেট)
+- জেলা এজেন্ট প্যাকেজ: ৳৩৫,০০০ (বৃহৎ স্টক, ব্র্যান্ডিং, ট্রেনিং + আইনি চুক্তি)
+- মাস্টার ডিলার ও ফ্র্যাঞ্চাইজি: ৳১,২০,০০০ (শোরুম সেটআপ, ১ বছরের মেন্টরশিপ + গোল্ডেন সার্টিফিকেট)
+এছাড়াও ৫টি ক্যাটাগরিতে ১০০টি উদ্যোক্তা সার্ভিস রয়েছে (৳১০০ থেকে ৳১,২০,০০০)।
+
+সক্রিয় ফুড সাপ্লিমেন্ট ও পণ্য তালিকা (${prodRows.length} টি):
+${catalogSummary}
+
+অতিরিক্ত ট্রেনিং তথ্য:
+দাম: ${cfg?.priceList || ''}
+উপাদান: ${cfg?.ingredients || ''}
+রং/সাইজ: ${cfg?.colorsSizes || ''}
+চিকিৎসক: ${cfg?.doctorsInfo || ''}
+লিংক ও যোগাযোগ: ${cfg?.mediaLinks || ''}`;
+
+    const routed = await routeAiRequest({
+      tenantId: 1,
+      userUid: 'prachin_public_chat',
+      taskType: 'chat_message',
+      prompt: message,
+      systemInstructionOverride: systemInstruction,
+      includeTenantCatalog: false,
+    });
+
+    if (!routed.ok) {
+      res.status(routed.status === 'blocked_quota' ? 429 : 502).json({
+        error: routed.error || 'AI সহকারীর সাথে সংযোগ করা যায়নি। অনুগ্রহ করে পরে চেষ্টা করুন।',
+      });
+      return;
+    }
+
+    res.json({
+      reply: routed.reply || 'দুঃখিত, এই মুহূর্তে উত্তর তৈরি করা যায়নি।',
+      provider: routed.provider,
+      model: routed.model,
+    });
+  } catch (err) {
+    console.error('AI Agent chat error:', err);
+    res.status(502).json({
+      error: 'AI সহকারীর সাথে সংযোগ করা যায়নি। অনুগ্রহ করে পরে চেষ্টা করুন।',
+    });
+  }
+});
+
+app.post('/api/ai-agent/post', async (req, res) => {
+  try {
+    const productName = String(req.body.productName || '').trim().slice(0, 120);
+    const offerNote = String(req.body.offerNote || '').trim().slice(0, 200);
+    if (!productName) {
+      res.status(400).json({ error: 'পণ্যের নাম লিখুন।' });
+      return;
+    }
+
+    const interaction = await ai.interactions.create({
+      model: DEFAULT_GEMINI_MODEL,
+      input: `নিচের পণ্যের জন্য একটি আকর্ষণীয়, বিশ্বাসযোগ্য এবং স্পষ্ট বাংলা ফেসবুক পোস্ট লিখে দাও।
+পণ্য: ${productName}
+অফার / তথ্য: ${offerNote || 'মানসম্মত পণ্য ও সারাদেশে ক্যাশ অন ডেলিভারি'}
+ব্র্যান্ড: PRACHIN 360 • মেসার্স প্রাচীন কেয়ার লিমিটেড (হটলাইন: 01719397864)`,
+      system_instruction: 'তুমি বাংলা ডিজিটাল মার্কেটিং কপিরাইটার। সংক্ষিপ্ত, পরিচ্ছন্ন এবং অতিরিক্ত ইমোজি ছাড়া পোস্ট লিখবে।',
+      generation_config: { thinking_level: 'low' },
+      store: false,
+    });
+
+    res.json({ post: interaction.output_text?.trim() || '' });
+  } catch (err) {
+    console.error('AI content studio error:', err);
+    res.status(502).json({ error: 'পোস্ট তৈরি করা যায়নি। পরে আবার চেষ্টা করুন।' });
+  }
+});
+
+// ==================== VITE / STATIC SERVING ====================
+async function startServer() {
+  const port = Number(process.env.PORT || 3000);
+  const isProd = process.env.NODE_ENV === 'production';
+
+  if (!isProd) {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    if (fs.existsSync(distDir)) {
+      app.use(express.static(distDir));
+      app.get('*', (_req, res) => {
+        res.sendFile(path.join(distDir, 'index.html'));
+      });
+    }
+  }
+
+  server.listen(port, '0.0.0.0', () => {
+    console.log(`PRACHIN 360 server listening on http://0.0.0.0:${port}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

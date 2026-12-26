@@ -1,0 +1,126 @@
+{
+  "entities": {
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Live Super Admin branding, theme colors, broadcast banner, floating widget, and disabled built-in service IDs synced per authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated owner UID." },
+        "appName": { "type": "string", "description": "App display title shown in header." },
+        "logoEmoji": { "type": "string", "description": "Short logo badge text or emoji." },
+        "logoUrl": { "type": "string", "description": "Optional remote logo image URL." },
+        "themeId": { "type": "string", "enum": ["emerald", "royal", "crimson", "purple", "amber", "indigo", "slate"] },
+        "customColorHex": { "type": "string", "description": "Custom brand hex color (#RRGGBB)." },
+        "useCustomColor": { "type": "boolean", "description": "Whether to use customColorHex instead of preset themeId." },
+        "broadcastEnabled": { "type": "boolean" },
+        "floatingEnabled": { "type": "boolean" },
+        "broadcastBadge": { "type": "string" },
+        "broadcastTitle": { "type": "string" },
+        "broadcastMessage": { "type": "string" },
+        "broadcastLink": { "type": "string" },
+        "disabledServiceIds": { "type": "array", "description": "Bounded list of built-in service IDs toggled off (max 100)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "appName", "themeId", "useCustomColor", "broadcastEnabled", "floatingEnabled", "createdAt", "updatedAt"]
+    },
+    "CustomCategory": {
+      "title": "CustomCategory",
+      "description": "Category created from Super Admin panel.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "titleBn": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "titleBn", "titleEn", "createdAt", "updatedAt"]
+    },
+    "CustomService": {
+      "title": "CustomService",
+      "description": "Custom service or link icon added from Super Admin panel.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "nameBn": { "type": "string" },
+        "nameEn": { "type": "string" },
+        "iconKey": { "type": "string" },
+        "url": { "type": "string" },
+        "notes": { "type": "string" },
+        "serviceType": { "type": "string", "enum": ["DEMO", "VIDEO", "LINK"] },
+        "badge": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "categoryId", "nameBn", "nameEn", "iconKey", "serviceType", "enabled", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Shop product with landing page details, video, and social links.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "price": { "type": "integer" },
+        "discount": { "type": "integer" },
+        "imageUrl": { "type": "string" },
+        "videoUrl": { "type": "string" },
+        "youtubeUrl": { "type": "string" },
+        "facebookUrl": { "type": "string" },
+        "tiktokUrl": { "type": "string" },
+        "shareLink": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "price", "discount", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order submitted from a product landing page with courier booking details.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "finalPrice": { "type": "integer" },
+        "customerName": { "type": "string" },
+        "phone": { "type": "string" },
+        "age": { "type": "string" },
+        "address": { "type": "string" },
+        "issue": { "type": "string" },
+        "status": { "type": "string", "enum": ["Pending", "Confirmed (24-72h)", "Courier Booked", "Delivered"] },
+        "courier": { "type": "string" },
+        "trackingId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "productId", "productName", "finalPrice", "customerName", "phone", "address", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/config/{configId}": {
+      "schema": { "$ref": "AppConfig" },
+      "description": "Per-user live app configuration document (configId = 'app')."
+    },
+    "/users/{userId}/custom_categories/{categoryId}": {
+      "schema": { "$ref": "CustomCategory" },
+      "description": "Per-user custom categories created in Super Admin."
+    },
+    "/users/{userId}/custom_services/{serviceId}": {
+      "schema": { "$ref": "CustomService" },
+      "description": "Per-user custom service items created in Super Admin."
+    },
+    "/users/{userId}/products/{productId}": {
+      "schema": { "$ref": "Product" },
+      "description": "Per-user published shop products and landing pages."
+    },
+    "/users/{userId}/orders/{orderId}": {
+      "schema": { "$ref": "Order" },
+      "description": "Per-user orders and courier tracking records."
+    }
+  }
+}

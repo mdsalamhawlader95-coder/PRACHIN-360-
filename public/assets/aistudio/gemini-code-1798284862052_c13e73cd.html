@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PRACHIN 360 • প্রাচীন ৩৬০</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts (Hind Siliguri for Bangla + Inter for English) -->
+    <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Hind Siliguri', 'Inter', sans-serif;
+            background-color: #f1f5f9;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .service-card {
+            transition: all 0.2s ease;
+        }
+        .service-card:hover {
+            transform: translateY(-2px);
+            background-color: #f8fafc;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.06);
+        }
+        .service-card:active {
+            transform: scale(0.95);
+        }
+        .product-card {
+            transition: all 0.2s ease;
+        }
+        .product-card:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 10px 25px rgba(16, 185, 129, 0.12);
+        }
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="text-gray-800 pb-24 md:pb-10">
+
+<!-- Top Full-Width Navigation & Header -->
+<header class="bg-gradient-to-r from-emerald-800 via-emerald-700 to-teal-600 text-white sticky top-0 z-30 shadow-lg">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
+        <div class="flex flex-wrap justify-between items-center gap-4">
+            <!-- Logo & Brand -->
+            <div class="flex items-center gap-3">
+                <div class="w-11 h-11 bg-white text-emerald-700 rounded-full flex items-center justify-center font-extrabold text-lg shadow-sm border-2 border-emerald-200 shrink-0">
+                    ৩৬০
+                </div>
+                <div>
+                    <h1 class="font-bold text-lg sm:text-xl leading-tight tracking-wide">PRACHIN 360 • প্রাচীন ৩৬০</h1>
+                    <p class="text-xs text-emerald-100 flex items-center gap-1.5">
+                        <i data-lucide="phone-call" class="w-3.5 h-3.5"></i> মেসার্স প্রাচীন কেয়ার লিমিটেড
+                    </p>
+                </div>
+            </div>
+
+            <!-- Desktop Navigation Links -->
+            <nav class="hidden md:flex items-center gap-1 bg-white/10 backdrop-blur-xs px-2 py-1.5 rounded-2xl border border-white/15">
+                <button onclick="switchTab('home')" class="px-4 py-1.5 rounded-xl text-sm font-semibold hover:bg-white/20 transition flex items-center gap-1.5">
+                    <i data-lucide="home" class="w-4 h-4"></i> হোম
+                </button>
+                <button onclick="switchTab('orders')" class="px-4 py-1.5 rounded-xl text-sm font-semibold hover:bg-white/20 transition flex items-center gap-1.5">
+                    <i data-lucide="shopping-bag" class="w-4 h-4"></i> অর্ডার
+                </button>
+                <button onclick="switchTab('chat')" class="px-4 py-1.5 rounded-xl text-sm font-semibold hover:bg-white/20 transition flex items-center gap-1.5">
+                    <i data-lucide="message-circle" class="w-4 h-4"></i> চ্যাট
+                </button>
+                <button onclick="openModal('QR স্ক্যানার / QR Scanner', 'qr')" class="px-4 py-1.5 rounded-xl text-sm font-semibold bg-amber-400 text-amber-950 hover:bg-amber-300 transition flex items-center gap-1.5 shadow-sm">
+                    <i data-lucide="qr-code" class="w-4 h-4"></i> QR স্ক্যান
+                </button>
+            </nav>
+
+            <!-- Action Buttons -->
+            <div class="flex items-center gap-2">
+                <button id="balanceBtn" onclick="toggleBalance()" class="bg-white text-emerald-700 px-3.5 py-2 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-2 shadow-sm transition-all active:scale-95 hover:bg-emerald-50">
+                    <span class="bg-emerald-100 text-emerald-700 w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center font-extrabold">৳</span>
+                    <span id="balanceText">ব্যালেন্স দেখুন</span>
+                </button>
+                <button onclick="openModal('ভিডিও সাপোর্ট / Video Demo', 'video')" class="bg-emerald-900/50 p-2.5 rounded-xl hover:bg-emerald-900/80 transition border border-white/15" title="ভিডিও ডেমো">
+                    <i data-lucide="video" class="w-4 h-4 sm:w-5 sm:h-5 text-white"></i>
+                </button>
+                <button onclick="openModal('সুপার অ্যাডমিন / Super Admin', 'admin')" class="bg-emerald-900/50 p-2.5 rounded-xl hover:bg-emerald-900/80 transition border border-white/15" title="সুপার অ্যাডমিন">
+                    <i data-lucide="shield" class="w-4 h-4 sm:w-5 sm:h-5 text-white"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+</header>
+
+<!-- Main Responsive Container -->
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-5 space-y-6">
+
+    <!-- Demo Warning Banner -->
+    <div class="bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm p-3.5 rounded-2xl flex items-start sm:items-center gap-3 shadow-sm">
+        <i data-lucide="alert-triangle" class="w-5 h-5 text-amber-600 shrink-0 mt-0.5 sm:mt-0"></i>
+        <p class="leading-relaxed">
+            <strong>ডেমো মোড:</strong> আসল টাকা, কল বা মেসেজ যায় না। আসল তথ্য লিখবেন না। /
+            <strong>Demo Mode:</strong> no real money, calls or messages. Do not enter real details.
+            <span class="ml-2 inline-block text-[11px] bg-amber-400 text-amber-950 font-bold px-2.5 py-0.5 rounded-full">DEMO</span>
+        </p>
+    </div>
+
+    <!-- Hero Search & Quick Info Bar -->
+    <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-gray-200/80 flex flex-col md:flex-row gap-4 items-center justify-between">
+        <div class="w-full md:w-2/3 relative">
+            <i data-lucide="search" class="w-5 h-5 text-gray-400 absolute left-4 top-1/2 -translate-y-1/2"></i>
+            <input id="searchInput" type="text" oninput="filterServices(this.value)" placeholder="যেকোনো সেবা খুঁজুন... (যেমন: সেন্ড মানি, ডাক্তার, কুরিয়ার, সুপার শপ)" class="w-full bg-gray-50 border border-gray-200 rounded-xl pl-12 pr-4 py-3 text-sm sm:text-base focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition">
+        </div>
+        <div class="hidden md:flex items-center gap-3 text-sm text-gray-600">
+            <span class="flex items-center gap-1.5 bg-emerald-50 text-emerald-700 px-3 py-1.5 rounded-lg font-semibold">
+                <i data-lucide="check-circle" class="w-4 h-4"></i> ১১টি ক্যাটাগরি
+            </span>
+            <span class="flex items-center gap-1.5 bg-blue-50 text-blue-700 px-3 py-1.5 rounded-lg font-semibold">
+                <i data-lucide="grid" class="w-4 h-4"></i> ৮০+ ডিজিটাল সেবা
+            </span>
+        </div>
+    </div>
+
+    <!-- Featured Products & Offers -->
+    <section>
+        <div class="flex items-center justify-between mb-3.5">
+            <h2 class="font-bold text-base sm:text-lg text-gray-800 flex items-center gap-2">
+                <i data-lucide="sparkles" class="w-5 h-5 text-amber-500"></i> পণ্য ও বিশেষ অফার / Products & Offers
+            </h2>
+            <span class="text-xs font-bold text-emerald-700 bg-emerald-100 px-3 py-1 rounded-full">৪০% পর্যন্ত ছাড়</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <!-- Product 1 -->
+            <div onclick="openOrderModal('ডাই কেয়ার প্লাস', 576, 960, 'সম্পূর্ণ অর্গানিক ফুড সাপ্লিমেন্ট। সাথে ২টি উপহার সম্পূর্ণ ফ্রি!')" class="product-card bg-white rounded-2xl p-3.5 border border-amber-200 shadow-sm cursor-pointer flex flex-col justify-between">
+                <div>
+                    <div class="h-36 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 flex flex-col items-center justify-center text-white p-4 text-center relative overflow-hidden">
+                        <span class="absolute top-2 right-2 bg-rose-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow">40% ছাড়</span>
+                        <i data-lucide="leaf" class="w-10 h-10 mb-2 text-emerald-200"></i>
+                        <span class="text-xs font-semibold leading-tight">অর্গানিক ফুড সাপ্লিমেন্ট</span>
+                    </div>
+                    <h3 class="font-bold text-base text-gray-800 mt-3 leading-tight">ডাই কেয়ার প্লাস</h3>
+                    <p class="text-xs text-gray-500 mt-1">সাথে ২টি উপহার সম্পূর্ণ ফ্রি!</p>
+                </div>
+                <div class="mt-3 pt-3 border-t border-gray-100 flex items-center justify-between">
+                    <div class="flex items-baseline gap-2">
+                        <span class="font-extrabold text-emerald-700 text-lg">৳৫৭৬</span>
+                        <span class="text-xs text-gray-400 line-through">৳৯৬০</span>
+                    </div>
+                    <button class="bg-emerald-600 text-white text-xs font-bold px-4 py-2 rounded-lg hover:bg-emerald-700 transition">অর্ডার করুন</button>
+                </div>
+            </div>
+
+            <!-- Product 2 -->
+            <div onclick="openOrderModal('প্রাচীন কালোজিরা মিক্স', 750, 1250, 'প্রাকৃতিক উপাদানে তৈরি অর্গানিক ফুড সাপ্লিমেন্ট।')" class="product-card bg-white rounded-2xl p-3.5 border border-amber-200 shadow-sm cursor-pointer flex flex-col justify-between">
+                <div>
+                    <div class="h-36 rounded-xl bg-gradient-to-br from-amber-600 to-orange-700 flex flex-col items-center justify-center text-white p-4 text-center relative overflow-hidden">
+                        <span class="absolute top-2 right-2 bg-rose-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow">40% ছাড়</span>
+                        <i data-lucide="sparkles" class="w-10 h-10 mb-2 text-amber-200"></i>
+                        <span class="text-xs font-semibold leading-tight">২টি উপহার সম্পূর্ণ ফ্রি!</span>
+                    </div>
+                    <h3 class="font-bold text-base text-gray-800 mt-3 leading-tight">প্রাচীন কালোজিরা মিক্স</h3>
+                    <p class="text-xs text-gray-500 mt-1">প্রাকৃতিক উপাদানে তৈরি অর্গানিক ফুড সাপ্লিমেন্ট</p>
+                </div>
+                <div class="mt-3 pt-3 border-t border-gray-100 flex items-center justify-between">
+                    <div class="flex items-baseline gap-2">
+                        <span class="font-extrabold text-emerald-700 text-lg">৳৭৫০</span>
+                        <span class="text-xs text-gray-400 line-through">৳১২৫০</span>
+                    </div>
+                    <button class="bg-emerald-600 text-white text-xs font-bold px-4 py-2 rounded-lg hover:bg-emerald-700 transition">অর্ডার করুন</button>
+                </div>
+            </div>
+
+            <!-- Info Banner Card 1 (Desktop visual balance) -->
+            <div onclick="openModal('সুপার অ্যাডমিন / Super Admin', 'admin')" class="hidden lg:flex product-card bg-gradient-to-br from-slate-800 to-slate-900 text-white rounded-2xl p-5 shadow-sm cursor-pointer flex-col justify-between">
+                <div>
+                    <div class="w-12 h-12 bg-white/10 rounded-xl flex items-center justify-center mb-3">
+                        <i data-lucide="shield" class="w-6 h-6 text-emerald-400"></i>
+                    </div>
+                    <h3 class="font-bold text-base">সুপার অ্যাডমিন প্যানেল</h3>
+                    <p class="text-xs text-slate-300 mt-1 leading-relaxed">সকল অর্ডার, কুরিয়ার বুকিং ও লাইভ রিপোর্ট এক জায়গা থেকে পরিচালনা করুন।</p>
+                </div>
+                <button class="mt-4 w-full bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold py-2.5 rounded-lg transition">প্যানেল দেখুন</button>
+            </div>
+
+            <!-- Info Banner Card 2 (Desktop visual balance) -->
+            <div onclick="openModal('সরাসরি চ্যাট / Chat (Demo)', 'chat')" class="hidden lg:flex product-card bg-gradient-to-br from-blue-700 to-indigo-800 text-white rounded-2xl p-5 shadow-sm cursor-pointer flex-col justify-between">
+                <div>
+                    <div class="w-12 h-12 bg-white/10 rounded-xl flex items-center justify-center mb-3">
+                        <i data-lucide="headphones" class="w-6 h-6 text-blue-200"></i>
+                    </div>
+                    <h3 class="font-bold text-base">২৪/৭ গ্রাহক সেবা</h3>
+                    <p class="text-xs text-blue-100 mt-1 leading-relaxed">যে কোনো পরামর্শ বা অর্ডারের তথ্যের জন্য সরাসরি চ্যাট করুন আমাদের সাথে।</p>
+                </div>
+                <button class="mt-4 w-full bg-white text-blue-800 hover:bg-blue-50 text-xs font-bold py-2.5 rounded-lg transition">চ্যাট শুরু করুন</button>
+            </div>
+        </div>
+    </section>
+
+    <!-- Main Services Content Area (Generated dynamically via JS) -->
+    <main id="appContent" class="space-y-6"></main>
+
+    <!-- Footer (Desktop) -->
+    <footer class="hidden md:block text-center text-xs text-gray-500 pt-6 border-t border-gray-200 mt-8">
+        <p class="font-semibold text-gray-700">© ২০২৬ PRACHIN 360 • মেসার্স প্রাচীন কেয়ার লিমিটেড</p>
+        <p class="mt-1">হটলাইন: 01719397864 | এটি একটি ডেমো ওয়েবসাইট ইন্টারফেস।</p>
+    </footer>
+</div>
+
+<!-- Mobile Bottom Navigation Bar (Hidden on Laptop/Desktop) -->
+<nav class="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 px-2 py-2 flex justify-around items-center z-40 shadow-[0_-4px_15px_rgba(0,0,0,0.06)]">
+    <button onclick="switchTab('home')" class="nav-item flex flex-col items-center text-emerald-600 font-semibold w-16">
+        <i data-lucide="home" class="w-5 h-5 mb-0.5"></i>
+        <span class="text-[10px]">হোম / Home</span>
+    </button>
+    <button onclick="switchTab('orders')" class="nav-item flex flex-col items-center text-gray-500 hover:text-emerald-600 w-16">
+        <i data-lucide="shopping-bag" class="w-5 h-5 mb-0.5"></i>
+        <span class="text-[10px]">অর্ডার / Orders</span>
+    </button>
+    <!-- Center QR Button -->
+    <div class="relative -top-5">
+        <button onclick="openModal('QR স্ক্যানার / QR Scanner', 'qr')" class="w-14 h-14 bg-gradient-to-tr from-amber-500 to-yellow-500 text-white rounded-full flex flex-col items-center justify-center shadow-lg border-4 border-white active:scale-95 transition">
+            <i data-lucide="qr-code" class="w-6 h-6"></i>
+            <span class="text-[9px] font-bold mt-0.5">QR</span>
+        </button>
+    </div>
+    <button onclick="switchTab('chat')" class="nav-item flex flex-col items-center text-gray-500 hover:text-emerald-600 w-16">
+        <i data-lucide="message-circle" class="w-5 h-5 mb-0.5"></i>
+        <span class="text-[10px]">চ্যাট / Chat</span>
+    </button>
+    <button onclick="switchTab('settings')" class="nav-item flex flex-col items-center text-gray-500 hover:text-emerald-600 w-16">
+        <i data-lucide="settings" class="w-5 h-5 mb-0.5"></i>
+        <span class="text-[10px]">সেটিং / Settings</span>
+    </button>
+</nav>
+
+<!-- Interactive Modal -->
+<div id="featureModal" class="fixed inset-0 bg-black/60 backdrop-blur-xs hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-2xl w-full max-w-md overflow-hidden shadow-2xl transform transition-all max-h-[90vh] flex flex-col">
+        <div class="bg-emerald-700 text-white px-5 py-3.5 flex justify-between items-center shrink-0">
+            <h3 id="modalTitle" class="font-bold text-base">সার্ভিস</h3>
+            <button onclick="closeModal()" class="text-white/80 hover:text-white transition">
+                <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+        </div>
+        <div id="modalBody" class="p-5 overflow-y-auto">
+            <!-- Dynamic Content -->
+        </div>
+        <div class="px-5 py-3 bg-gray-50 border-t flex justify-end shrink-0">
+            <button onclick="closeModal()" class="bg-emerald-600 text-white px-6 py-2 rounded-lg text-sm font-semibold hover:bg-emerald-700 transition">
+                বন্ধ করুন / Close
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Complete Data
+    const categories = [
+        {
+            title: "লেনদেন / Money",
+            color: "text-emerald-700",
+            bg: "bg-emerald-50",
+            items: [
+                { bn: "পেমেন্ট গেটওয়ে", en: "Payment Gateway", icon: "landmark", badge: "ATM" },
+                { bn: "সেন্ড মানি", en: "Send Money", icon: "send" },
+                { bn: "রিচার্জ", en: "Recharge", icon: "smartphone" },
+                { bn: "ক্যাশ আউট", en: "Cash Out", icon: "banknote" },
+                { bn: "পেমেন্ট", en: "Payment", icon: "credit-card" },
+                { bn: "অ্যাড মানি", en: "Add Money", icon: "plus-circle" },
+                { bn: "পে বিল", en: "Pay Bill", icon: "receipt" },
+                { bn: "ফান্ড ট্রান্সফার", en: "Fund Transfer", icon: "arrow-left-right" },
+                { bn: "রেমিট্যান্স", en: "Remittance", icon: "globe" },
+                { bn: "সেভিংস", en: "Savings", icon: "piggy-bank" },
+                { bn: "লোন", en: "Loan", icon: "hand-coins" },
+                { bn: "ইন্স্যুরেন্স", en: "Insurance", icon: "shield-check" },
+                { bn: "ডোনেশন", en: "Donation", icon: "heart-handshake" }
+            ]
+        },
+        {
+            title: "ব্যবসা / Business",
+            color: "text-blue-700",
+            bg: "bg-blue-50",
+            items: [
+                { bn: "সুপার অ্যাডমিন", en: "Super Admin", icon: "shield", type: "admin" },
+                { bn: "প্রাচীন সুপার শপ", en: "Super Shop", icon: "shopping-bag" },
+                { bn: "ওয়েবসাইট", en: "Website", icon: "layout" },
+                { bn: "ল্যান্ডিং পেজ", en: "Landing Page", icon: "file-code" },
+                { bn: "কুরিয়ার", en: "Courier", icon: "truck" },
+                { bn: "উদ্যোক্তা", en: "Entrepreneur", icon: "briefcase" },
+                { bn: "ডিলার", en: "Dealer", icon: "store", badge: "24" },
+                { bn: "বাজার", en: "Grocery", icon: "shopping-cart" },
+                { bn: "জমি কেনাবেচা", en: "Land Buy/Sell", icon: "map-pin" },
+                { bn: "লিংক শেয়ার", en: "Share Link", icon: "share-2" }
+            ]
+        },
+        {
+            title: "স্বাস্থ্য / Health",
+            color: "text-rose-700",
+            bg: "bg-rose-50",
+            items: [
+                { bn: "ডাক্তার সিরিয়াল", en: "Doctor Serial", icon: "stethoscope" },
+                { bn: "টেস্ট", en: "Lab Test", icon: "flask-conical" },
+                { bn: "ইউনানী", en: "Unani", icon: "leaf" },
+                { bn: "আয়ুর্বেদিক", en: "Ayurvedic", icon: "sprout" },
+                { bn: "হোমিও", en: "Homeo", icon: "droplets" },
+                { bn: "এলোপ্যাথি", en: "Allopathy", icon: "pill" },
+                { bn: "হাকিম কবিরাজ", en: "Hakim Kabiraj", icon: "flower-2" }
+            ]
+        },
+        {
+            title: "যোগাযোগ ও অন্যান্য / Contact & More",
+            color: "text-indigo-700",
+            bg: "bg-indigo-50",
+            items: [
+                { bn: "চ্যাট", en: "Chat", icon: "message-circle", type: "chat" },
+                { bn: "অডিও কল", en: "Audio Call", icon: "phone" },
+                { bn: "ভিডিও কল", en: "Video Call", icon: "video", type: "video" },
+                { bn: "SMS", en: "SMS", icon: "message-square" },
+                { bn: "মাস্টার নাও", en: "Get a Tutor", icon: "graduation-cap" },
+                { bn: "কার্টুন", en: "Cartoon", icon: "tv", type: "video" },
+                { bn: "গেমস", en: "Games", icon: "gamepad-2" },
+                { bn: "রেফার", en: "Refer", icon: "users" },
+                { bn: "চাকরি", en: "Jobs", icon: "briefcase" },
+                { bn: "AI এজেন্ট", en: "AI Agent", icon: "bot" },
+                { bn: "ক্যালকুলেটর", en: "Calculator", icon: "calculator", type: "calc" }
+            ]
+        },
+        {
+            title: "আরও লেনদেন / More Money",
+            color: "text-teal-700",
+            bg: "bg-teal-50",
+            items: [
+                { bn: "টাকা অনুরোধ", en: "Request Money", icon: "arrow-down-left" },
+                { bn: "পে-লেটার", en: "Pay Later", icon: "clock" },
+                { bn: "এডুকেশন ফি", en: "Education Fee", icon: "book-open" },
+                { bn: "মাইক্রোফাইন্যান্স", en: "Microfinance", icon: "building-2" },
+                { bn: "বিডি ট্যাক্স", en: "BD Tax", icon: "file-text" },
+                { bn: "রিচার্জ প্ল্যান", en: "Recharge Plan", icon: "smartphone-charging" },
+                { bn: "বান্ডেল", en: "Bundle", icon: "package" },
+                { bn: "সাবস্ক্রিপশন", en: "Subscription", icon: "refresh-cw" }
+            ]
+        },
+        {
+            title: "ভ্রমণ / Travel",
+            color: "text-sky-700",
+            bg: "bg-sky-50",
+            items: [
+                { bn: "টিকেট ও ট্রাভেল", en: "Ticket", icon: "ticket" },
+                { bn: "রেলওয়ে", en: "Railway", icon: "train" },
+                { bn: "টোল ও মেট্রোরেল", en: "Toll & Metro", icon: "tram-front" },
+                { bn: "হোটেল বুকিং", en: "Hotel", icon: "hotel" },
+                { bn: "রাইড", en: "Ride", icon: "car" }
+            ]
+        },
+        {
+            title: "আমার হিসাব / My Account",
+            color: "text-purple-700",
+            bg: "bg-purple-50",
+            items: [
+                { bn: "স্টেটমেন্ট", en: "Statement", icon: "file-spreadsheet" },
+                { bn: "লিমিট", en: "Limit", icon: "gauge" },
+                { bn: "একাউন্ট", en: "Open Account", icon: "user-check", badge: "KYC" },
+                { bn: "নমিনি", en: "Nominee", icon: "user-plus" },
+                { bn: "অফার", en: "Offers", icon: "tag" },
+                { bn: "কুপন", en: "Coupon", icon: "ticket-percent" },
+                { bn: "ভাউচার", en: "Voucher", icon: "gift" },
+                { bn: "রিওয়ার্ড", en: "Rewards", icon: "award" },
+                { bn: "গ্রাহক সেবা", en: "Support", icon: "headphones" },
+                { bn: "ম্যাপ", en: "Map", icon: "map" }
+            ]
+        },
+        {
+            title: "সোশ্যাল ও শেখা / Social & Learn",
+            color: "text-orange-700",
+            bg: "bg-orange-50",
+            items: [
+                { bn: "স্ট্যাটাস", en: "Status", icon: "circle-dot" },
+                { bn: "ফিড", en: "Feed", icon: "rss" },
+                { bn: "রিলস", en: "Reels", icon: "clapperboard", type: "video" },
+                { bn: "ইসলামিক", en: "Islamic", icon: "moon-star" },
+                { bn: "লার্নিং সেন্টার", en: "Learning", icon: "school" },
+                { bn: "বৃক্ষরোপণ", en: "Tree Planting", icon: "trees" },
+                { bn: "বিনিয়োগ শিক্ষা", en: "Invest Lessons", icon: "trending-up" }
+            ]
+        },
+        {
+            title: "নতুন / New",
+            color: "text-cyan-700",
+            bg: "bg-cyan-50",
+            items: [
+                { bn: "ভয়েস কমান্ড", en: "Voice Command", icon: "mic" },
+                { bn: "প্রতারণা সতর্কতা", en: "Scam Alert", icon: "shield-alert" },
+                { bn: "সঞ্চয় লক্ষ্য", en: "Saving Goal", icon: "target" },
+                { bn: "বিল ভাগ", en: "Split Bill", icon: "users-round" }
+            ]
+        },
+        {
+            title: "জরুরি ও কৃষি / Emergency & Agro",
+            color: "text-red-700",
+            bg: "bg-red-50",
+            items: [
+                { bn: "জরুরি সেবা", en: "Emergency", icon: "siren", badge: "SOS" },
+                { bn: "অ্যাম্বুলেন্স", en: "Ambulance", icon: "ambulance" },
+                { bn: "রক্তদান", en: "Blood Donate", icon: "droplet" },
+                { bn: "কৃষি সেবা", en: "Agro Service", icon: "wheat" }
+            ]
+        },
+        {
+            title: "সহায়তা ও ব্যবসা / Support & Training",
+            color: "text-slate-700",
+            bg: "bg-slate-100",
+            items: [
+                { bn: "ফর্মুলা প্রশিক্ষণ", en: "Training", icon: "graduation-cap" },
+                { bn: "হাসপাতাল ও ল্যাব", en: "Hospital & Lab", icon: "hospital" },
+                { bn: "আইন সহায়তা", en: "Legal Help", icon: "scale" },
+                { bn: "সাংবাদিক", en: "Journalist", icon: "newspaper" },
+                { bn: "শেয়ার করো", en: "Share App", icon: "share" },
+                { bn: "ক্যামেরা", en: "Camera", icon: "camera" }
+            ]
+        }
+    ];
+
+    let demoOrders = [];
+
+    // Render responsive grids: 4 cols mobile, 6 cols tablet, 8 cols desktop
+    function renderApp(filterText = "") {
+        const container = document.getElementById('appContent');
+        container.innerHTML = '';
+        const query = filterText.trim().toLowerCase();
+
+        categories.forEach(cat => {
+            const matchedItems = cat.items.filter(item =>
+                !query ||
+                item.bn.toLowerCase().includes(query) ||
+                item.en.toLowerCase().includes(query)
+            );
+
+            if (matchedItems.length === 0) return;
+
+            const section = document.createElement('section');
+            section.className = "bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-gray-200/70";
+
+            const header = `
+                <div class="flex items-center justify-between mb-4 border-b border-gray-100 pb-2.5">
+                    <h2 class="font-bold text-base sm:text-lg ${cat.color}">${cat.title}</h2>
+                    <span class="text-xs text-gray-500 bg-gray-100 px-2.5 py-0.5 rounded-full font-semibold">${matchedItems.length} টি সেবা</span>
+                </div>
+            `;
+
+            const grid = document.createElement('div');
+            grid.className = "grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-8 gap-y-5 gap-x-3";
+
+            matchedItems.forEach(item => {
+                const badgeHtml = item.badge
+                    ? `<span class="absolute -top-1.5 -right-1.5 bg-rose-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full shadow-sm">${item.badge}</span>`
+                    : '';
+
+                const videoDot = item.type === 'video'
+                    ? `<span class="absolute -top-1.5 -left-1.5 bg-emerald-500 text-white text-[8px] font-bold px-1.5 py-0.5 rounded-full shadow-sm">▶</span>`
+                    : '';
+
+                const card = document.createElement('button');
+                card.className = "service-card flex flex-col items-center text-center p-2 rounded-2xl border border-transparent hover:border-gray-200";
+                card.onclick = () => openModal(`${item.bn} / ${item.en}`, item.type || 'demo');
+                card.innerHTML = `
+                    <div class="relative w-12 h-12 sm:w-14 sm:h-14 ${cat.bg} ${cat.color} rounded-2xl flex items-center justify-center mb-2 shadow-xs border border-black/5">
+                        ${badgeHtml}
+                        ${videoDot}
+                        <i data-lucide="${item.icon}" class="w-6 h-6 sm:w-7 sm:h-7"></i>
+                    </div>
+                    <span class="text-xs sm:text-sm font-semibold text-gray-800 leading-tight line-clamp-1">${item.bn}</span>
+                    <span class="text-[10px] text-gray-400 leading-tight line-clamp-1 mt-0.5">${item.en}</span>
+                `;
+                grid.appendChild(card);
+            });
+
+            section.innerHTML = header;
+            section.appendChild(grid);
+            container.appendChild(section);
+        });
+
+        lucide.createIcons();
+    }
+
+    function filterServices(val) {
+        renderApp(val);
+    }
+
+    let balanceVisible = false;
+    function toggleBalance() {
+        const text = document.getElementById('balanceText');
+        balanceVisible = !balanceVisible;
+        if (balanceVisible) {
+            text.innerText = "৳ ১২,৫০০.০০";
+            setTimeout(() => {
+                balanceVisible = false;
+                text.innerText = "ব্যালেন্স দেখুন";
+            }, 4000);
+        } else {
+            text.innerText = "ব্যালেন্স দেখুন";
+        }
+    }
+
+    function openOrderModal(name, price, oldPrice, desc) {
+        const modal = document.getElementById('featureModal');
+        document.getElementById('modalTitle').innerText = `অর্ডার: ${name}`;
+        document.getElementById('modalBody').innerHTML = `
+            <div class="text-left space-y-3">
+                <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5">
+                    <div class="font-bold text-emerald-800 text-base">${name}</div>
+                    <div class="text-xs text-emerald-700 mt-1">${desc}</div>
+                    <div class="mt-2 flex items-baseline gap-2">
+                        <span class="font-extrabold text-emerald-700 text-lg">৳${price}</span>
+                        <span class="text-xs text-gray-400 line-through">৳${oldPrice}</span>
+                    </div>
+                </div>
+                <form onsubmit="submitDemoOrder(event, '${name}', ${price})" class="space-y-3">
+                    <input required name="cname" placeholder="আপনার নাম (ডেমো)" class="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <input required name="cphone" placeholder="মোবাইল নাম্বার (ডেমো)" class="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <input name="cage" placeholder="বয়স (ঐচ্ছিক)" class="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <textarea required name="caddress" rows="2" placeholder="সম্পূর্ণ ঠিকানা (ডেমো)" class="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
+                    <input name="cissue" placeholder="সমস্যা / নোট (ঐচ্ছিক)" class="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <button type="submit" class="w-full bg-emerald-600 text-white font-bold py-3 rounded-xl text-sm hover:bg-emerald-700 transition">
+                        ডেমো অর্ডার কনফার্ম করুন
+                    </button>
+                </form>
+            </div>
+        `;
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        lucide.createIcons();
+    }
+
+    function submitDemoOrder(e, productName, price) {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const order = {
+            id: "ORD-" + Math.floor(100000 + Math.random() * 900000),
+            productName,
+            price,
+            customerName: fd.get('cname'),
+            phone: fd.get('cphone'),
+            address: fd.get('caddress'),
+            status: "Pending (Demo)"
+        };
+        demoOrders.unshift(order);
+        document.getElementById('modalBody').innerHTML = `
+            <div class="text-center py-4">
+                <div class="w-16 h-16 mx-auto bg-emerald-100 text-emerald-700 rounded-full flex items-center justify-center mb-3">
+                    <i data-lucide="check-circle-2" class="w-9 h-9"></i>
+                </div>
+                <h4 class="font-bold text-gray-800 text-lg mb-1">ডেমো অর্ডার সফল হয়েছে!</h4>
+                <p class="text-sm text-gray-500 mb-3">অর্ডার আইডি: <strong>${order.id}</strong></p>
+                <p class="text-xs text-amber-800 bg-amber-50 p-3 rounded-xl border border-amber-200">
+                    এটি শুধুমাত্র ডেমো প্রিভিউ। 'অর্ডার' ট্যাবে আপনার ডেমো অর্ডারটি দেখতে পাবেন।
+                </p>
+            </div>
+        `;
+        lucide.createIcons();
+    }
+
+    function openModal(title, type) {
+        const modal = document.getElementById('featureModal');
+        const modalTitle = document.getElementById('modalTitle');
+        const modalBody = document.getElementById('modalBody');
+
+        modalTitle.innerText = title;
+
+        if (type === 'video') {
+            modalBody.innerHTML = `
+                <div class="rounded-xl overflow-hidden bg-black mb-3 shadow-inner">
+                    <video class="w-full h-56 object-cover" controls autoplay muted playsinline>
+                        <source src="https://www.w3schools.com/html/mov_bbb.mp4" type="video/mp4">
+                        আপনার ব্রাউজার ভিডিও সাপোর্ট করে না।
+                    </video>
+                </div>
+                <p class="text-xs text-gray-600 text-center">ভিডিও সাপোর্ট ডেমো চালু রয়েছে।</p>
+            `;
+        } else if (type === 'qr') {
+            modalBody.innerHTML = `
+                <div class="text-center py-2">
+                    <div class="w-44 h-44 mx-auto border-4 border-dashed border-amber-500 rounded-2xl flex flex-col items-center justify-center bg-amber-50 mb-3">
+                        <i data-lucide="qr-code" class="w-20 h-20 text-amber-600 animate-pulse"></i>
+                        <span class="text-xs text-amber-700 font-bold mt-2">ক্যামেরা ডেমো</span>
+                    </div>
+                    <p class="text-sm text-gray-600">যেকোনো QR কোড স্ক্যান করার জন্য এখানে ডেমো ইন্টারফেস দেওয়া হয়েছে।</p>
+                </div>
+            `;
+        } else if (type === 'admin') {
+            modalBody.innerHTML = `
+                <div class="text-left space-y-3 text-sm">
+                    <div class="bg-slate-800 text-white p-4 rounded-xl">
+                        <div class="font-bold text-base">সুপার অ্যাডমিন প্যানেল</div>
+                        <div class="text-slate-300 text-xs mt-0.5">PRACHIN 360 • Live & Demo Control</div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div class="bg-emerald-50 border border-emerald-200 p-3 rounded-xl text-center">
+                            <div class="font-extrabold text-emerald-700 text-2xl">${demoOrders.length}</div>
+                            <div class="text-emerald-800 font-medium text-xs">ডেমো অর্ডার</div>
+                        </div>
+                        <div class="bg-blue-50 border border-blue-200 p-3 rounded-xl text-center">
+                            <div class="font-extrabold text-blue-700 text-2xl">২</div>
+                            <div class="text-blue-800 font-medium text-xs">অ্যাক্টিভ পণ্য</div>
+                        </div>
+                    </div>
+                    <p class="text-xs text-gray-500 leading-relaxed">
+                        লাইভ Firebase ডাটাবেজের সাথে যুক্ত করলে এখানে রিয়েল-টাইম অর্ডার, কুরিয়ার বুকিং ও ব্র্যান্ডিং কন্ট্রোল কাজ করবে।
+                    </p>
+                </div>
+            `;
+        } else if (type === 'chat') {
+            modalBody.innerHTML = `
+                <div class="space-y-3 text-sm text-left">
+                    <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3">
+                        <span class="font-bold text-emerald-800">সাপোর্ট (ডেমো):</span> আসসালামু আলাইকুম! প্রাচীন ৩৬০-এ আপনাকে স্বাগতম। কীভাবে সাহায্য করতে পারি?
+                    </div>
+                    <div class="flex gap-2">
+                        <input id="chatMsgInput" type="text" placeholder="মেসেজ লিখুন..." class="flex-1 border rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        <button onclick="sendDemoChat()" class="bg-emerald-600 text-white px-4 py-2 rounded-xl font-bold hover:bg-emerald-700">পাঠান</button>
+                    </div>
+                    <div id="chatLog" class="space-y-2 mt-2"></div>
+                </div>
+            `;
+        } else if (type === 'calc') {
+            modalBody.innerHTML = `
+                <div class="space-y-3">
+                    <input id="calcDisplay" type="text" readonly class="w-full text-right text-2xl font-bold bg-gray-100 rounded-xl p-3.5 border" value="0">
+                    <div class="grid grid-cols-4 gap-2 text-base font-bold">
+                        ${['7','8','9','/','4','5','6','*','1','2','3','-','C','0','=','+'].map(k =>
+                            `<button onclick="calcPress('${k}')" class="bg-gray-100 hover:bg-emerald-100 py-3 rounded-xl border transition">${k}</button>`
+                        ).join('')}
+                    </div>
+                </div>
+            `;
+        } else if (type === 'orders_list') {
+            if (demoOrders.length === 0) {
+                modalBody.innerHTML = `<p class="text-sm text-gray-500 text-center py-6">এখনও কোনো ডেমো অর্ডার নেই। উপরের পণ্য কার্ডে ক্লিক করে একটি ডেমো অর্ডার করুন।</p>`;
+            } else {
+                modalBody.innerHTML = `<div class="space-y-2.5 text-left text-sm">` + demoOrders.map(o => `
+                    <div class="border rounded-xl p-3 bg-gray-50">
+                        <div class="flex justify-between font-bold text-gray-800">
+                            <span>${o.productName}</span>
+                            <span class="text-emerald-700">৳${o.price}</span>
+                        </div>
+                        <div class="text-gray-500 text-xs mt-1">আইডি: ${o.id} • ${o.customerName}</div>
+                        <span class="inline-block mt-1.5 bg-amber-100 text-amber-800 text-[11px] font-semibold px-2.5 py-0.5 rounded-full">${o.status}</span>
+                    </div>
+                `).join('') + `</div>`;
+            }
+        } else {
+            modalBody.innerHTML = `
+                <div class="text-center py-3">
+                    <div class="w-16 h-16 mx-auto bg-emerald-100 text-emerald-700 rounded-full flex items-center justify-center mb-3">
+                        <i data-lucide="check-circle-2" class="w-9 h-9"></i>
+                    </div>
+                    <h4 class="font-bold text-gray-800 text-lg mb-1">${title}</h4>
+                    <p class="text-sm text-gray-500 leading-relaxed">
+                        এটি একটি ডেমো স্ক্রিন। এখানে আসল টাকা, কল বা মেসেজ যায় না।
+                    </p>
+                </div>
+            `;
+        }
+
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        lucide.createIcons();
+    }
+
+    function sendDemoChat() {
+        const input = document.getElementById('chatMsgInput');
+        const log = document.getElementById('chatLog');
+        if (!input || !input.value.trim()) return;
+        const div = document.createElement('div');
+        div.className = "bg-blue-50 border border-blue-200 rounded-xl p-2.5 text-right text-sm";
+        div.innerHTML = `<span class="font-bold text-blue-800">আপনি:</span> ${input.value.trim()}`;
+        log.appendChild(div);
+        input.value = "";
+    }
+
+    let calcVal = "";
+    function calcPress(k) {
+        const d = document.getElementById('calcDisplay');
+        if (!d) return;
+        if (k === 'C') { calcVal = ""; d.value = "0"; return; }
+        if (k === '=') {
+            try { calcVal = String(Function('"use strict";return (' + calcVal + ')')()); d.value = calcVal; }
+            catch { calcVal = ""; d.value = "Error"; }
+            return;
+        }
+        calcVal += k;
+        d.value = calcVal;
+    }
+
+    function closeModal() {
+        const modal = document.getElementById('featureModal');
+        const modalBody = document.getElementById('modalBody');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        modalBody.innerHTML = '';
+    }
+
+    function switchTab(tabName) {
+        if (tabName === 'home') {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else if (tabName === 'orders') {
+            openModal("ডেমো অর্ডার তালিকা / Orders", "orders_list");
+        } else if (tabName === 'chat') {
+            openModal("সরাসরি চ্যাট / Chat (Demo)", "chat");
+        } else if (tabName === 'settings') {
+            openModal("সেটিং / Settings", "admin");
+        }
+    }
+
+    renderApp();
+</script>
+</body>
+</html>

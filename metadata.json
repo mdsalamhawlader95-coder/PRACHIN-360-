@@ -1,0 +1,6 @@
+{
+  "name": "PRACHIN 360",
+  "description": "PRACHIN 360 (প্রাচীন ৩৬০) multivendor digital services super-app with 100+ fintech, health, business, and commerce services plus a real-time WhatsApp-style Chat module.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
