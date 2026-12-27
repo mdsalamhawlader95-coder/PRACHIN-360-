@@ -24,14 +24,14 @@ interface ModalFrameProps {
 export function ModalFrame({ title, subtitle, onClose, children }: ModalFrameProps) {
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#1B0B3B]/60 backdrop-blur-xs flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200 max-h-[90vh] flex flex-col overflow-hidden"
+        className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-[#E5DDF5] max-h-[90vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-6 py-4 border-b border-slate-100 flex items-start justify-between gap-4 shrink-0">
+        <div className="px-6 py-4 border-b border-[#E5DDF5] bg-[#F7F6FC] flex items-start justify-between gap-4 shrink-0">
           <div className="min-w-0">
             <h3 className="text-lg font-bold text-slate-900 truncate">{title}</h3>
             {subtitle && <p className="text-xs text-slate-500 mt-0.5 truncate">{subtitle}</p>}
@@ -154,7 +154,7 @@ export function WalletModal({
           <button
             type="button"
             onClick={onClose}
-            className="w-full py-3 rounded-xl bg-[#8E1B31] text-white font-semibold hover:bg-[#6C1223] transition-colors"
+            className="w-full py-3 rounded-xl bg-[#4A1780] text-white font-semibold hover:bg-[#310D58] transition-colors"
           >
             ঠিক আছে
           </button>
@@ -168,7 +168,7 @@ export function WalletModal({
                 ৳{balance.toLocaleString('en-US')}
               </p>
             </div>
-            <CreditCard className="w-6 h-6 text-[#8E1B31]" />
+            <CreditCard className="w-6 h-6 text-[#4A1780]" />
           </div>
 
           <form onSubmit={handleSend} className="space-y-3.5">
@@ -181,7 +181,7 @@ export function WalletModal({
                 value={counterparty}
                 onChange={(e) => setCounterparty(e.target.value)}
                 placeholder="যেমন: 017XXXXXXXX (ডেমো)"
-                className="w-full border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#8E1B31]/30 focus:border-[#8E1B31]"
+                className="w-full border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4A1780]/30 focus:border-[#4A1780]"
               />
             </div>
 
@@ -193,7 +193,7 @@ export function WalletModal({
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="500"
-                className="w-full border border-slate-300 rounded-xl px-4 py-2.5 text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#8E1B31]/30 focus:border-[#8E1B31]"
+                className="w-full border border-slate-300 rounded-xl px-4 py-2.5 text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#4A1780]/30 focus:border-[#4A1780]"
               />
               <div className="flex gap-2 mt-2">
                 {[100, 500, 1000, 2500].map((v) => (
@@ -216,7 +216,7 @@ export function WalletModal({
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="রেফারেন্স বা মন্তব্য"
-                className="w-full border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#8E1B31]/30 focus:border-[#8E1B31]"
+                className="w-full border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4A1780]/30 focus:border-[#4A1780]"
               />
             </div>
 
@@ -225,7 +225,7 @@ export function WalletModal({
             <button
               type="submit"
               disabled={saving}
-              className="w-full py-3 rounded-xl bg-[#8E1B31] hover:bg-[#6C1223] disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+              className="w-full py-3 rounded-xl bg-[#4A1780] hover:bg-[#310D58] disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
             >
               <Send className="w-4 h-4" />
               {saving ? 'প্রক্রিয়াধীন...' : 'নিশ্চিত করুন (ডেমো)'}
@@ -363,7 +363,7 @@ export function OrderModal({
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">মোট মূল্য</span>
-              <span className="font-mono tabular-nums font-bold text-[#8E1B31]">৳{order.totalPrice.toLocaleString('en-US')}</span>
+              <span className="font-mono tabular-nums font-bold text-[#4A1780]">৳{order.totalPrice.toLocaleString('en-US')}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">পেমেন্ট</span>
@@ -373,7 +373,7 @@ export function OrderModal({
           <button
             type="button"
             onClick={onClose}
-            className="w-full py-3 rounded-xl bg-[#8E1B31] text-white font-semibold hover:bg-[#6C1223] transition-colors"
+            className="w-full py-3 rounded-xl bg-[#4A1780] text-white font-semibold hover:bg-[#310D58] transition-colors"
           >
             বন্ধ করুন
           </button>
@@ -388,7 +388,7 @@ export function OrderModal({
               <select
                 value={selectedId}
                 onChange={(e) => setSelectedId(Number(e.target.value))}
-                className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#8E1B31]/30 focus:border-[#8E1B31]"
+                className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#4A1780]/30 focus:border-[#4A1780]"
               >
                 {allProducts
                   .filter((p) => p.active !== false)
@@ -441,7 +441,7 @@ export function OrderModal({
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
                 placeholder="সম্পূর্ণ নাম লিখুন"
-                className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#8E1B31]/30 focus:border-[#8E1B31]"
+                className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4A1780]/30 focus:border-[#4A1780]"
               />
             </div>
             <div>
@@ -452,7 +452,7 @@ export function OrderModal({
                 value={customerPhone}
                 onChange={(e) => setCustomerPhone(e.target.value)}
                 placeholder="01XXXXXXXXX"
-                className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#8E1B31]/30 focus:border-[#8E1B31]"
+                className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4A1780]/30 focus:border-[#4A1780]"
               />
             </div>
           </div>
@@ -465,7 +465,7 @@ export function OrderModal({
                 value={customerAge}
                 onChange={(e) => setCustomerAge(e.target.value)}
                 placeholder="যেমন: ৩২"
-                className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#8E1B31]/30 focus:border-[#8E1B31]"
+                className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4A1780]/30 focus:border-[#4A1780]"
               />
             </div>
             <div>
@@ -473,7 +473,7 @@ export function OrderModal({
               <select
                 value={paymentMethod}
                 onChange={(e) => setPaymentMethod(e.target.value)}
-                className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#8E1B31]/30 focus:border-[#8E1B31]"
+                className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#4A1780]/30 focus:border-[#4A1780]"
               >
                 <option value="ক্যাশ অন ডেলিভারি">ক্যাশ অন ডেলিভারি (COD)</option>
                 <option value="বিকাশ">বিকাশ (bKash)</option>
@@ -492,7 +492,7 @@ export function OrderModal({
               value={customerAddress}
               onChange={(e) => setCustomerAddress(e.target.value)}
               placeholder="বাসা/গ্রাম, থানা, জেলা"
-              className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#8E1B31]/30 focus:border-[#8E1B31]"
+              className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4A1780]/30 focus:border-[#4A1780]"
             />
           </div>
 
@@ -503,7 +503,7 @@ export function OrderModal({
               value={issueNote}
               onChange={(e) => setIssueNote(e.target.value)}
               placeholder="ডেলিভারি সময় বা বিশেষ অনুরোধ"
-              className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#8E1B31]/30 focus:border-[#8E1B31]"
+              className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4A1780]/30 focus:border-[#4A1780]"
             />
           </div>
 
@@ -519,7 +519,7 @@ export function OrderModal({
             <button
               type="submit"
               disabled={saving}
-              className="flex-1 py-3 rounded-xl bg-[#8E1B31] hover:bg-[#6C1223] disabled:opacity-60 text-white font-semibold text-sm transition-colors"
+              className="flex-1 py-3 rounded-xl bg-[#4A1780] hover:bg-[#310D58] disabled:opacity-60 text-white font-semibold text-sm transition-colors"
             >
               {saving ? 'জমা হচ্ছে...' : 'অর্ডার কনফার্ম করুন'}
             </button>
@@ -535,7 +535,7 @@ export function OrderModal({
                     `হ্যালো, আমি "${activeProduct.name}" (${quantity}টি, মোট ৳${total}) অর্ডার করতে চাই।`,
                   );
                 }}
-                className="py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D5C56] text-white text-xs font-semibold flex items-center justify-center gap-1"
+                className="py-2 rounded-xl bg-[#0B7A62] hover:bg-[#085E4B] text-white text-xs font-semibold flex items-center justify-center gap-1"
               >
                 <MessageCircle className="w-3.5 h-3.5" /> ডাইরেক্ট লাইভ চ্যাট
               </button>
@@ -546,7 +546,7 @@ export function OrderModal({
                 onLiveChat ? '' : 'col-span-2'
               }`}
             >
-              <PhoneCall className="w-3.5 h-3.5 text-[#8E1B31]" /> কল: {contactPhone}
+              <PhoneCall className="w-3.5 h-3.5 text-[#4A1780]" /> কল: {contactPhone}
             </a>
           </div>
         </form>
@@ -569,7 +569,7 @@ export function QrModal({ onClose, onQuickPay }: { onClose: () => void; onQuickP
   return (
     <ModalFrame title="QR স্ক্যান ও মার্চেন্ট পে" subtitle="PRACHIN 360 পেমেন্ট কোড" onClose={onClose}>
       <div className="text-center space-y-5">
-        <div className="mx-auto w-48 h-48 rounded-2xl bg-slate-50 border-2 border-dashed border-[#D99B26] flex flex-col items-center justify-center p-4">
+        <div className="mx-auto w-48 h-48 rounded-2xl bg-slate-50 border-2 border-dashed border-[#E8B23A] flex flex-col items-center justify-center p-4">
           <QrCode className="w-28 h-28 text-slate-900" strokeWidth={1.5} />
           <span className="mt-2 text-xs font-mono font-semibold text-slate-700">{code}</span>
         </div>
@@ -581,7 +581,7 @@ export function QrModal({ onClose, onQuickPay }: { onClose: () => void; onQuickP
               type="text"
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              className="flex-1 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#D99B26]/40"
+              className="flex-1 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#E8B23A]/40"
             />
             <button
               type="button"
@@ -597,7 +597,7 @@ export function QrModal({ onClose, onQuickPay }: { onClose: () => void; onQuickP
         <button
           type="button"
           onClick={() => onQuickPay(code || 'PRACHIN-360-SHOP')}
-          className="w-full py-3 rounded-xl bg-[#8E1B31] hover:bg-[#6C1223] text-white font-semibold text-sm transition-colors"
+          className="w-full py-3 rounded-xl bg-[#4A1780] hover:bg-[#310D58] text-white font-semibold text-sm transition-colors"
         >
           এই মার্চেন্টে পেমেন্ট করুন (ডেমো)
         </button>
@@ -644,7 +644,7 @@ export function CalculatorModal({ onClose }: { onClose: () => void }) {
               onClick={() => press(k)}
               className={`h-12 rounded-xl font-mono text-base font-semibold transition-colors ${
                 k === '='
-                  ? 'bg-[#8E1B31] text-white hover:bg-[#6C1223] row-span-2 h-auto'
+                  ? 'bg-[#4A1780] text-white hover:bg-[#310D58] row-span-2 h-auto'
                   : ['/', '*', '-', '+'].includes(k)
                     ? 'bg-slate-200 text-slate-900 hover:bg-slate-300'
                     : k === 'C'
@@ -695,7 +695,7 @@ export function SplitBillModal({ onClose }: { onClose: () => void }) {
         </div>
         <div className="bg-slate-50 border border-slate-200 rounded-xl p-5 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <Users className="w-5 h-5 text-[#0F766E]" />
+            <Users className="w-5 h-5 text-[#0B7A62]" />
             <span className="text-sm text-slate-700 font-medium">জনপ্রতি প্রদেয়</span>
           </div>
           <span className="text-2xl font-bold font-mono tabular-nums text-slate-900">
@@ -739,7 +739,7 @@ export function SavingGoalModal({ onClose }: { onClose: () => void }) {
         </div>
         <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-5 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <Target className="w-5 h-5 text-[#0F766E]" />
+            <Target className="w-5 h-5 text-[#0B7A62]" />
             <span className="text-sm text-emerald-900 font-medium">মাসিক সঞ্চয় প্রয়োজন</span>
           </div>
           <span className="text-2xl font-bold font-mono tabular-nums text-emerald-800">
@@ -811,7 +811,7 @@ export function HealthModal({
         />
         <button
           type="submit"
-          className="w-full py-3 rounded-xl bg-[#0F766E] hover:bg-[#0D5C56] text-white font-semibold text-sm transition-colors"
+          className="w-full py-3 rounded-xl bg-[#0B7A62] hover:bg-[#085E4B] text-white font-semibold text-sm transition-colors"
         >
           চ্যাটে সিরিয়াল অনুরোধ পাঠান
         </button>

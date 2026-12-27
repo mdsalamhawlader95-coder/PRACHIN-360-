@@ -1,21 +1,25 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  BookOpen,
   Briefcase,
-  Building2,
+  ChevronLeft,
   ChevronRight,
   CreditCard,
   Eye,
   EyeOff,
   Home,
+  LogIn,
   LogOut,
   MessageCircle,
   Package,
   PhoneCall,
   QrCode,
   Search,
+  Settings,
+  Shield,
   Stethoscope,
+  BookOpen,
+  Building2,
   Wallet,
   X,
 } from 'lucide-react';
@@ -36,7 +40,6 @@ import {
   type VendorDTO,
   type WalletTxDTO,
 } from './data/services.ts';
-import { IconMapper } from './components/IconMapper.tsx';
 import { ProductVisual } from './components/ProductVisual.tsx';
 import { ChatModule } from './components/ChatModule.tsx';
 import { MarketplaceView } from './components/MarketplaceView.tsx';
@@ -50,6 +53,15 @@ import { DoctorDirectoryView, HealthLibraryView } from './components/DoctorHealt
 import { WalletReferralView } from './components/WalletReferralView.tsx';
 import { PublicLandingPageView } from './components/PublicLandingPageView.tsx';
 import type { AdminPublicConfigDTO } from './components/admin/adminTypes.ts';
+import {
+  CATEGORY_ORB_META,
+  PrachinOrb,
+  PrachinSvgSprite,
+  getServicePalette,
+  resolveServiceArt,
+} from './components/PrachinOrbIcons.tsx';
+import { PrachinHeroDial } from './components/PrachinHeroDial.tsx';
+import { PrachinPartnerRails } from './components/PrachinPartnerRails.tsx';
 import {
   CalculatorModal,
   HealthModal,
@@ -181,6 +193,10 @@ export default function App() {
   const [balanceShown, setBalanceShown] = useState(false);
   const [serviceSearch, setServiceSearch] = useState('');
   const [activeCatFilter, setActiveCatFilter] = useState<string>('all');
+  const [showAllCats, setShowAllCats] = useState(false);
+  const [showBackFab, setShowBackFab] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const catRailRef = useRef<HTMLDivElement | null>(null);
 
   // Modals
   const [walletModal, setWalletModal] = useState<{ txType: string; serviceName: string } | null>(
@@ -268,6 +284,14 @@ export default function App() {
     const t = setTimeout(() => setBalanceShown(false), 5000);
     return () => clearTimeout(t);
   }, [balanceShown]);
+
+  // Show floating back FAB when scrolled down or inside sub-view
+  useEffect(() => {
+    const onScroll = () => setShowBackFab(window.scrollY > 420);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   // Merge custom services into categories
   const mergedCategories = useMemo(() => {
@@ -458,132 +482,302 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const toBnDigits = (num: number) =>
+    String(num).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
+
+  const scrollToCategory = (catId: string) => {
+    setServiceSearch('');
+    setActiveCatFilter('all');
+    window.setTimeout(() => {
+      const el = document.getElementById(`cat-${catId}`);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 40);
+  };
+
+  const scrollCatRail = (dir: 1 | -1) => {
+    const tr = catRailRef.current;
+    if (!tr) return;
+    const card = tr.querySelector<HTMLElement>('.p360-ctile');
+    const step = (card?.offsetWidth || 180) + 14;
+    const max = tr.scrollWidth - tr.clientWidth;
+    if (dir === 1 && tr.scrollLeft >= max - 6) tr.scrollTo({ left: 0, behavior: 'smooth' });
+    else if (dir === -1 && tr.scrollLeft <= 6) tr.scrollTo({ left: max, behavior: 'smooth' });
+    else tr.scrollBy({ left: dir * step, behavior: 'smooth' });
+  };
+
   const renderServicesSection = (compactHeader = false) => (
-    <section className="space-y-5">
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 flex flex-col lg:flex-row gap-4 lg:items-center justify-between">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+    <section id="all-services" className="space-y-6">
+      {/* Horizontal Category 3D Tile Rail + Expand All Toggle */}
+      <div className="space-y-3">
+        <div className="flex items-baseline justify-between gap-4">
+          <h2 className="p360-display text-2xl sm:text-3xl font-bold text-[#1D1A22]">বিভাগসমূহ</h2>
+          {!compactHeader && (
+            <p className="text-xs text-[#625C66] whitespace-nowrap">
+              {toBnDigits(SERVICE_CATEGORIES.length)}টি বিভাগ ·{' '}
+              <span className="font-mono tabular-nums font-bold text-[#4A1780]">
+                {totalServiceCount}
+              </span>{' '}
+              টি সেবা
+            </p>
+          )}
+        </div>
+
+        <div className="p360-rail">
+          <button
+            type="button"
+            onClick={() => scrollCatRail(-1)}
+            aria-label="আগের বিভাগ"
+            className="p360-arr p360-arr-sm p360-prev"
+          >
+            <ChevronLeft className="w-6 h-6" strokeWidth={2.5} />
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollCatRail(1)}
+            aria-label="পরের বিভাগ"
+            className="p360-arr p360-arr-sm p360-next"
+          >
+            <ChevronRight className="w-6 h-6" strokeWidth={2.5} />
+          </button>
+
+          <div ref={catRailRef} className="p360-rtrack">
+            {SERVICE_CATEGORIES.map((cat, idx) => {
+              const meta = CATEGORY_ORB_META[cat.id] || CATEGORY_ORB_META.money;
+              const isSelected = activeCatFilter === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  data-active={isSelected ? 'true' : undefined}
+                  onClick={() => {
+                    if (isSelected) {
+                      setActiveCatFilter('all');
+                    } else {
+                      setActiveCatFilter(cat.id);
+                      window.setTimeout(() => {
+                        document.getElementById(`cat-${cat.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }, 40);
+                    }
+                  }}
+                  style={
+                    {
+                      '--a': meta.a,
+                      '--b': meta.b,
+                      '--d': meta.d,
+                    } as React.CSSProperties
+                  }
+                  className="p360-ctile"
+                >
+                  <PrachinOrb
+                    artId={meta.art}
+                    palette={{ a: meta.a, b: meta.b, d: meta.d, x: meta.x }}
+                    delaySeconds={-(idx % 6) * 0.6}
+                    size="sm"
+                    className="mb-1"
+                  />
+                  <strong className="p360-display text-[15px] sm:text-[17px] leading-snug line-clamp-2 px-1">
+                    {cat.titleBn}
+                  </strong>
+                  <small className="text-xs opacity-90">{toBnDigits(cat.items.length)}টি সেবা</small>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+          <button
+            type="button"
+            onClick={() => setShowAllCats((v) => !v)}
+            aria-expanded={showAllCats}
+            className="p360-btn-deep text-xs sm:text-sm"
+          >
+            {showAllCats ? 'বিভাগ তালিকা লুকান' : 'সব বিভাগ একসাথে দেখুন'}
+          </button>
+          {activeCatFilter !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setActiveCatFilter('all')}
+              className="px-4 py-2 rounded-full bg-white border border-[#4A1780]/30 text-[#4A1780] text-xs font-bold hover:bg-[#F1ECFC]"
+            >
+              সবগুলো দেখুন ({totalServiceCount})
+            </button>
+          )}
+        </div>
+
+        {showAllCats && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5 pt-2">
+            {SERVICE_CATEGORIES.map((cat, idx) => {
+              const meta = CATEGORY_ORB_META[cat.id] || CATEGORY_ORB_META.money;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => {
+                    setShowAllCats(false);
+                    scrollToCategory(cat.id);
+                  }}
+                  style={
+                    {
+                      '--a': meta.a,
+                      '--b': meta.b,
+                      '--d': meta.d,
+                    } as React.CSSProperties
+                  }
+                  className="p360-ctile !flex-auto"
+                >
+                  <PrachinOrb
+                    artId={meta.art}
+                    palette={{ a: meta.a, b: meta.b, d: meta.d, x: meta.x }}
+                    delaySeconds={-(idx % 6) * 0.5}
+                    size="sm"
+                  />
+                  <strong className="p360-display text-[15px] leading-snug">{cat.titleBn}</strong>
+                  <small className="text-xs opacity-90">{toBnDigits(cat.items.length)}টি সেবা</small>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* All Services Header & Pill Search */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pt-2">
+        <h2 className="p360-display text-2xl sm:text-3xl font-bold text-[#1D1A22]">সব সেবা</h2>
+        <label className="p360-search w-full md:max-w-xl">
+          <Search className="w-5 h-5 text-[#4A1780] shrink-0" />
           <input
-            type="text"
+            type="search"
             value={serviceSearch}
             onChange={(e) => setServiceSearch(e.target.value)}
-            placeholder={`যেকোনো সেবা খুঁজুন... (${totalServiceCount} টি সার্ভিস ও বিজনেস সেটআপ)`}
-            className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-9 py-2.5 text-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#8E1B31]/25 focus:border-[#8E1B31]"
+            placeholder={`সেবা খুঁজুন, যেমন: বিল, ডাক্তার, উদ্যোক্তা (${totalServiceCount}টি)`}
+            className="flex-1 min-w-0 bg-transparent text-sm outline-none placeholder:text-[#625C66]/70"
+            aria-label="সেবা খুঁজুন"
           />
           {serviceSearch && (
             <button
               type="button"
               onClick={() => setServiceSearch('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+              className="text-slate-400 hover:text-[#4A1780]"
               aria-label="মুছুন"
             >
               <X className="w-4 h-4" />
             </button>
           )}
-        </div>
-        {!compactHeader && (
-          <p className="text-xs text-slate-500 whitespace-nowrap">
-            ১২টি ক্যাটাগরি · <span className="font-mono tabular-nums font-semibold text-slate-800">{totalServiceCount}</span> টি সেবা
-          </p>
-        )}
-      </div>
-
-      {/* Category Filter Tabs */}
-      <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
-        <button
-          type="button"
-          onClick={() => setActiveCatFilter('all')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
-            activeCatFilter === 'all'
-              ? 'bg-[#8E1B31] text-white'
-              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          সবগুলো ({totalServiceCount})
-        </button>
-        {SERVICE_CATEGORIES.map((cat) => (
-          <button
-            key={cat.id}
-            type="button"
-            onClick={() => setActiveCatFilter(cat.id)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
-              activeCatFilter === cat.id
-                ? 'bg-slate-900 text-white'
-                : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            {cat.titleBn}
-          </button>
-        ))}
+        </label>
       </div>
 
       {mergedCategories.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500">
+        <div className="bg-white rounded-3xl border border-[#E5DDF5] p-10 text-center text-sm text-[#625C66]">
           আপনার অনুসন্ধানের সাথে মিলে এমন কোনো সেবা পাওয়া যায়নি।
         </div>
       ) : (
-        <div className="space-y-5">
-          {mergedCategories.map((cat) => (
-            <div
-              key={cat.id}
-              className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6"
-            >
-              <div className="flex items-baseline justify-between gap-4 pb-3 mb-4 border-b border-slate-100">
-                <h2 className="text-base sm:text-lg font-bold text-slate-900">{cat.titleBn}</h2>
-                <span className="text-xs text-slate-500 font-mono tabular-nums whitespace-nowrap">
-                  {cat.titleEn} · {cat.items.length}
-                </span>
-              </div>
-              <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-8 gap-x-2 gap-y-5">
-                {cat.items.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleServiceClick(item)}
-                    className="group flex flex-col items-center text-center p-1.5 rounded-xl hover:bg-slate-50 active:scale-95 transition-all"
+        <div className="space-y-8">
+          {mergedCategories.map((cat, catIdx) => {
+            const meta = CATEGORY_ORB_META[cat.id] || CATEGORY_ORB_META.money;
+            return (
+              <section
+                key={cat.id}
+                id={`cat-${cat.id}`}
+                className="scroll-mt-20 space-y-3.5"
+              >
+                <div
+                  className="flex items-baseline justify-between gap-3 pb-1.5 border-b-2"
+                  style={{ borderColor: meta.c }}
+                >
+                  <h3
+                    className="p360-display text-xl sm:text-2xl font-bold"
+                    style={{ color: meta.c }}
                   >
-                    <div
-                      className={`relative w-12 h-12 sm:w-14 sm:h-14 rounded-2xl ${cat.accentBg} ${cat.accentText} flex items-center justify-center mb-2 transition-transform duration-200 group-hover:-translate-y-0.5`}
-                    >
-                      {item.badge && (
-                        <span className="absolute -top-1.5 -right-1.5 bg-[#8E1B31] text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md leading-none">
-                          {item.badge}
+                    {cat.titleBn}
+                  </h3>
+                  <span className="text-xs sm:text-sm text-[#625C66] whitespace-nowrap">
+                    {toBnDigits(cat.items.length)}টি সেবা
+                  </span>
+                </div>
+
+                {cat.id === 'emergency' && (
+                  <div className="rounded-xl bg-[#FDE7E1] text-[#852D00] px-4 py-2.5 text-xs sm:text-sm font-semibold">
+                    জরুরি প্রয়োজনে সরাসরি <strong>৯৯৯</strong> নম্বরে কল করুন।
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-4">
+                  {cat.items.map((item, itemIdx) => {
+                    const globalIdx = catIdx * 11 + itemIdx;
+                    const palette = getServicePalette(globalIdx);
+                    const artId = resolveServiceArt(item.id, cat.id, itemIdx);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleServiceClick(item)}
+                        style={
+                          {
+                            '--a': palette.a,
+                            '--b': palette.b,
+                            '--d': palette.d,
+                            '--x': palette.x,
+                          } as React.CSSProperties
+                        }
+                        className="p360-svc relative group"
+                      >
+                        {item.badge && (
+                          <span className="absolute top-2 right-2 bg-[#4A1780] text-white text-[10px] font-bold px-2 py-0.5 rounded-full leading-none shadow-xs">
+                            {item.badge}
+                          </span>
+                        )}
+                        <PrachinOrb
+                          artId={artId}
+                          fallbackIcon={item.icon}
+                          palette={palette}
+                          delaySeconds={-(itemIdx % 6) * 0.6}
+                          size="md"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <strong
+                            className="block font-bold text-[15px] sm:text-[17px] leading-snug"
+                            style={{ color: palette.x }}
+                          >
+                            {item.bn}
+                          </strong>
+                          <small className="block text-[12px] sm:text-[13px] text-[#625C66] mt-0.5 line-clamp-2 leading-snug">
+                            {item.desc || item.en}
+                          </small>
                         </span>
-                      )}
-                      <IconMapper name={item.icon} className="w-6 h-6" strokeWidth={1.9} />
-                    </div>
-                    <span className="text-xs font-semibold text-slate-800 leading-tight line-clamp-2">
-                      {item.bn}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
         </div>
       )}
     </section>
   );
 
   return (
-    <div className="min-h-screen bg-[#F4F5F7] text-[#111827] pb-24 md:pb-12">
-      {/* Top Bar Contract: 3 zones separated by gap-8 */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-8">
-          {/* Zone 1: Brand wordmark only */}
+    <div className="min-h-screen p360-body text-[#1D1A22] pb-28 md:pb-8">
+      <PrachinSvgSprite />
+
+      {/* Top Deep Indigo Header (#1B0B3B) preserving desktop nav links, balance pill, and Sign In */}
+      <header className="sticky top-0 z-30 bg-[#1B0B3B]/98 backdrop-blur-md text-white shadow-md">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 sm:gap-6">
+          {/* Zone 1: Brand wordmark */}
           <button
             type="button"
             onClick={() => {
               setView('home');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="text-lg font-extrabold tracking-tight text-[#8E1B31] whitespace-nowrap shrink-0"
+            className="p360-display text-xl sm:text-2xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 flex items-center gap-2"
           >
-            PRACHIN 360
+            <span className="text-[#FFD84D]">প্রাচীন</span> ৩৬০
           </button>
 
-          {/* Zone 2: 5 concise single-line nav links */}
-          <nav className="hidden md:flex items-center gap-7 text-sm font-semibold text-slate-600">
+          {/* Zone 2: Preserved desktop nav links */}
+          <nav className="hidden md:flex items-center gap-6 text-sm font-semibold text-[#EFE6FF]/85">
             {(
               [
                 ['home', 'হোম'],
@@ -603,10 +797,8 @@ export default function App() {
                 }}
                 className={`whitespace-nowrap shrink-0 transition-colors pb-1 border-b-2 ${
                   view === id
-                    ? id === 'chat'
-                      ? 'text-[#0F766E] border-[#0F766E]'
-                      : 'text-[#8E1B31] border-[#8E1B31]'
-                    : 'border-transparent hover:text-slate-900'
+                    ? 'text-[#FFD84D] border-[#FFD84D]'
+                    : 'border-transparent hover:text-white'
                 }`}
               >
                 {label}
@@ -614,23 +806,37 @@ export default function App() {
             ))}
           </nav>
 
-          {/* Zone 3: 1 primary action */}
+          {/* Zone 3: Gold Balance pill + Sign In/Out */}
           <div className="flex items-center gap-2 shrink-0">
+            {isFeatureOn('digital_wallet_icon') && (
+              <button
+                type="button"
+                onClick={() => setBalanceShown((b) => !b)}
+                className="px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-full bg-[#E8B23A] hover:bg-[#F5C54E] text-[#2B1B00] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs transition-colors"
+                aria-label="ব্যালেন্স দেখুন"
+              >
+                {balanceShown ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                <span className="font-mono tabular-nums">
+                  {balanceShown ? `৳${walletBalance.toLocaleString('en-US')}` : 'ব্যালেন্স'}
+                </span>
+              </button>
+            )}
+
             {fbUser ? (
               <button
                 type="button"
                 onClick={() => logOut()}
-                className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                className="px-3 py-1.5 sm:py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
                 title={fbUser.email || 'সাইন আউট'}
               >
-                <span className="max-w-[96px] truncate">{actorName}</span>
+                <span className="max-w-[78px] truncate">{actorName}</span>
                 <LogOut className="w-3.5 h-3.5" />
               </button>
             ) : (
               <button
                 type="button"
                 onClick={handleSignIn}
-                className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-[#8E1B31] text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+                className="px-3.5 py-1.5 sm:py-2 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
               >
                 সাইন ইন
               </button>
@@ -639,8 +845,41 @@ export default function App() {
         </div>
       </header>
 
+      {/* Full-bleed Hero with 360° Dial on Home view */}
+      {!landingSlug && !(loading && !products.length) && view === 'home' && (
+        <PrachinHeroDial
+          headline={
+            publicConfig?.branding?.heroHeadline ||
+            'টাকা, স্বাস্থ্য, ব্যবসা আর যাতায়াত, সব এক জায়গায়'
+          }
+          leadText={
+            settings.broadcastMessage ||
+            'বিভাগ বেছে নিন বা নাম লিখে খুঁজুন। প্রতিটি সেবার পাশে লেখা আছে সেটি দিয়ে কী করা যায়।'
+          }
+          totalServiceCount={totalServiceCount}
+          vendorCount={vendors.length}
+          threadCount={threads.length}
+          walletBalance={walletBalance}
+          balanceShown={balanceShown}
+          showWalletButton={isFeatureOn('digital_wallet_icon')}
+          showHealthLibrary={isFeatureOn('health_library')}
+          showDoctorDirectory={isFeatureOn('doctor_directory')}
+          categories={SERVICE_CATEGORIES}
+          onToggleBalance={() => setBalanceShown((b) => !b)}
+          onQuickWallet={(txType, serviceName) => setWalletModal({ txType, serviceName })}
+          onSelectCategory={scrollToCategory}
+          onOpenChat={() => {
+            setChatSubTab('chats');
+            navigateTo('chat');
+          }}
+          onOpenHealth={() => navigateTo('health')}
+          onOpenDoctors={() => navigateTo('doctors')}
+          onOpenSaas={() => navigateTo('saas')}
+        />
+      )}
+
       {/* Main Content Container */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 space-y-6">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-8">
         {loadError && (
           <div className="bg-rose-50 border border-rose-200 text-rose-900 rounded-2xl px-4 py-3 text-sm">
             {loadError}
@@ -653,7 +892,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleGlobalBack}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-800 shadow-xs"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white border border-[#E5DDF5] hover:bg-[#F1ECFC] text-xs font-bold text-[#4A1780] shadow-xs"
             >
               <ArrowLeft className="w-4 h-4" /> পেছনে যান
             </button>
@@ -663,7 +902,7 @@ export default function App() {
                 setView('home');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="text-xs font-semibold text-[#8E1B31] hover:underline"
+              className="text-xs font-bold text-[#4A1780] hover:underline"
             >
               হোমপেজ
             </button>
@@ -688,18 +927,53 @@ export default function App() {
             }}
           />
         ) : loading && !products.length ? (
-          <div className="py-16 text-center text-sm text-slate-500">তথ্য লোড হচ্ছে...</div>
+          <div className="py-16 text-center text-sm text-[#625C66]">তথ্য লোড হচ্ছে...</div>
         ) : (
           <>
             {/* ==================== HOME VIEW ==================== */}
             {view === 'home' && (
-              <div className="space-y-6">
-                {/* Product & Service Slider + Separate RTL Notification Ticker */}
-                {publicConfig && (
+              <div className="space-y-8">
+                {/* Green-Teal Product & Offer Slider displaying ONLY REAL DB products + active admin sliders */}
+                <section className="space-y-4">
+                  <div className="flex flex-wrap items-baseline justify-between gap-3">
+                    <div>
+                      <h2 className="p360-display text-2xl sm:text-3xl font-bold text-[#1D1A22]">
+                        পণ্য ও অফার
+                      </h2>
+                      <p className="text-xs sm:text-sm text-[#625C66] mt-0.5">
+                        {settings.companyName} · আপনার সংরক্ষিত আসল পণ্যসমূহ
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setView('supplements');
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        className="text-xs sm:text-sm font-bold text-[#0B7A62] hover:underline whitespace-nowrap"
+                      >
+                        ১০০টি ফুড সাপ্লিমেন্ট
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMarketFocus('products');
+                          setView('market');
+                        }}
+                        className="text-xs sm:text-sm font-bold text-[#4A1780] hover:underline whitespace-nowrap"
+                      >
+                        সব পণ্য দেখুন ({products.length})
+                      </button>
+                    </div>
+                  </div>
+
                   <ProductServiceSlider
-                    sliders={publicConfig.sliders || []}
+                    sliders={publicConfig?.sliders || []}
+                    realProducts={products}
                     showSlider={isFeatureOn('product_slider')}
                     showTicker={isFeatureOn('notification_ticker')}
+                    onOrderProduct={(p) => setOrderProduct(p)}
                     onNavigate={(linkType, linkTarget) => {
                       if (linkType === 'health' || linkTarget === 'health_library') navigateTo('health');
                       else if (linkType === 'doctors') navigateTo('doctors');
@@ -708,98 +982,75 @@ export default function App() {
                       else navigateTo('market');
                     }}
                   />
-                )}
 
-                {/* Crimson Nagad/bKash-style Super-App Hero Banner matching PDF */}
-                <section
-                  className="rounded-3xl text-white p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6"
-                  style={{
-                    background: `linear-gradient(135deg, ${publicConfig?.branding?.primaryColor || '#8E1B31'}, #5C0E1E)`,
-                  }}
-                >
-                  <div className="space-y-4 max-w-2xl">
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-balance">
-                      {publicConfig?.branding?.heroHeadline || settings.appName}
-                    </h1>
-                    <div className="flex flex-wrap items-center gap-3">
-                      {isFeatureOn('digital_wallet_icon') && (
-                        <button
-                          type="button"
-                          onClick={() => setBalanceShown((b) => !b)}
-                          className="px-5 py-2.5 rounded-full bg-[#F2D874] hover:bg-[#E7C856] text-[#2A1B02] font-bold text-sm flex items-center gap-2 transition-colors whitespace-nowrap"
-                        >
-                          {balanceShown ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                          <span className="font-mono tabular-nums">
-                            {balanceShown ? `৳ ${walletBalance.toLocaleString('en-US')}.00` : 'ব্যালেন্স দেখুন'}
-                          </span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setChatSubTab('chats');
-                          navigateTo('chat');
-                        }}
-                        className="px-5 py-2.5 rounded-full bg-[#0F766E] hover:bg-[#0D5C56] text-white font-semibold text-sm flex items-center gap-2 transition-colors whitespace-nowrap"
-                      >
-                        <MessageCircle className="w-4 h-4" /> চ্যাট খুলুন
-                      </button>
-                      {isFeatureOn('health_library') && (
-                        <button
-                          type="button"
-                          onClick={() => navigateTo('health')}
-                          className="px-4 py-2.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition-colors whitespace-nowrap"
-                        >
-                          <BookOpen className="w-4 h-4" /> স্বাস্থ্য লাইব্রেরি
-                        </button>
-                      )}
-                      {isFeatureOn('doctor_directory') && (
-                        <button
-                          type="button"
-                          onClick={() => navigateTo('doctors')}
-                          className="px-4 py-2.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition-colors whitespace-nowrap"
-                        >
-                          <Stethoscope className="w-4 h-4" /> ডাক্তার ডিরেক্টরি
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => navigateTo('saas')}
-                        className="px-4 py-2.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition-colors whitespace-nowrap"
-                      >
-                        <Building2 className="w-4 h-4" /> SaaS হাব
-                      </button>
+                  {/* Preserved Real Products Quick Grid */}
+                  {products.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 pt-2">
+                      {products.slice(0, 4).map((p) => {
+                        const firstImg = p.imageUrls?.find((u) => typeof u === 'string' && u.trim().length > 0);
+                        return (
+                          <article
+                            key={p.id}
+                            className="bg-white rounded-[22px] p-3 flex flex-col justify-between transition-transform duration-200 hover:-translate-y-1 shadow-[0_6px_0_#E5DDF5,0_20px_34px_-20px_#4A1780]"
+                          >
+                            <div>
+                              {firstImg ? (
+                                <div className="h-40 rounded-xl bg-[#0B3B36]/5 overflow-hidden flex items-center justify-center relative">
+                                  <img
+                                    src={firstImg}
+                                    alt={p.name}
+                                    className="w-full h-full object-contain"
+                                  />
+                                  {p.discountPercent > 0 && (
+                                    <span className="absolute top-2 right-2 bg-[#FF2E63] text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
+                                      {p.discountPercent}% ছাড়
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <ProductVisual
+                                  name={p.name}
+                                  accentTone={p.accentTone}
+                                  giftNote={p.giftNote}
+                                  discountPercent={p.discountPercent}
+                                  className="h-40"
+                                />
+                              )}
+                              <h3 className="text-sm font-bold text-[#1D1A22] mt-3 px-1 line-clamp-1">
+                                {p.name}
+                              </h3>
+                              <p className="text-xs text-[#625C66] mt-0.5 px-1 line-clamp-1">
+                                {p.shortDesc}
+                              </p>
+                            </div>
+                            <div className="mt-3 pt-3 px-1 border-t border-[#E5DDF5] flex items-center justify-between gap-2">
+                              <div className="flex items-baseline gap-1.5">
+                                <span className="text-base font-bold font-mono tabular-nums text-[#4A1780]">
+                                  ৳{p.price}
+                                </span>
+                                {p.oldPrice > p.price && (
+                                  <span className="text-xs font-mono tabular-nums text-slate-400 line-through">
+                                    ৳{p.oldPrice}
+                                  </span>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setOrderProduct(p)}
+                                className="px-3.5 py-1.5 rounded-full bg-[#4A1780] hover:bg-[#310D58] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                              >
+                                অর্ডার
+                              </button>
+                            </div>
+                          </article>
+                        );
+                      })}
                     </div>
-                    <p className="text-xs sm:text-sm text-rose-100/90 leading-relaxed">
-                      {settings.broadcastMessage ||
-                        'ডেমো: আসল টাকা, কল বা মেসেজ যায় না। আসল তথ্য লিখবেন না।'}
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-4 sm:gap-6 lg:border-l lg:border-white/15 lg:pl-8 pt-4 lg:pt-0 border-t border-white/15 lg:border-t-0 shrink-0">
-                    <div>
-                      <p className="text-2xl sm:text-3xl font-bold font-mono tabular-nums">
-                        {totalServiceCount}
-                      </p>
-                      <p className="text-xs text-rose-100/80 mt-0.5">সার্ভিস ও সেটআপ</p>
-                    </div>
-                    <div>
-                      <p className="text-2xl sm:text-3xl font-bold font-mono tabular-nums">
-                        {vendors.length}
-                      </p>
-                      <p className="text-xs text-rose-100/80 mt-0.5">ভেন্ডর শপ</p>
-                    </div>
-                    <div>
-                      <p className="text-2xl sm:text-3xl font-bold font-mono tabular-nums">
-                        {threads.length}
-                      </p>
-                      <p className="text-xs text-rose-100/80 mt-0.5">চ্যাট চ্যানেল</p>
-                    </div>
-                  </div>
+                  )}
                 </section>
 
-                {/* Master Icon: Prachin 360 Entrepreneur Kit */}
-                <section className="rounded-3xl bg-white border-2 border-[#D99B26]/70 p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
+                {/* Master Icon: Prachin 360 Entrepreneur Kit (preserved in new visual style) */}
+                <section className="rounded-[28px] bg-white border-2 border-[#E8B23A]/80 p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-[0_6px_0_#E5DDF5,0_20px_34px_-20px_#4A1780]">
                   <button
                     type="button"
                     onClick={() => {
@@ -808,24 +1059,26 @@ export default function App() {
                     }}
                     className="flex items-center gap-4 text-left group flex-1 min-w-0"
                   >
-                    <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-br from-[#8E1B31] to-[#D99B26] text-white flex flex-col items-center justify-center shrink-0 shadow-md group-hover:scale-105 transition-transform">
-                      <Briefcase className="w-7 h-7 sm:w-8 sm:h-8" />
-                      <span className="text-[10px] font-bold leading-none mt-1">১০০টি</span>
-                    </div>
+                    <PrachinOrb
+                      artId={32}
+                      fallbackIcon="Briefcase"
+                      palette={{ a: '#FFD56B', b: '#F5A400', d: '#A96A00', x: '#7A4A00' }}
+                      size="lg"
+                    />
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="text-lg sm:text-xl font-bold text-slate-900 group-hover:text-[#8E1B31] transition-colors">
+                        <h2 className="p360-display text-lg sm:text-xl font-bold text-[#1D1A22] group-hover:text-[#4A1780] transition-colors">
                           প্রাচীন ৩৬০ উদ্যোক্তা কিট
                         </h2>
-                        <span className="text-[11px] font-bold bg-amber-100 text-amber-950 px-2 py-0.5 rounded-md">
+                        <span className="text-[11px] font-bold bg-[#FFF1C9] text-[#5A4200] px-2.5 py-0.5 rounded-full">
                           ৳১০০ – ৳১,২০,০০০
                         </span>
                       </div>
-                      <p className="text-xs sm:text-sm font-semibold text-[#0F766E]">
+                      <p className="text-xs sm:text-sm font-semibold text-[#0B7A62]">
                         “টাকা নয়, সেবাই আমাদের প্রধান লক্ষ্য” · প্রাচীন কেয়ার ৩৬০
                       </p>
-                      <p className="text-xs text-slate-600 line-clamp-1">
-                        ৬টি মেগা প্যাকেজ ও ১০০টি সার্ভিস · প্রশিক্ষণ, ডিলারশিপ, সার্টিফিকেট ও বিকাশ/নগদ/রকেট/উপায়/ব্যাংক: 01758401861
+                      <p className="text-xs text-[#625C66] line-clamp-1">
+                        ৬টি মেগা প্যাকেজ ও ১০০টি সার্ভিস · প্রশিক্ষণ, ডিলারশিপ, সার্টিফিকেট ও বিকাশ/নগদ/রকেট/উপায়/ব্যাংক: 01758401861
                       </p>
                     </div>
                   </button>
@@ -837,97 +1090,21 @@ export default function App() {
                         setView('entrepreneur_kit');
                         window.scrollTo({ top: 0, behavior: 'smooth' });
                       }}
-                      className="px-4 py-2.5 rounded-xl bg-[#8E1B31] hover:bg-[#6C1223] text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                      className="p360-btn-deep text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
                     >
                       <CreditCard className="w-3.5 h-3.5" /> কিট খুলুন ও পেমেন্ট করুন
                       <ChevronRight className="w-3.5 h-3.5" />
                     </button>
                     <a
                       href="tel:01758401861"
-                      className="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                      className="px-3.5 py-2.5 rounded-full bg-[#F1ECFC] hover:bg-[#E5DDF5] text-[#4A1780] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                     >
-                      <PhoneCall className="w-3.5 h-3.5 text-[#8E1B31]" /> 01758401861
+                      <PhoneCall className="w-3.5 h-3.5" /> 01758401861
                     </a>
                   </div>
                 </section>
 
-                {/* Featured Products & Offers (matching PDF layout) */}
-                <section className="space-y-4">
-                  <div className="flex items-baseline justify-between gap-4">
-                    <div>
-                      <h2 className="text-lg sm:text-xl font-bold text-slate-900">পণ্য ও অফার</h2>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        {settings.companyName} · ৪০% পর্যন্ত ছাড়
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setView('supplements');
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                        }}
-                        className="text-xs font-bold text-[#0F766E] hover:underline whitespace-nowrap"
-                      >
-                        ১০০টি ফুড সাপ্লিমেন্ট
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMarketFocus('products');
-                          setView('market');
-                        }}
-                        className="text-xs font-semibold text-[#8E1B31] hover:underline whitespace-nowrap"
-                      >
-                        সব পণ্য দেখুন
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-                    {products.slice(0, 4).map((p) => (
-                      <article
-                        key={p.id}
-                        className="bg-white rounded-2xl border border-[#E5D3A2] p-3 flex flex-col justify-between transition-transform duration-200 hover:-translate-y-0.5"
-                      >
-                        <div>
-                          <ProductVisual
-                            name={p.name}
-                            accentTone={p.accentTone}
-                            giftNote={p.giftNote}
-                            discountPercent={p.discountPercent}
-                            className="h-40"
-                          />
-                          <h3 className="text-sm font-bold text-slate-900 mt-3 px-1">{p.name}</h3>
-                          <p className="text-xs text-slate-500 mt-0.5 px-1 line-clamp-1">
-                            {p.shortDesc}
-                          </p>
-                        </div>
-                        <div className="mt-3 pt-3 px-1 border-t border-slate-100 flex items-center justify-between gap-2">
-                          <div className="flex items-baseline gap-1.5">
-                            <span className="text-base font-bold font-mono tabular-nums text-[#8E1B31]">
-                              ৳{p.price}
-                            </span>
-                            {p.oldPrice > p.price && (
-                              <span className="text-xs font-mono tabular-nums text-slate-400 line-through">
-                                ৳{p.oldPrice}
-                              </span>
-                            )}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setOrderProduct(p)}
-                            className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-[#8E1B31] text-white text-xs font-semibold transition-colors whitespace-nowrap"
-                          >
-                            অর্ডার
-                          </button>
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                </section>
-
-                {/* Complete 111+ Digital Services & Business Setup Grid */}
+                {/* Complete 12 Categories + 111+ Digital Services & Business Setup Grid */}
                 {renderServicesSection(false)}
               </div>
             )}
@@ -1071,26 +1248,48 @@ export default function App() {
           </>
         )}
 
-        {/* Quiet Footer */}
-        <footer className="hidden md:flex items-center justify-between pt-8 mt-8 border-t border-slate-200 text-xs text-slate-500">
-          <span>© ২০২৬ {settings.appName} · {settings.companyName}</span>
-          <span className="font-mono">হটলাইন: {settings.hotline}</span>
-        </footer>
       </main>
 
-      {/* Mobile Bottom Navigation Bar matching PDF (with elevated center QR button) */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 h-16 px-2 grid grid-cols-5 items-center">
+      {/* Deep Indigo Footer with Payment & Courier Partner Rails */}
+      <footer className="bg-[#1B0B3B] text-[#E6DCFA] mt-12 pt-10 pb-36 md:pb-32">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+          <PrachinPartnerRails />
+          <div className="pt-6 border-t border-white/15 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p className="p360-display text-2xl font-bold text-white">প্রাচীন ৩৬০</p>
+              <p className="text-xs sm:text-sm text-[#E6DCFA]/85 mt-0.5">
+                {settings.companyName} · অর্ডার/হটলাইন: <span className="font-mono">{settings.hotline}</span>
+              </p>
+            </div>
+            <span className="text-xs text-[#E6DCFA]/70">© ২০২৬ {settings.appName}</span>
+          </div>
+        </div>
+      </footer>
+
+      {/* Floating Purple Back FAB */}
+      {(view !== 'home' || showBackFab) && (
+        <button
+          type="button"
+          onClick={view !== 'home' ? handleGlobalBack : () => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          className="p360-fab"
+          aria-label="পেছনে যান"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>{view !== 'home' ? 'ব্যাক' : 'উপরে'}</span>
+        </button>
+      )}
+
+      {/* Floating Bottom 5-Tab Pill Bar (matching prachin360-master.html; 5th tab "সেটিং" with Wallet + Sign In) */}
+      <nav className="p360-tabs" aria-label="মূল নেভিগেশন">
         <button
           type="button"
           onClick={() => {
             setView('home');
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
-          className={`flex flex-col items-center justify-center min-h-[44px] text-[11px] font-semibold ${
-            view === 'home' ? 'text-[#8E1B31]' : 'text-slate-500'
-          }`}
+          className={`p360-tab text-[#4A1780] ${view === 'home' ? 'font-bold' : 'opacity-80'}`}
         >
-          <Home className="w-5 h-5 mb-0.5" />
+          <Home className="w-6 h-6" />
           <span>হোম</span>
         </button>
 
@@ -1101,25 +1300,21 @@ export default function App() {
             setView('tools');
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
-          className={`flex flex-col items-center justify-center min-h-[44px] text-[11px] font-semibold ${
-            view === 'tools' && toolsTab === 'orders' ? 'text-[#8E1B31]' : 'text-slate-500'
-          }`}
+          className={`p360-tab text-[#B4470B] ${view === 'tools' && toolsTab === 'orders' ? 'font-bold' : 'opacity-80'}`}
         >
-          <Package className="w-5 h-5 mb-0.5" />
+          <Package className="w-6 h-6" />
           <span>অর্ডার</span>
         </button>
 
-        <div className="flex justify-center">
-          <button
-            type="button"
-            onClick={() => setShowQr(true)}
-            className="-mt-7 w-14 h-14 rounded-full bg-[#D99B26] text-slate-950 border-4 border-white shadow-lg flex flex-col items-center justify-center active:scale-95 transition-transform"
-            aria-label="QR স্ক্যান"
-          >
-            <QrCode className="w-5 h-5" />
-            <span className="text-[10px] font-bold leading-none mt-0.5">QR</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setShowQr(true)}
+          className="p360-tab p360-tab-qr"
+          aria-label="QR স্ক্যান"
+        >
+          <QrCode className="w-6 h-6" />
+          <span className="text-[11px] font-bold leading-none mt-0.5">QR</span>
+        </button>
 
         <button
           type="button"
@@ -1128,25 +1323,165 @@ export default function App() {
             setView('chat');
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
-          className={`flex flex-col items-center justify-center min-h-[44px] text-[11px] font-semibold ${
-            view === 'chat' ? 'text-[#0F766E]' : 'text-slate-500'
-          }`}
+          className={`p360-tab text-[#0B7A62] ${view === 'chat' ? 'font-bold' : 'opacity-80'}`}
         >
-          <MessageCircle className="w-5 h-5 mb-0.5" />
+          <MessageCircle className="w-6 h-6" />
           <span>চ্যাট</span>
         </button>
 
         <button
           type="button"
-          onClick={() => navigateTo('wallet_referral')}
-          className={`flex flex-col items-center justify-center min-h-[44px] text-[11px] font-semibold ${
-            view === 'wallet_referral' ? 'text-[#8E1B31]' : 'text-slate-500'
-          }`}
+          onClick={() => setShowSettingsModal(true)}
+          className={`p360-tab text-[#B01E62] ${view === 'wallet_referral' || showSettingsModal ? 'font-bold' : 'opacity-80'}`}
         >
-          <Wallet className="w-5 h-5 mb-0.5" />
-          <span>ওয়ালেট</span>
+          <Settings className="w-6 h-6" />
+          <span>সেটিং</span>
         </button>
       </nav>
+
+      {/* Settings Modal (contains Wallet, Sign In/Out, and quick access links) */}
+      {showSettingsModal && (
+        <ModalFrame
+          title="সেটিং ও অ্যাকাউন্ট"
+          subtitle="ওয়ালেট, সাইন-ইন ও দ্রুত নেভিগেশন"
+          onClose={() => setShowSettingsModal(false)}
+        >
+          <div className="space-y-4">
+            {/* Account Sign In / Out Card */}
+            <div className="rounded-2xl bg-[#F7F6FC] border border-[#E5DDF5] p-4 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs text-[#625C66] font-semibold">অ্যাকাউন্ট স্ট্যাটাস</p>
+                <p className="text-sm font-bold text-[#1D1A22] truncate">
+                  {fbUser ? fbUser.displayName || fbUser.email : 'অতিথি ব্যবহারকারী'}
+                </p>
+                {fbUser?.email && (
+                  <p className="text-[11px] text-[#625C66] truncate">{fbUser.email}</p>
+                )}
+              </div>
+              {fbUser ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSettingsModal(false);
+                    logOut();
+                  }}
+                  className="px-4 py-2 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+                >
+                  <LogOut className="w-3.5 h-3.5" /> সাইন আউট
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSettingsModal(false);
+                    handleSignIn();
+                  }}
+                  className="px-4 py-2 rounded-full bg-[#4A1780] hover:bg-[#310D58] text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+                >
+                  <LogIn className="w-3.5 h-3.5" /> সাইন ইন
+                </button>
+              )}
+            </div>
+
+            {/* Wallet & Referral Primary Action */}
+            <button
+              type="button"
+              onClick={() => {
+                setShowSettingsModal(false);
+                navigateTo('wallet_referral');
+              }}
+              className="w-full rounded-2xl bg-gradient-to-r from-[#1B0B3B] to-[#4A1780] text-white p-4 flex items-center justify-between gap-3 text-left shadow-md hover:opacity-95 transition-opacity"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-[#E8B23A] text-[#2B1B00] flex items-center justify-center shrink-0">
+                  <Wallet className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-sm font-bold">ওয়ালেট ও রেফারেল</p>
+                  <p className="text-xs text-[#EFE6FF]/85 font-mono tabular-nums">
+                    ব্যালেন্স: ৳{walletBalance.toLocaleString('en-US')}.00
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-5 h-5 text-[#FFD84D]" />
+            </button>
+
+            {/* Quick Navigation Shortcuts to preserve every existing page */}
+            <div className="grid grid-cols-2 gap-2.5 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSettingsModal(false);
+                  navigateTo('supplements');
+                }}
+                className="p-3 rounded-2xl bg-white border border-[#E5DDF5] hover:bg-[#F1ECFC] text-[#0B7A62] text-left flex items-center gap-2"
+              >
+                <Package className="w-4 h-4 shrink-0" /> ১০০ সাপ্লিমেন্ট
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSettingsModal(false);
+                  navigateTo('entrepreneur_kit');
+                }}
+                className="p-3 rounded-2xl bg-white border border-[#E5DDF5] hover:bg-[#F1ECFC] text-[#4A1780] text-left flex items-center gap-2"
+              >
+                <Briefcase className="w-4 h-4 shrink-0" /> উদ্যোক্তা কিট
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSettingsModal(false);
+                  navigateTo('doctors');
+                }}
+                className="p-3 rounded-2xl bg-white border border-[#E5DDF5] hover:bg-[#F1ECFC] text-[#B01E62] text-left flex items-center gap-2"
+              >
+                <Stethoscope className="w-4 h-4 shrink-0" /> ডাক্তার ডিরেক্টরি
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSettingsModal(false);
+                  navigateTo('health');
+                }}
+                className="p-3 rounded-2xl bg-white border border-[#E5DDF5] hover:bg-[#F1ECFC] text-[#0B7A62] text-left flex items-center gap-2"
+              >
+                <BookOpen className="w-4 h-4 shrink-0" /> স্বাস্থ্য লাইব্রেরি
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSettingsModal(false);
+                  navigateTo('saas');
+                }}
+                className="p-3 rounded-2xl bg-white border border-[#E5DDF5] hover:bg-[#F1ECFC] text-[#4A1780] text-left flex items-center gap-2"
+              >
+                <Building2 className="w-4 h-4 shrink-0" /> SaaS হাব
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSettingsModal(false);
+                  setToolsTab('builder');
+                  navigateTo('tools');
+                }}
+                className="p-3 rounded-2xl bg-white border border-[#E5DDF5] hover:bg-[#F1ECFC] text-[#B4470B] text-left flex items-center gap-2"
+              >
+                <Settings className="w-4 h-4 shrink-0" /> বিল্ডার ও টুলস
+              </button>
+            </div>
+
+            {isAdmin && (
+              <a
+                href="/admin/prachin-unified"
+                className="w-full p-3 rounded-2xl bg-[#FFF1C9] border border-[#E8B23A]/70 text-[#5A4200] text-xs font-bold flex items-center justify-center gap-2 hover:bg-[#ffe8a3]"
+              >
+                <Shield className="w-4 h-4" /> ইউনিফায়েড সুপার অ্যাডমিন প্যানেল
+              </a>
+            )}
+          </div>
+        </ModalFrame>
+      )}
 
       {/* Modals */}
       {walletModal && (

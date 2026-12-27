@@ -1,24 +1,53 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Megaphone, Pause, Play } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Megaphone, Pause, PhoneCall, Play, ShoppingBag } from 'lucide-react';
 import type { ContentSliderDTO } from './admin/adminTypes.ts';
+import type { ProductDTO } from '../data/services.ts';
+import { ProductVisual } from './ProductVisual.tsx';
+
+type CarouselItem =
+  | { kind: 'product'; key: string; product: ProductDTO }
+  | { kind: 'slider'; key: string; slider: ContentSliderDTO };
 
 export function ProductServiceSlider({
   sliders,
+  realProducts = [],
   showSlider = true,
   showTicker = true,
   onNavigate,
+  onOrderProduct,
 }: {
   sliders: ContentSliderDTO[];
+  realProducts?: ProductDTO[];
   showSlider?: boolean;
   showTicker?: boolean;
   onNavigate: (linkType: string, linkTarget: string) => void;
+  onOrderProduct?: (product: ProductDTO) => void;
 }) {
   const heroSlides = sliders.filter((s) => s.active && s.sliderType !== 'notification_ticker');
   const tickers = sliders.filter((s) => s.active && s.sliderType === 'notification_ticker');
 
+  /** Build carousel strictly from real app/database products + active admin sliders. Never demo HTML items. */
+  const items = useMemo<CarouselItem[]>(() => {
+    const activeReal = realProducts
+      .filter((p) => p.active !== false)
+      .slice(0, 12)
+      .map<CarouselItem>((product) => ({
+        kind: 'product',
+        key: `prod-${product.id}`,
+        product,
+      }));
+    const adminSlides = heroSlides.map<CarouselItem>((slider) => ({
+      kind: 'slider',
+      key: `slide-${slider.id}`,
+      slider,
+    }));
+    return [...activeReal, ...adminSlides];
+  }, [realProducts, heroSlides]);
+
   const [idx, setIdx] = useState(0);
   const [paused, setPaused] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const trackRef = useRef<HTMLDivElement | null>(null);
   const touchStartX = useRef<number | null>(null);
 
   useEffect(() => {
@@ -31,29 +60,45 @@ export function ProductServiceSlider({
     }
   }, []);
 
+  const goTo = (nextIdx: number) => {
+    if (items.length === 0) return;
+    const wrapped = (nextIdx + items.length) % items.length;
+    setIdx(wrapped);
+    if (trackRef.current) {
+      trackRef.current.scrollTo({
+        left: wrapped * trackRef.current.clientWidth,
+        behavior: 'smooth',
+      });
+    }
+  };
+
   useEffect(() => {
-    if (paused || reducedMotion || heroSlides.length <= 1) return;
-    const duration = heroSlides[idx % heroSlides.length]?.durationMs || 5000;
+    if (paused || reducedMotion || items.length <= 1) return;
+    const activeItem = items[idx % items.length];
+    const duration =
+      activeItem?.kind === 'slider' && activeItem.slider.durationMs
+        ? activeItem.slider.durationMs
+        : 3800;
     const t = setInterval(() => {
-      setIdx((p) => (p + 1) % heroSlides.length);
+      goTo(idx + 1);
     }, duration);
     return () => clearInterval(t);
-  }, [paused, reducedMotion, heroSlides, idx]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paused, reducedMotion, items.length, idx]);
 
-  const safeIdx = heroSlides.length > 0 ? idx % heroSlides.length : 0;
-  const current = heroSlides[safeIdx];
+  const safeIdx = items.length > 0 ? idx % items.length : 0;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       {/* Separate Right-to-Left Notification Ticker */}
       {showTicker && tickers.length > 0 && (
-        <div className="rounded-2xl bg-[#FFF8E7] border border-[#E5D3A2] px-3 py-2 flex items-center gap-2.5 overflow-hidden">
-          <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-[#8E1B31] text-white text-[10px] font-bold">
+        <div className="rounded-2xl bg-[#FFF1C9] border border-[#E8B23A]/60 px-3 py-2 flex items-center gap-2.5 overflow-hidden shadow-xs">
+          <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#4A1780] text-white text-[10px] font-bold">
             <Megaphone className="w-3 h-3" /> আপডেট
           </span>
           <div className="flex-1 overflow-hidden">
             <div
-              className={`whitespace-nowrap text-xs font-semibold text-[#3D2804] flex items-center gap-10 ${
+              className={`whitespace-nowrap text-xs font-semibold text-[#3A2500] flex items-center gap-10 ${
                 reducedMotion ? '' : 'animate-[marquee_28s_linear_infinite]'
               }`}
             >
@@ -72,92 +117,216 @@ export function ProductServiceSlider({
         </div>
       )}
 
-      {/* Product & Service Slider */}
-      {showSlider && current && (
-        <div
-          className="relative rounded-3xl overflow-hidden bg-gradient-to-r from-slate-900 via-[#5C0E1E] to-[#0F766E] text-white border border-slate-200 shadow-sm"
-          onTouchStart={(e) => {
-            touchStartX.current = e.touches[0]?.clientX ?? null;
-          }}
-          onTouchEnd={(e) => {
-            if (touchStartX.current === null || heroSlides.length <= 1) return;
-            const delta = (e.changedTouches[0]?.clientX ?? 0) - touchStartX.current;
-            if (delta > 45) setIdx((p) => (p - 1 + heroSlides.length) % heroSlides.length);
-            else if (delta < -45) setIdx((p) => (p + 1) % heroSlides.length);
-            touchStartX.current = null;
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => onNavigate(current.linkType, current.linkTarget)}
-            className="w-full text-left p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-h-[132px]"
+      {/* Green-Teal Product & Offer Slider (REAL products + admin sliders only) */}
+      {showSlider && items.length > 0 && (
+        <div>
+          <div
+            className="p360-slider"
+            aria-roledescription="carousel"
+            onMouseEnter={() => setPaused(true)}
+            onMouseLeave={() => setPaused(false)}
+            onTouchStart={(e) => {
+              touchStartX.current = e.touches[0]?.clientX ?? null;
+            }}
+            onTouchEnd={(e) => {
+              if (touchStartX.current === null || items.length <= 1) return;
+              const delta = (e.changedTouches[0]?.clientX ?? 0) - touchStartX.current;
+              if (delta > 45) goTo(safeIdx - 1);
+              else if (delta < -45) goTo(safeIdx + 1);
+              touchStartX.current = null;
+            }}
           >
-            <div className="space-y-1.5 max-w-2xl">
-              <div className="flex items-center gap-2">
-                {current.badgeText && (
-                  <span className="px-2.5 py-0.5 rounded-md bg-[#F2D874] text-[#2A1B02] text-[10px] font-bold">
-                    {current.badgeText}
-                  </span>
-                )}
-                {current.isNewPriority && (
-                  <span className="px-2 py-0.5 rounded-md bg-white/20 text-white text-[10px] font-semibold">
-                    নতুন অগ্রাধিকার
-                  </span>
-                )}
-              </div>
-              <h3 className="text-lg sm:text-xl font-bold leading-snug">{current.title}</h3>
-              {current.subtitle && <p className="text-xs sm:text-sm text-white/85">{current.subtitle}</p>}
-            </div>
-            {current.imageUrl && (
-              <img
-                src={current.imageUrl}
-                alt={current.title}
-                className="w-full sm:w-44 h-28 object-cover rounded-2xl border border-white/20 shrink-0"
-              />
+            {items.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => goTo(safeIdx - 1)}
+                  className="p360-arr p360-prev"
+                  aria-label="আগের স্লাইড"
+                >
+                  <ChevronLeft className="w-7 h-7" strokeWidth={2.5} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => goTo(safeIdx + 1)}
+                  className="p360-arr p360-next"
+                  aria-label="পরের স্লাইড"
+                >
+                  <ChevronRight className="w-7 h-7" strokeWidth={2.5} />
+                </button>
+              </>
             )}
-          </button>
 
-          {heroSlides.length > 1 && (
-            <div className="px-5 pb-3 flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                {heroSlides.map((s, i) => (
+            <div
+              ref={trackRef}
+              className="p360-track"
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                if (!el.clientWidth) return;
+                const next = Math.round(el.scrollLeft / el.clientWidth);
+                if (next !== idx && next >= 0 && next < items.length) {
+                  setIdx(next);
+                }
+              }}
+            >
+              {items.map((item) => {
+                if (item.kind === 'product') {
+                  const p = item.product;
+                  const firstImg = p.imageUrls?.find((u) => typeof u === 'string' && u.trim().length > 0);
+                  const phone = p.contactPhone || '01758401861';
+
+                  return (
+                    <div
+                      key={item.key}
+                      className="p360-slide grid grid-cols-1 md:grid-cols-2 items-center gap-5 md:gap-8 px-14 sm:px-20 py-6 md:py-7 text-white"
+                    >
+                      {/* Real Product Visual / Image */}
+                      <div className="h-[220px] sm:h-[270px] md:h-[290px] w-full flex items-center justify-center">
+                        {firstImg ? (
+                          <img
+                            src={firstImg}
+                            alt={p.name}
+                            className="w-full h-full object-contain rounded-2xl drop-shadow-xl"
+                          />
+                        ) : (
+                          <ProductVisual
+                            name={p.name}
+                            accentTone={p.accentTone}
+                            giftNote={p.giftNote}
+                            discountPercent={p.discountPercent}
+                            className="w-full h-full max-w-sm rounded-2xl shadow-xl"
+                          />
+                        )}
+                      </div>
+
+                      {/* Real Product Details */}
+                      <div className="text-center md:text-left space-y-2.5 min-w-0">
+                        <div className="flex flex-wrap items-center justify-center md:justify-start gap-2">
+                          {p.discountPercent > 0 && (
+                            <span className="px-2.5 py-0.5 rounded-md bg-[#FF2E63] text-white text-xs font-bold">
+                              {p.discountPercent}% ছাড়
+                            </span>
+                          )}
+                          {p.badgeText && (
+                            <span className="px-2.5 py-0.5 rounded-md bg-[#FFD84D] text-[#3A2500] text-xs font-bold">
+                              {p.badgeText}
+                            </span>
+                          )}
+                          {p.category && (
+                            <span className="px-2.5 py-0.5 rounded-md bg-white/15 text-emerald-50 text-xs font-semibold">
+                              {p.category}
+                            </span>
+                          )}
+                        </div>
+
+                        <h3 className="p360-display text-2xl sm:text-3xl font-bold leading-snug line-clamp-2">
+                          {p.name}
+                        </h3>
+
+                        <div className="flex flex-wrap items-baseline justify-center md:justify-start gap-2.5">
+                          <b className="text-3xl sm:text-4xl font-bold font-mono tabular-nums text-[#FFD84D]">
+                            ৳{p.price}
+                          </b>
+                          {p.oldPrice > p.price && (
+                            <s className="text-base font-mono tabular-nums text-[#D5F0E4]">
+                              ৳{p.oldPrice}
+                            </s>
+                          )}
+                        </div>
+
+                        {(p.giftNote || p.shortDesc) && (
+                          <p className="text-sm text-emerald-50/90 line-clamp-2">
+                            {p.giftNote ? `${p.giftNote} · ` : ''}
+                            {p.shortDesc}
+                          </p>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-center md:justify-start gap-2.5 pt-2">
+                          {onOrderProduct && (
+                            <button
+                              type="button"
+                              onClick={() => onOrderProduct(p)}
+                              className="px-5 py-2.5 rounded-full bg-[#FFD84D] hover:bg-[#ffe37a] text-[#3A2500] font-bold text-sm inline-flex items-center gap-1.5 shadow-md transition-colors"
+                            >
+                              <ShoppingBag className="w-4 h-4" /> অর্ডার করুন
+                            </button>
+                          )}
+                          <a
+                            href={`tel:${phone.replace(/[^0-9+]/g, '')}`}
+                            className="px-4 py-2.5 rounded-full bg-white hover:bg-emerald-50 text-[#04422F] font-semibold text-sm inline-flex items-center gap-1.5 shadow-sm transition-colors"
+                          >
+                            <PhoneCall className="w-4 h-4" /> {phone}
+                          </a>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                }
+
+                const s = item.slider;
+                return (
                   <button
-                    key={s.id}
+                    key={item.key}
                     type="button"
-                    onClick={() => setIdx(i)}
+                    onClick={() => onNavigate(s.linkType, s.linkTarget)}
+                    className="p360-slide text-left grid grid-cols-1 md:grid-cols-2 items-center gap-5 md:gap-8 px-14 sm:px-20 py-7 md:py-9 text-white min-h-[220px]"
+                  >
+                    <div className="space-y-2.5 text-center md:text-left">
+                      <div className="flex flex-wrap items-center justify-center md:justify-start gap-2">
+                        {s.badgeText && (
+                          <span className="px-2.5 py-0.5 rounded-md bg-[#FFD84D] text-[#3A2500] text-xs font-bold">
+                            {s.badgeText}
+                          </span>
+                        )}
+                        {s.isNewPriority && (
+                          <span className="px-2 py-0.5 rounded-md bg-[#FF2E63] text-white text-xs font-semibold">
+                            নতুন অগ্রাধিকার
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="p360-display text-2xl sm:text-3xl font-bold leading-snug">
+                        {s.title}
+                      </h3>
+                      {s.subtitle && (
+                        <p className="text-sm sm:text-base text-emerald-50/90">{s.subtitle}</p>
+                      )}
+                    </div>
+                    {s.imageUrl && (
+                      <div className="h-[190px] sm:h-[240px] flex items-center justify-center">
+                        <img
+                          src={s.imageUrl}
+                          alt={s.title}
+                          className="w-full h-full object-contain rounded-2xl border border-white/15 bg-black/10"
+                        />
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {items.length > 1 && (
+            <div className="flex items-center justify-center gap-3 mt-4">
+              <div className="p360-dots !mt-0 flex-wrap">
+                {items.slice(0, 12).map((item, i) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => goTo(i)}
+                    aria-current={i === safeIdx ? 'true' : undefined}
                     aria-label={`Slide ${i + 1}`}
-                    className={`h-1.5 rounded-full transition-all ${
-                      i === safeIdx ? 'w-6 bg-[#F2D874]' : 'w-2 bg-white/40'
-                    }`}
                   />
                 ))}
               </div>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setPaused((p) => !p)}
-                  className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25"
-                  aria-label={paused ? 'স্লাইডার চালু করুন' : 'স্লাইডার থামান'}
-                >
-                  {paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIdx((p) => (p - 1 + heroSlides.length) % heroSlides.length)}
-                  className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25"
-                  aria-label="আগের স্লাইড"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIdx((p) => (p + 1) % heroSlides.length)}
-                  className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25"
-                  aria-label="পরের স্লাইড"
-                >
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setPaused((p) => !p)}
+                className="p-1.5 rounded-full bg-white border border-slate-200 text-[#4A1780] hover:bg-purple-50 shadow-xs"
+                aria-label={paused ? 'স্লাইডার চালু করুন' : 'স্লাইডার থামান'}
+              >
+                {paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+              </button>
             </div>
           )}
         </div>

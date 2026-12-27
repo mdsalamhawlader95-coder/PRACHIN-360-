@@ -304,7 +304,7 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
   };
 
   return (
-    <div className="fixed bottom-20 right-4 md:bottom-6 md:right-6 z-40 flex flex-col items-end gap-2">
+    <div className="fixed bottom-[94px] right-3.5 md:bottom-6 md:right-6 z-40 flex flex-col items-end gap-2">
       {/* Hidden file input for single/device picker */}
       <input
         type="file"
@@ -322,12 +322,12 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
 
       {/* GALLERY MULTI-SELECT PICKER MODAL */}
       {showGalleryModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
-            <div className="bg-[#8E1B31] text-white px-5 py-4 flex items-center justify-between shrink-0">
+        <div className="fixed inset-0 z-50 bg-[#1B0B3B]/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl border border-[#E5DDF5]">
+            <div className="bg-gradient-to-r from-[#1B0B3B] via-[#4A1780] to-[#7A1C6B] text-white px-5 py-4 flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-base font-bold">গ্যালারি থেকে ছবি নির্বাচন করুন (সর্বোচ্চ ২০টি)</h3>
-                <p className="text-xs text-rose-100">ল্যাব রিপোর্ট, প্রেসক্রিপশন বা পেমেন্ট স্লিপ সিলেক্ট করুন</p>
+                <p className="text-xs text-[#EFE6FF]/85">ল্যাব রিপোর্ট, প্রেসক্রিপশন বা পেমেন্ট স্লিপ সিলেক্ট করুন</p>
               </div>
               <button type="button" onClick={() => setShowGalleryModal(false)} className="p-2 rounded-xl hover:bg-white/20">
                 <X className="w-5 h-5" />
@@ -335,21 +335,21 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
             </div>
 
             {inlineNotice && (
-              <div className="px-4 py-2 bg-amber-50 text-amber-800 text-xs font-bold border-b border-amber-200">
+              <div className="px-4 py-2 bg-[#FFF1C9] text-[#5A4200] text-xs font-bold border-b border-[#E8B23A]/40">
                 {inlineNotice}
               </div>
             )}
 
-            <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between shrink-0 text-xs">
+            <div className="p-4 bg-[#F7F6FC] border-b border-[#E5DDF5] flex items-center justify-between shrink-0 text-xs">
               <span className="font-bold text-slate-800 font-mono">
-                নির্বাচিত: <span className="text-[#8E1B31] text-sm">{selectedGalleryIds.length}</span> / ২০টি ছবি
+                নির্বাচিত: <span className="text-[#4A1780] text-sm">{selectedGalleryIds.length}</span> / ২০টি ছবি
               </span>
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="px-3 py-1.5 rounded-xl bg-white border border-slate-300 font-bold text-slate-700 hover:bg-slate-100 inline-flex items-center gap-1.5"
+                className="px-3 py-1.5 rounded-xl bg-white border border-[#D9CCF5] font-bold text-[#4A1780] hover:bg-[#F1ECFC] inline-flex items-center gap-1.5"
               >
-                <Camera className="w-3.5 h-3.5 text-[#8E1B31]" /> নতুন ছবি তুলুন
+                <Camera className="w-3.5 h-3.5 text-[#7B2FF7]" /> নতুন ছবি তুলুন
               </button>
             </div>
 
@@ -372,13 +372,13 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
                       }
                     }}
                     className={`relative rounded-2xl overflow-hidden border-2 text-left transition-all ${
-                      isSelected ? 'border-[#8E1B31] ring-2 ring-[#8E1B31]/25 bg-rose-50/40' : 'border-slate-200 bg-white'
+                      isSelected ? 'border-[#7B2FF7] ring-2 ring-[#7B2FF7]/25 bg-[#F1ECFC]/60' : 'border-slate-200 bg-white'
                     }`}
                   >
                     <div className="aspect-square bg-slate-100 relative">
                       <img src={item.url} alt={item.name} className="w-full h-full object-cover" />
                       {isSelected && (
-                        <div className="absolute top-2 right-2 w-6 h-6 rounded-full bg-[#8E1B31] text-white flex items-center justify-center shadow-md">
+                        <div className="absolute top-2 right-2 w-6 h-6 rounded-full bg-[#4A1780] text-white flex items-center justify-center shadow-md">
                           <Check className="w-3.5 h-3.5 stroke-[3]" />
                         </div>
                       )}
@@ -392,7 +392,7 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
               })}
             </div>
 
-            <div className="p-4 bg-white border-t border-slate-200 flex items-center justify-between gap-3 shrink-0">
+            <div className="p-4 bg-white border-t border-[#E5DDF5] flex items-center justify-between gap-3 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowGalleryModal(false)}
@@ -404,7 +404,7 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
                 type="button"
                 onClick={handleSendSelectedGallery}
                 disabled={selectedGalleryIds.length === 0}
-                className="px-6 py-2.5 rounded-xl bg-[#8E1B31] hover:bg-[#751527] disabled:opacity-50 text-white text-xs font-bold shadow-md"
+                className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-[#7B2FF7] to-[#F0149B] hover:opacity-95 disabled:opacity-50 text-white text-xs font-bold shadow-md"
               >
                 পাঠান ({selectedGalleryIds.length}টি)
               </button>
@@ -414,16 +414,20 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
       )}
 
       {open && (
-        <div className="w-[calc(100vw-2rem)] sm:w-[380px] h-[540px] max-h-[78vh] bg-white rounded-3xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
+        <div className="w-[calc(100vw-1.75rem)] sm:w-[380px] h-[540px] max-h-[72vh] bg-white rounded-[26px] shadow-[0_20px_50px_-10px_rgba(40,10,80,0.45)] border border-[#E5DDF5] flex flex-col overflow-hidden">
           {/* Header */}
-          <div className="bg-gradient-to-r from-[#8E1B31] via-[#751527] to-[#0F766E] text-white px-4 py-3 flex items-center justify-between gap-2 shrink-0">
+          <div className="bg-gradient-to-r from-[#1B0B3B] via-[#4A1780] to-[#7A1C6B] text-white px-4 py-3 flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
-                <Bot className="w-5 h-5" />
+              <div className="w-10 h-10 rounded-full bg-white flex items-center justify-center shrink-0 overflow-hidden shadow-inner">
+                <img
+                  src="/assets/prachin-design/art/73.webp"
+                  alt=""
+                  className="w-8 h-8 object-contain"
+                />
               </div>
               <div className="min-w-0">
                 <p className="text-xs sm:text-sm font-bold leading-tight truncate">প্রাচীন এআই সহকারী</p>
-                <p className="text-[10px] text-white/85 truncate">AI সহকারী · bn-BD (rate 0.82)</p>
+                <p className="text-[10px] text-[#EFE6FF]/85 truncate">AI সহকারী · bn-BD (rate 0.82)</p>
               </div>
             </div>
             <div className="flex items-center gap-1">
@@ -439,7 +443,7 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
               <button
                 type="button"
                 onClick={handleToggleSpeaker}
-                className={`p-2 rounded-xl transition-colors ${ttsEnabled ? 'bg-white/20 text-white' : 'bg-black/20 text-white/60'}`}
+                className={`p-2 rounded-xl transition-colors ${ttsEnabled ? 'bg-[#E8B23A] text-[#2B1B00]' : 'bg-black/25 text-white/75'}`}
                 title={ttsEnabled ? 'স্পিকার অন' : 'স্পিকার চালু করতে ক্লিক করুন'}
                 aria-label="স্পিকার টগল"
               >
@@ -457,17 +461,17 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
           </div>
 
           {voiceNotice && (
-            <div className="px-3 py-1.5 bg-amber-50 border-b border-amber-200 text-[10px] font-semibold text-amber-800 shrink-0">
+            <div className="px-3 py-1.5 bg-[#FFF1C9] border-b border-[#E8B23A]/40 text-[10px] font-semibold text-[#5A4200] shrink-0">
               {voiceNotice}
             </div>
           )}
 
           {/* 5 Quick Action Buttons Bar */}
-          <div className="grid grid-cols-5 gap-1 p-2 bg-slate-100 border-b border-slate-200 shrink-0 text-center">
+          <div className="grid grid-cols-5 gap-1 p-2 bg-[#F1ECFC] border-b border-[#E5DDF5] shrink-0 text-center">
             <button
               type="button"
               onClick={handleToggleSpeaker}
-              className={`p-2 rounded-xl flex flex-col items-center justify-center text-[10px] font-bold transition-all ${ttsEnabled ? 'bg-[#0F766E] text-white shadow-xs' : 'bg-white text-slate-700 hover:bg-slate-50'}`}
+              className={`p-2 rounded-xl flex flex-col items-center justify-center text-[10px] font-bold transition-all ${ttsEnabled ? 'bg-[#0B7A62] text-white shadow-xs' : 'bg-white text-slate-700 hover:bg-purple-50'}`}
               title="স্পিকার চালু/বন্ধ করুন"
             >
               {ttsEnabled ? <Volume2 className="w-4 h-4 mb-0.5" /> : <VolumeX className="w-4 h-4 mb-0.5" />}
@@ -476,19 +480,19 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
             <button
               type="button"
               onClick={simulateLiveMic}
-              className={`p-2 rounded-xl flex flex-col items-center justify-center text-[10px] font-bold transition-all ${activeMode === 'mic' ? 'bg-[#8E1B31] text-white shadow-xs' : 'bg-white text-slate-700 hover:bg-slate-50'}`}
+              className={`p-2 rounded-xl flex flex-col items-center justify-center text-[10px] font-bold transition-all ${activeMode === 'mic' ? 'bg-[#F0149B] text-white shadow-xs' : 'bg-white text-slate-700 hover:bg-purple-50'}`}
               title="সরাসরি প্রশ্ন পাঠান"
             >
-              <Mic className="w-4 h-4 mb-0.5 text-rose-600" />
+              <Mic className={`w-4 h-4 mb-0.5 ${activeMode === 'mic' ? 'text-white' : 'text-[#F0149B]'}`} />
               <span className="truncate">লাইভ কথা</span>
             </button>
             <button
               type="button"
               onClick={simulateVoiceRecord}
-              className={`p-2 rounded-xl flex flex-col items-center justify-center text-[10px] font-bold transition-all ${activeMode === 'voice' ? 'bg-[#0F766E] text-white shadow-xs' : 'bg-white text-slate-700 hover:bg-slate-50'}`}
+              className={`p-2 rounded-xl flex flex-col items-center justify-center text-[10px] font-bold transition-all ${activeMode === 'voice' ? 'bg-[#0B7A62] text-white shadow-xs' : 'bg-white text-slate-700 hover:bg-purple-50'}`}
               title="কল বা ভয়েস নোট পাঠান"
             >
-              <Headphones className="w-4 h-4 mb-0.5 text-teal-600" />
+              <Headphones className={`w-4 h-4 mb-0.5 ${activeMode === 'voice' ? 'text-white' : 'text-[#0B7A62]'}`} />
               <span className="truncate">কল/ভয়েস</span>
             </button>
             <button
@@ -497,16 +501,16 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
                 setActiveMode('photo');
                 setShowGalleryModal(true);
               }}
-              className={`p-2 rounded-xl flex flex-col items-center justify-center text-[10px] font-bold transition-all ${activeMode === 'photo' ? 'bg-[#8E1B31] text-white shadow-xs' : 'bg-white text-slate-700 hover:bg-slate-50'}`}
+              className={`p-2 rounded-xl flex flex-col items-center justify-center text-[10px] font-bold transition-all ${activeMode === 'photo' ? 'bg-[#4A1780] text-white shadow-xs' : 'bg-white text-slate-700 hover:bg-purple-50'}`}
               title="গ্যালারি থেকে ছবি সিলেক্ট করুন"
             >
-              <Camera className="w-4 h-4 mb-0.5 text-amber-600" />
+              <Camera className={`w-4 h-4 mb-0.5 ${activeMode === 'photo' ? 'text-white' : 'text-[#F0960F]'}`} />
               <span className="truncate">ছবি/রিপোর্ট</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveMode('chat')}
-              className={`p-2 rounded-xl flex flex-col items-center justify-center text-[10px] font-bold transition-all ${activeMode === 'chat' ? 'bg-slate-900 text-white shadow-xs' : 'bg-white text-slate-700 hover:bg-slate-50'}`}
+              className={`p-2 rounded-xl flex flex-col items-center justify-center text-[10px] font-bold transition-all ${activeMode === 'chat' ? 'bg-[#4A1780] text-white shadow-xs' : 'bg-white text-slate-700 hover:bg-purple-50'}`}
               title="কুইক টাইপ চ্যাট"
             >
               <Bot className="w-4 h-4 mb-0.5" />
@@ -515,16 +519,16 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
           </div>
 
           {/* Messages Container */}
-          <div ref={scrollRef} className="flex-1 overflow-y-auto thin-scroll p-3.5 space-y-3 bg-[#F8F9FA]">
+          <div ref={scrollRef} className="flex-1 overflow-y-auto thin-scroll p-3.5 space-y-3 bg-[#F7F6FC]">
             {messages.map((m) => (
               <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                 <div
                   className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap ${
                     m.role === 'user'
-                      ? 'bg-[#8E1B31] text-white rounded-br-sm shadow-xs'
+                      ? 'bg-[#4A1780] text-white rounded-br-sm shadow-xs'
                       : m.role === 'human_agent'
-                        ? 'bg-blue-700 text-white rounded-bl-sm shadow-xs'
-                        : 'bg-white border border-slate-200 text-slate-900 rounded-bl-sm shadow-xs'
+                        ? 'bg-[#0B7A62] text-white rounded-bl-sm shadow-xs'
+                        : 'bg-[#F1ECFC] border border-[#D9CCF5] text-[#1D1A22] rounded-bl-sm shadow-xs'
                   }`}
                 >
                   {m.role !== 'user' && (
@@ -554,17 +558,17 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
                 </div>
               </div>
             ))}
-            {loading && <p className="text-xs text-slate-500 px-1 animate-pulse">প্রাচীন এআই সহকারী উত্তর তৈরি করছে...</p>}
+            {loading && <p className="text-xs text-[#4A1780] px-1 animate-pulse font-medium">প্রাচীন এআই সহকারী উত্তর তৈরি করছে...</p>}
           </div>
 
           {/* Quick Suggestions */}
-          <div className="px-3 py-1.5 bg-white border-t border-slate-100 flex gap-1.5 overflow-x-auto no-scrollbar shrink-0">
-            {['ডাই কেয়ার প্লাস ৳৫৭৬', 'কালোজিরা মিক্স ৳৭৫০', 'উদ্যোক্তা কিট', 'ডাক্তারের অ্যাপয়েন্টমেন্ট'].map((q) => (
+          <div className="px-3 py-1.5 bg-white border-t border-[#E5DDF5] flex gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+            {['১০০ সাপ্লিমেন্ট', 'উদ্যোক্তা কিট', 'ডাক্তারের অ্যাপয়েন্টমেন্ট', 'অর্ডার ট্র্যাকিং'].map((q) => (
               <button
                 key={q}
                 type="button"
                 onClick={() => sendPrompt(q)}
-                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold whitespace-nowrap"
+                className="px-3 py-1 rounded-full border border-[#7B2FF7]/60 bg-white hover:bg-[#F1ECFC] text-[#4A1780] text-[11px] font-semibold whitespace-nowrap transition-colors"
               >
                 {q}
               </button>
@@ -572,7 +576,7 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
           </div>
 
           {/* Footer Navigation shortcuts */}
-          <div className="px-3 py-2 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2 shrink-0 text-xs">
+          <div className="px-3 py-2 bg-[#F7F6FC] border-t border-[#E5DDF5] flex items-center justify-between gap-2 shrink-0 text-xs">
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -580,7 +584,7 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
                   setOpen(false);
                   onOpenSupplements();
                 }}
-                className="inline-flex items-center gap-1 font-bold text-[#0F766E] hover:underline"
+                className="inline-flex items-center gap-1 font-bold text-[#0B7A62] hover:underline"
               >
                 <ShoppingBag className="w-3.5 h-3.5" /> ১০০ সাপ্লিমেন্ট
               </button>
@@ -591,7 +595,7 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
                     setOpen(false);
                     onOpenEntrepreneurKit();
                   }}
-                  className="inline-flex items-center gap-1 font-bold text-[#8E1B31] hover:underline"
+                  className="inline-flex items-center gap-1 font-bold text-[#4A1780] hover:underline"
                 >
                   <Briefcase className="w-3.5 h-3.5" /> কিট
                 </button>
@@ -599,33 +603,33 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
             </div>
             <a
               href={`tel:${SPECIALIST_CONTACT_PHONE}`}
-              className="inline-flex items-center gap-1 font-bold text-slate-900 font-mono hover:underline"
+              className="inline-flex items-center gap-1 font-bold text-[#1B0B3B] font-mono hover:underline"
             >
-              <PhoneCall className="w-3.5 h-3.5 text-[#8E1B31]" /> {SPECIALIST_CONTACT_PHONE}
+              <PhoneCall className="w-3.5 h-3.5 text-[#F0149B]" /> {SPECIALIST_CONTACT_PHONE}
             </a>
           </div>
 
           {/* Input Form with Camera/Gallery Modal trigger */}
-          <form onSubmit={handleSubmit} className="p-2.5 bg-white border-t border-slate-200 flex gap-2 shrink-0">
+          <form onSubmit={handleSubmit} className="p-2.5 bg-white border-t border-[#E5DDF5] flex gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setShowGalleryModal(true)}
-              className="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 shrink-0"
+              className="p-2.5 rounded-xl bg-[#F1ECFC] hover:bg-[#E5DDF5] text-[#4A1780] shrink-0"
               title="গ্যালারি থেকে ছবি সিলেক্ট করুন (সর্বোচ্চ ২০টি)"
             >
-              <Camera className="w-4 h-4 text-[#8E1B31]" />
+              <Camera className="w-4 h-4 text-[#F0149B]" />
             </button>
             <input
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="এখানে লিখুন বা গ্যালারি থেকে ছবি পাঠান..."
-              className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs sm:text-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0F766E]/25"
+              className="flex-1 bg-[#F7F6FC] border-2 border-[#D9CCF5] rounded-xl px-3 py-2 text-xs sm:text-sm focus:outline-none focus:bg-white focus:border-[#4A1780]"
             />
             <button
               type="submit"
               disabled={loading}
-              className="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D5C56] disabled:opacity-60 text-white shrink-0 shadow-sm transition-colors"
+              className="px-4 py-2 rounded-xl bg-[#4A1780] hover:bg-[#3A1066] disabled:opacity-60 text-white shrink-0 shadow-sm transition-colors"
               aria-label="পাঠান"
             >
               <Send className="w-4 h-4" />
@@ -634,16 +638,16 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
         </div>
       )}
 
-      {/* Floating Toggle Button with Hint */}
+      {/* Floating Toggle Button matching prachin360-master.html #aibtn */}
       <div className="flex items-center gap-2">
         {!open && showHint && (
-          <div className="hidden sm:flex items-center gap-2 bg-white border border-slate-200 shadow-xl rounded-full pl-4 pr-2.5 py-2 text-xs font-bold text-slate-800">
-            <span className="text-[#8E1B31]">সেবাই আমাদের লক্ষ্য</span>
+          <div className="hidden sm:flex items-center gap-2 bg-white border border-[#E5DDF5] shadow-xl rounded-full pl-4 pr-2.5 py-2 text-xs font-bold text-[#1D1A22]">
+            <span className="text-[#4A1780]">সেবাই আমাদের লক্ষ্য</span>
             <span>· প্রাচীন এআই সহকারী</span>
             <button
               type="button"
               onClick={() => setShowHint(false)}
-              className="text-slate-400 hover:text-slate-700 p-0.5"
+              className="text-slate-400 hover:text-[#4A1780] p-0.5"
               aria-label="লুকান"
             >
               <X className="w-3.5 h-3.5" />
@@ -656,11 +660,34 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
             setOpen((v) => !v);
             setShowHint(false);
           }}
-          className="h-14 px-5 rounded-full bg-gradient-to-r from-[#8E1B31] via-[#751527] to-[#0F766E] text-white shadow-2xl hover:opacity-95 active:scale-95 transition-all flex items-center gap-2.5 font-bold text-sm"
-          aria-label="AI সহকারী খুলুন"
+          className="p360-aibtn"
+          aria-expanded={open}
+          aria-label="প্রাচীন ওমনিকেয়ার এআই সহকারী খুলুন"
         >
-          {open ? <X className="w-5 h-5" /> : <Sparkles className="w-5 h-5" />}
-          <span>{open ? 'বন্ধ করুন' : 'প্রাচীন AI সহকারী'}</span>
+          <span className="p360-aibtn-face">
+            {open ? (
+              <X className="w-5 h-5 text-[#4A1780]" />
+            ) : (
+              <img
+                src="/assets/prachin-design/art/73.webp"
+                alt=""
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }}
+              />
+            )}
+          </span>
+          <span className="leading-tight text-left">
+            {open ? (
+              'বন্ধ করুন'
+            ) : (
+              <>
+                ওমনিকেয়ার
+                <br />
+                এআই সহকারী
+              </>
+            )}
+          </span>
         </button>
       </div>
     </div>
