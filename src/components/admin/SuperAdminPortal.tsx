@@ -17,6 +17,7 @@ import {
   Search,
   Settings,
   Shield,
+  ShieldCheck,
   SlidersHorizontal,
   Stethoscope,
   Users,
@@ -30,9 +31,11 @@ import { FinanceLedgerPanel } from './FinanceLedgerPanel.tsx';
 import { ContentHealthPanel } from './ContentHealthPanel.tsx';
 import { ControlBrandingPanel } from './ControlBrandingPanel.tsx';
 import { LandingPageBuilderPanel } from './LandingPageBuilderPanel.tsx';
+import { UnifiedPrachinAdminPanel } from './UnifiedPrachinAdminPanel.tsx';
 import { SaasHub } from '../saas/SaasHub.tsx';
 
 type SectionId =
+  | 'unified_prachin'
   | 'overview'
   | 'inventory'
   | 'media'
@@ -52,6 +55,7 @@ type SectionId =
   | 'saas';
 
 const NAV_ITEMS: Array<{ id: SectionId; label: string; group: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'unified_prachin', label: 'ইউনিফায়েড প্রাচীন ৩৬০', group: 'মূল', icon: ShieldCheck },
   { id: 'overview', label: 'ওভারভিউ ও অ্যানালিটিক্স', group: 'মূল', icon: LayoutDashboard },
   { id: 'inventory', label: 'পণ্য ও ইনভেন্টরি', group: 'মার্কেট', icon: Package },
   { id: 'media', label: 'মিডিয়া লাইব্রেরি', group: 'মার্কেট', icon: ImageIcon },
@@ -71,10 +75,10 @@ const NAV_ITEMS: Array<{ id: SectionId; label: string; group: string; icon: Reac
   { id: 'security', label: 'নিরাপত্তা, MFA ও টেস্ট', group: 'সিস্টেম', icon: Lock },
 ];
 
-export function SuperAdminPortal() {
+export function SuperAdminPortal({ initialSection = 'overview' }: { initialSection?: SectionId }) {
   const [fbUser, setFbUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [active, setActive] = useState<SectionId>('overview');
+  const [active, setActive] = useState<SectionId>(initialSection);
   const [menuSearch, setMenuSearch] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [overview, setOverview] = useState<Record<string, number> | null>(null);
@@ -273,6 +277,7 @@ export function SuperAdminPortal() {
             </div>
           )}
 
+          {active === 'unified_prachin' && <UnifiedPrachinAdminPanel />}
           {active === 'inventory' && <InventoryMediaPanel mode="inventory" />}
           {active === 'media' && <InventoryMediaPanel mode="media" />}
           {active === 'landing_pages' && <LandingPageBuilderPanel />}
