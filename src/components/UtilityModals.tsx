@@ -122,7 +122,7 @@ export function WalletModal({
   return (
     <ModalFrame
       title={serviceName}
-      subtitle="ডেমো ওয়ালেট লেজার · আসল টাকা লেনদেন হয় না"
+      subtitle="Demo / Coming Soon — আসল টাকা লেনদেন হয় না"
       onClose={onClose}
     >
       {doneTx ? (
@@ -284,6 +284,7 @@ export function OrderModal({
     customerName: string;
     customerPhone: string;
     customerAge: string;
+    customerEmail?: string;
     customerAddress: string;
     issueNote: string;
     paymentMethod: string;
@@ -297,6 +298,7 @@ export function OrderModal({
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerAge, setCustomerAge] = useState('');
+  const [customerEmail, setCustomerEmail] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
   const [issueNote, setIssueNote] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('ক্যাশ অন ডেলিভারি');
@@ -310,8 +312,39 @@ export function OrderModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr('');
-    if (!customerName.trim() || !customerPhone.trim() || !customerAddress.trim()) {
-      setErr('নাম, মোবাইল নম্বর এবং সম্পূর্ণ ঠিকানা লিখুন।');
+    if (!customerName.trim() || customerName.trim().length < 2) {
+      setErr('সঠিক নাম লিখুন।');
+      return;
+    }
+    const normalizedPhone = customerPhone
+      .replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)))
+      .replace(/[\s\-()]/g, '')
+      .replace(/^\+/, '');
+    const bdPhone = normalizedPhone.startsWith('8801') && normalizedPhone.length === 13
+      ? normalizedPhone.slice(2)
+      : normalizedPhone;
+    if (!/^01[3-9]\d{8}$/.test(bdPhone)) {
+      setErr('সঠিক বাংলাদেশি মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)।');
+      return;
+    }
+    const ageEn = customerAge
+      .replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)))
+      .trim();
+    if (ageEn && (!/^\d{1,3}$/.test(ageEn) || Number(ageEn) < 1 || Number(ageEn) > 120)) {
+      setErr('বয়স অবশ্যই ১ থেকে ১২০-এর মধ্যে বৈধ সংখ্যা হতে হবে।');
+      return;
+    }
+    const emailTrim = customerEmail.trim();
+    if (emailTrim && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailTrim)) {
+      setErr('সঠিক ইমেইল ঠিকানা দিন অথবা ঘরটি খালি রাখুন।');
+      return;
+    }
+    if (!customerAddress.trim() || customerAddress.trim().length < 5) {
+      setErr('সম্পূর্ণ ঠিকানা লিখুন।');
+      return;
+    }
+    if (typeof activeProduct.stock === 'number' && activeProduct.stock < quantity) {
+      setErr(`পর্যাপ্ত স্টক নেই। বর্তমানে স্টকে আছে ${activeProduct.stock}টি।`);
       return;
     }
     setSaving(true);
@@ -322,8 +355,9 @@ export function OrderModal({
         quantity,
         unitPrice: activeProduct.price,
         customerName: customerName.trim(),
-        customerPhone: customerPhone.trim(),
-        customerAge: customerAge.trim(),
+        customerPhone: bdPhone,
+        customerAge: ageEn,
+        customerEmail: emailTrim || undefined,
         customerAddress: customerAddress.trim(),
         issueNote: issueNote.trim(),
         paymentMethod,
@@ -339,7 +373,7 @@ export function OrderModal({
   return (
     <ModalFrame
       title={`অর্ডার করুন: ${activeProduct.name}`}
-      subtitle={activeProduct.contactName ? `${activeProduct.contactName} | কল: ${contactPhone}` : activeProduct.vendorName || 'PRACHIN 360 স্টোর'}
+      subtitle={activeProduct.contactName ? `${activeProduct.contactName} | কল: ${contactPhone}` : activeProduct.vendorName || 'প্রাচীন বাজার (Prachin Bazar)'}
       onClose={onClose}
     >
       {order ? (
@@ -348,12 +382,19 @@ export function OrderModal({
             <CheckCircle2 className="w-8 h-8" />
           </div>
           <div>
-            <h4 className="text-lg font-bold text-slate-900">অর্ডার কনফার্ম হয়েছে</h4>
+            <h4 className="text-lg font-bold text-slate-900">
+              {order.status === 'Pending Payment' ? 'অর্ডার গৃহীত হয়েছে (পেমেন্ট যাচাই বাকি)' : 'অর্ডার গৃহীত হয়েছে (কনফার্মেশন বাকি)'}
+            </h4>
             <p className="text-sm text-slate-600 mt-1">
               অর্ডার আইডি: <span className="font-mono font-bold text-slate-900">{order.orderCode}</span>
             </p>
+            <p className="text-xs font-semibold text-amber-700 mt-1">
+              স্ট্যাটাস: {order.status}
+            </p>
             <p className="text-xs text-slate-500 mt-1">
-              ২৪–৭২ ঘণ্টার মধ্যে ডেলিভারি প্রক্রিয়া শুরু হবে। “অর্ডার” ট্যাব থেকে ট্র্যাক করতে পারবেন।
+              {order.status === 'Pending Payment'
+                ? 'অনলাইন পেমেন্ট ভেরিফিকেশন সম্পন্ন হলেই অর্ডার Confirmed হবে (Sandbox / Pending Verification)।'
+                : 'আমাদের প্রতিনিধি কল করে অর্ডার কনফার্ম করার পর ডেলিভারি প্রক্রিয়া শুরু হবে।'}
             </p>
           </div>
           <div className="bg-slate-50 border border-slate-100 rounded-xl p-4 text-left text-sm space-y-1.5">
@@ -476,12 +517,24 @@ export function OrderModal({
                 className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#4A1780]/30 focus:border-[#4A1780]"
               >
                 <option value="ক্যাশ অন ডেলিভারি">ক্যাশ অন ডেলিভারি (COD)</option>
-                <option value="বিকাশ">বিকাশ (bKash)</option>
-                <option value="নগদ">নগদ (Nagad)</option>
-                <option value="রকেট">রকেট (Rocket)</option>
-                <option value="PRACHIN ওয়ালেট">PRACHIN ওয়ালেট (ডেমো)</option>
+                <option value="বিকাশ">বিকাশ (bKash · Sandbox/Verify)</option>
+                <option value="নগদ">নগদ (Nagad · Sandbox/Verify)</option>
+                <option value="রকেট">রকেট (Rocket · Sandbox/Verify)</option>
+                <option value="SSLCommerz">কার্ড / SSLCommerz (Sandbox/Verify)</option>
+                <option value="PRACHIN ওয়ালেট">PRACHIN ওয়ালেট (Demo / Coming Soon)</option>
               </select>
             </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">ইমেইল (ঐচ্ছিক — অর্ডার কনফার্মেশন মেইলের জন্য)</label>
+            <input
+              type="email"
+              value={customerEmail}
+              onChange={(e) => setCustomerEmail(e.target.value)}
+              placeholder="name@example.com"
+              className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4A1780]/30 focus:border-[#4A1780]"
+            />
           </div>
 
           <div>
@@ -599,7 +652,7 @@ export function QrModal({ onClose, onQuickPay }: { onClose: () => void; onQuickP
           onClick={() => onQuickPay(code || 'PRACHIN-360-SHOP')}
           className="w-full py-3 rounded-xl bg-[#4A1780] hover:bg-[#310D58] text-white font-semibold text-sm transition-colors"
         >
-          এই মার্চেন্টে পেমেন্ট করুন (ডেমো)
+          এই মার্চেন্টে পেমেন্ট করুন (Demo / Coming Soon)
         </button>
       </div>
     </ModalFrame>

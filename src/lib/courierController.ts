@@ -15,6 +15,9 @@ export interface CourierQueueRow {
   grand_total: number;
   payment_method: "cod" | "gateway" | "card";
   payment_status: "unpaid" | "pending" | "paid" | "failed" | "refunded";
+  item_description?: string;
+  quantity?: number;
+  note?: string;
 }
 
 export interface CourierProviderAdapter {
@@ -24,7 +27,17 @@ export interface CourierProviderAdapter {
     recipientPhone: string;
     recipientAddress: string;
     codAmount: number;
-  }): Promise<{ trackingCode: string; rawResponse: Record<string, unknown> }>;
+    note?: string;
+    quantity?: number;
+    weightKg?: number;
+    itemDescription?: string;
+    deliveryArea?: string;
+  }): Promise<{
+    consignmentId: string;
+    trackingCode: string;
+    status?: string;
+    rawResponse: Record<string, unknown>;
+  }>;
 }
 
 export interface CourierControllerDeps {
@@ -34,6 +47,8 @@ export interface CourierControllerDeps {
   markQueueBooked: (params: {
     queueId: number;
     orderId: number;
+    courierProvider: CourierProvider;
+    consignmentId: string;
     trackingCode: string;
     bookedByUserId: number;
     providerResponse: Record<string, unknown>;
@@ -67,7 +82,7 @@ export function createCourierQueueController(deps: CourierControllerDeps) {
       return res.status(404).json({ code: "NOT_FOUND", message: "কুরিয়ার কিউ রেকর্ড পাওয়া যায়নি।" });
     }
 
-    if (item.queue_status === "booked") {
+    if (item.queue_status === "booked" && item.tracking_code) {
       return res.status(409).json({
         code: "ALREADY_BOOKED",
         tracking_code: item.tracking_code,
@@ -83,7 +98,10 @@ export function createCourierQueueController(deps: CourierControllerDeps) {
       });
     }
 
-    const provider = (req.body?.courier_provider || item.courier_provider) as CourierProvider;
+    const rawProvider = String(req.body?.courier_provider || item.courier_provider || "").toLowerCase();
+    const provider = (["redx", "pathao", "steadfast", "paperfly", "ecourier"].includes(rawProvider)
+      ? rawProvider
+      : item.courier_provider) as CourierProvider;
     const adapter = deps.adapters[provider];
     if (!adapter) {
       await deps.markQueueFailed({ queueId, providerResponse: { error: "UNSUPPORTED_PROVIDER" } });
@@ -101,11 +119,16 @@ export function createCourierQueueController(deps: CourierControllerDeps) {
         recipientPhone: item.customer_phone,
         recipientAddress: item.shipping_address,
         codAmount,
+        itemDescription: item.item_description,
+        quantity: item.quantity,
+        note: item.note,
       });
 
       await deps.markQueueBooked({
         queueId,
         orderId: item.order_id,
+        courierProvider: provider,
+        consignmentId: result.consignmentId,
         trackingCode: result.trackingCode,
         bookedByUserId: user?.id ?? 1,
         providerResponse: result.rawResponse,
@@ -124,6 +147,7 @@ export function createCourierQueueController(deps: CourierControllerDeps) {
           order_id: item.order_id,
           order_code: item.order_code,
           provider,
+          consignment_id: result.consignmentId,
           tracking_code: result.trackingCode,
           cod_amount: codAmount,
         },
@@ -134,11 +158,15 @@ export function createCourierQueueController(deps: CourierControllerDeps) {
         queue_id: queueId,
         order_code: item.order_code,
         courier_provider: provider,
+        consignment_id: result.consignmentId,
         tracking_code: result.trackingCode,
-        status: "booked",
+        courier_status: result.status || "booked",
+        status: "Courier Booked",
       });
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : "Courier API failed";
+      const errorObj = err as { code?: string; message?: string };
+      const isNotConfigured = errorObj?.code === "COURIER_NOT_CONFIGURED";
+      const errorMessage = errorObj?.message || "Courier API failed";
       await deps.markQueueFailed({ queueId, providerResponse: { error: errorMessage } });
 
       await deps.writeAuditLog({
@@ -153,9 +181,11 @@ export function createCourierQueueController(deps: CourierControllerDeps) {
         metadata_json: { order_code: item.order_code, provider, error: errorMessage },
       });
 
-      return res.status(502).json({
-        code: "COURIER_BOOKING_FAILED",
-        message: "কুরিয়ার বুকিং সম্পন্ন করা যায়নি। পুনরায় চেষ্টা করুন।",
+      return res.status(isNotConfigured ? 400 : 502).json({
+        code: isNotConfigured ? "COURIER_NOT_CONFIGURED" : "COURIER_BOOKING_FAILED",
+        message: isNotConfigured
+          ? errorMessage
+          : `কুরিয়ার বুকিং সম্পন্ন করা যায়নি: ${errorMessage}`,
       });
     }
   };

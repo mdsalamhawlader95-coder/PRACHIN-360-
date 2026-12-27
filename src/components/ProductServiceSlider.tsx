@@ -178,15 +178,15 @@ export function ProductServiceSlider({
                   return (
                     <div
                       key={item.key}
-                      className="p360-slide grid grid-cols-1 md:grid-cols-2 items-center gap-5 md:gap-8 px-14 sm:px-20 py-6 md:py-7 text-white"
+                      className="p360-slide safe-item grid grid-cols-1 md:grid-cols-2 items-center gap-4 md:gap-8 px-5 sm:px-14 md:px-20 py-5 md:py-7 text-white"
                     >
-                      {/* Real Product Visual / Image */}
-                      <div className="h-[220px] sm:h-[270px] md:h-[290px] w-full flex items-center justify-center">
+                      {/* Real Product Visual / Image inside bounded 4:3 frame */}
+                      <div className="w-full max-w-[240px] sm:max-w-[300px] md:max-w-[360px] mx-auto aspect-[4/3] max-h-[200px] sm:max-h-[240px] md:max-h-[280px] flex items-center justify-center overflow-hidden rounded-2xl">
                         {firstImg ? (
                           <img
                             src={firstImg}
                             alt={p.name}
-                            className="w-full h-full object-contain rounded-2xl drop-shadow-xl"
+                            className="w-full h-full object-contain rounded-2xl drop-shadow-xl block"
                           />
                         ) : (
                           <ProductVisual
@@ -194,13 +194,13 @@ export function ProductServiceSlider({
                             accentTone={p.accentTone}
                             giftNote={p.giftNote}
                             discountPercent={p.discountPercent}
-                            className="w-full h-full max-w-sm rounded-2xl shadow-xl"
+                            className="w-full h-full rounded-2xl shadow-xl"
                           />
                         )}
                       </div>
 
                       {/* Real Product Details */}
-                      <div className="text-center md:text-left space-y-2.5 min-w-0">
+                      <div className="min-w-0 text-center md:text-left space-y-2.5">
                         <div className="flex flex-wrap items-center justify-center md:justify-start gap-2">
                           {p.discountPercent > 0 && (
                             <span className="px-2.5 py-0.5 rounded-md bg-[#FF2E63] text-white text-xs font-bold">
@@ -219,41 +219,41 @@ export function ProductServiceSlider({
                           )}
                         </div>
 
-                        <h3 className="p360-display text-2xl sm:text-3xl font-bold leading-snug line-clamp-2">
+                        <h3 className="p360-display text-xl sm:text-2xl md:text-3xl font-bold leading-snug line-clamp-2 break-words">
                           {p.name}
                         </h3>
 
                         <div className="flex flex-wrap items-baseline justify-center md:justify-start gap-2.5">
-                          <b className="text-3xl sm:text-4xl font-bold font-mono tabular-nums text-[#FFD84D]">
+                          <b className="text-2xl sm:text-3xl md:text-4xl font-bold font-mono tabular-nums text-[#FFD84D]">
                             ৳{p.price}
                           </b>
                           {p.oldPrice > p.price && (
-                            <s className="text-base font-mono tabular-nums text-[#D5F0E4]">
+                            <s className="text-sm sm:text-base font-mono tabular-nums text-[#D5F0E4]">
                               ৳{p.oldPrice}
                             </s>
                           )}
                         </div>
 
                         {(p.giftNote || p.shortDesc) && (
-                          <p className="text-sm text-emerald-50/90 line-clamp-2">
+                          <p className="text-xs sm:text-sm text-emerald-50/90 line-clamp-2">
                             {p.giftNote ? `${p.giftNote} · ` : ''}
                             {p.shortDesc}
                           </p>
                         )}
 
-                        <div className="flex flex-wrap items-center justify-center md:justify-start gap-2.5 pt-2">
+                        <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 pt-1.5">
                           {onOrderProduct && (
                             <button
                               type="button"
                               onClick={() => onOrderProduct(p)}
-                              className="px-5 py-2.5 rounded-full bg-[#FFD84D] hover:bg-[#ffe37a] text-[#3A2500] font-bold text-sm inline-flex items-center gap-1.5 shadow-md transition-colors"
+                              className="px-4 sm:px-5 py-2 sm:py-2.5 rounded-full bg-[#FFD84D] hover:bg-[#ffe37a] text-[#3A2500] font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 shadow-md transition-colors whitespace-nowrap"
                             >
                               <ShoppingBag className="w-4 h-4" /> অর্ডার করুন
                             </button>
                           )}
                           <a
                             href={`tel:${phone.replace(/[^0-9+]/g, '')}`}
-                            className="px-4 py-2.5 rounded-full bg-white hover:bg-emerald-50 text-[#04422F] font-semibold text-sm inline-flex items-center gap-1.5 shadow-sm transition-colors"
+                            className="px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-full bg-white hover:bg-emerald-50 text-[#04422F] font-semibold text-xs sm:text-sm inline-flex items-center gap-1.5 shadow-sm transition-colors whitespace-nowrap"
                           >
                             <PhoneCall className="w-4 h-4" /> {phone}
                           </a>

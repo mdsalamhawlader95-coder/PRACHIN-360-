@@ -2184,7 +2184,7 @@ saasRouter.get('/audit-logs', async (req: SaaSRequest, res) => {
 });
 
 // ==================== AUTOMATED ACCEPTANCE & SECURITY TEST SUITE ====================
-saasRouter.post('/tests/run', async (_req: SaaSRequest, res) => {
+saasRouter.post('/tests/run', requirePlatformOwner, async (_req: SaaSRequest, res) => {
   const results: Array<{ suite: string; passed: boolean; detail: string }> = [];
   const check = (suite: string, passed: boolean, detail: string) => {
     results.push({ suite, passed, detail });

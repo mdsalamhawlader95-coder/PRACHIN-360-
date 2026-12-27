@@ -1,10 +1,10 @@
 import { db } from '../../db/index.ts';
 import { aiKnowledgeBases, aiProviderKeys, aiChatAuditLogs } from '../../db/platformSchema.ts';
-import { and, eq, asc, desc } from 'drizzle-orm';
+import { and, eq, asc } from 'drizzle-orm';
 import crypto from 'node:crypto';
 
 export const ASSISTANT_NAME = 'প্রাচীন এআই সহকারী';
-export const INTRO_TEXT = 'আসসালামু আলাইকুম। আমি প্রাচীন এআই সহকারী, প্রাচীন কেয়ার-এর পক্ষ থেকে আপনাকে সহায়তা করার জন্য আছি। বলুন, কীভাবে আপনাকে সাহায্য করতে পারি?';
+export const INTRO_TEXT = 'আসসালামু আলাইকুম। আমি প্রাচীন এআই সহকারী, প্রাচীন কেয়ার-এর পক্ষ থেকে আপনাকে সহায়তা করার জন্য আছি। আমি একটি AI সহকারী (মানুষ নই)। বলুন, কীভাবে আপনাকে সাহায্য করতে পারি?';
 export const DEFAULT_SPEECH_RATE = 0.82;
 export const DEFAULT_LANGUAGE = 'bn-BD';
 
@@ -15,30 +15,62 @@ export const STATUS_META = {
   WAITING_FOR_HUMAN: { label: 'WAITING_FOR_HUMAN', color: 'orange', actor: 'অপারেটরের অপেক্ষায়' },
 };
 
-// Simple secure encryption helper for Node.js
-const ENCRYPTION_KEY = crypto.scryptSync(process.env.SESSION_SECRET || 'prachin-secret-key-360', 'salt', 32);
-const IV_LENGTH = 16;
+// AES-256-GCM encryption using server-side env key (with random in-memory fallback when unset)
+const RAW_SECRET = (process.env.CREDENTIAL_ENCRYPTION_KEY || process.env.SESSION_SECRET || '').trim();
+const FALLBACK_KEY = crypto.randomBytes(32);
 
-export function encryptApiKey(text: string): string {
-  const iv = crypto.randomBytes(IV_LENGTH);
-  const cipher = crypto.createCipheriv('aes-256-cbc', ENCRYPTION_KEY, iv);
-  let encrypted = cipher.update(text, 'utf8', 'hex');
-  encrypted += cipher.final('hex');
-  return iv.toString('hex') + ':' + encrypted;
+function getAesKey(): Buffer {
+  if (!RAW_SECRET) return FALLBACK_KEY;
+  if (/^[0-9a-fA-F]{64}$/.test(RAW_SECRET)) {
+    return Buffer.from(RAW_SECRET, 'hex');
+  }
+  return crypto.createHash('sha256').update(RAW_SECRET).digest();
 }
 
-export function decryptApiKey(text: string): string {
+const GCM_PREFIX = 'gcm:';
+
+export function encryptApiKey(plainText: string): string {
+  const key = getAesKey();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plainText, 'utf8'), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return `${GCM_PREFIX}${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted.toString('hex')}`;
+}
+
+export function decryptApiKey(stored: string): string {
   try {
-    const parts = text.split(':');
+    if (stored.startsWith(GCM_PREFIX)) {
+      const body = stored.slice(GCM_PREFIX.length);
+      const [ivHex, tagHex, dataHex] = body.split(':');
+      if (!ivHex || !tagHex || !dataHex) return '';
+      const decipher = crypto.createDecipheriv('aes-256-gcm', getAesKey(), Buffer.from(ivHex, 'hex'));
+      decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+      const decrypted = Buffer.concat([
+        decipher.update(Buffer.from(dataHex, 'hex')),
+        decipher.final(),
+      ]);
+      return decrypted.toString('utf8');
+    }
+
+    // Legacy AES-256-CBC decryption (read-only compatibility for pre-existing rows)
+    const parts = stored.split(':');
+    if (parts.length !== 2) return '';
     const iv = Buffer.from(parts[0], 'hex');
-    const encryptedText = parts[1];
-    const decipher = crypto.createDecipheriv('aes-256-cbc', ENCRYPTION_KEY, iv);
-    let decrypted = decipher.update(encryptedText, 'hex', 'utf8');
+    const decipher = crypto.createDecipheriv('aes-256-cbc', getAesKey(), iv);
+    let decrypted = decipher.update(parts[1], 'hex', 'utf8');
     decrypted += decipher.final('utf8');
     return decrypted;
   } catch {
-    return text; // Fallback if not encrypted
+    return '';
   }
+}
+
+export function maskApiKey(rawKey: string | null | undefined): string {
+  const clean = String(rawKey || '').trim();
+  if (!clean) return 'Not Configured';
+  if (clean.length <= 4) return 'Configured';
+  return `****${clean.slice(-4)}`;
 }
 
 export async function buildSystemInstruction(tenantId = 1): Promise<string> {

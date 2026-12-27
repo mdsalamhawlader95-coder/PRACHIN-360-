@@ -32,7 +32,8 @@ import { encryptCredential, decryptCredential } from '../lib/saas/crypto.ts';
 import { logPlatformAudit } from '../lib/saas/tenantContext.ts';
 import { generateShippingLabelPdf } from '../lib/pdfGenerator.ts';
 import { createSecurityMiddleware } from '../middleware/securityMiddleware.ts';
-import { createCourierQueueController } from '../lib/courierController.ts';
+import { createCourierQueueController, type CourierProvider } from '../lib/courierController.ts';
+import { REAL_COURIER_ADAPTERS } from '../lib/courierAdapters.ts';
 import { createRecycleBinController } from '../lib/recycleBinController.ts';
 import {
   isSuperAdminUser,
@@ -2313,7 +2314,7 @@ platformRouter.post('/appointments', optionalAuth, async (req: AuthRequest, res)
   }
 });
 
-platformRouter.patch('/appointments/:id', optionalAuth, async (req: AuthRequest, res) => {
+platformRouter.patch('/appointments/:id', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) {
@@ -2356,6 +2357,10 @@ platformRouter.get('/orders/:id/label-pdf', optionalAuth, async (req: AuthReques
     const [ord] = await db.select().from(orders).where(eq(orders.id, id)).limit(1);
     if (!ord) {
       res.status(404).json({ error: 'অর্ডার পাওয়া যায়নি।' });
+      return;
+    }
+    if (!isSuperAdminUser(req.user) && (!req.user?.uid || ord.userUid !== req.user.uid)) {
+      res.status(403).json({ error: 'এই লেবেল দেখার অনুমতি নেই।' });
       return;
     }
 
@@ -2413,59 +2418,46 @@ const security = createSecurityMiddleware({
 });
 
 const courierController = createCourierQueueController({
-  adapters: {
-    steadfast: {
-      createParcel: async (input) => ({
-        trackingCode: `STF-${Math.floor(100000 + Math.random() * 900000)}`,
-        rawResponse: { status: 'success', courier: 'steadfast', orderCode: input.orderCode },
-      }),
-    },
-    redx: {
-      createParcel: async (input) => ({
-        trackingCode: `RDX-${Math.floor(100000 + Math.random() * 900000)}`,
-        rawResponse: { status: 'success', courier: 'redx', orderCode: input.orderCode },
-      }),
-    },
-    pathao: {
-      createParcel: async (input) => ({
-        trackingCode: `PTH-${Math.floor(100000 + Math.random() * 900000)}`,
-        rawResponse: { status: 'success', courier: 'pathao', orderCode: input.orderCode },
-      }),
-    },
-    paperfly: {
-      createParcel: async (input) => ({
-        trackingCode: `PFL-${Math.floor(100000 + Math.random() * 900000)}`,
-        rawResponse: { status: 'success', courier: 'paperfly', orderCode: input.orderCode },
-      }),
-    },
-    ecourier: {
-      createParcel: async (input) => ({
-        trackingCode: `ECR-${Math.floor(100000 + Math.random() * 900000)}`,
-        rawResponse: { status: 'success', courier: 'ecourier', orderCode: input.orderCode },
-      }),
-    },
-  },
+  adapters: REAL_COURIER_ADAPTERS,
   getQueueItem: async (queueId) => {
     const [ord] = await db.select().from(orders).where(eq(orders.id, queueId)).limit(1);
     if (!ord) return null;
+    const isCod = ord.paymentMethod.toLowerCase().includes('ক্যাশ') || ord.paymentMethod.toLowerCase().includes('cod');
+    const isPaid = ord.status === 'Confirmed' && !isCod;
+    const existingProvider = (['steadfast', 'pathao', 'redx', 'paperfly', 'ecourier'].includes(
+      ord.courier.toLowerCase(),
+    )
+      ? ord.courier.toLowerCase()
+      : 'steadfast') as CourierProvider;
     return {
       id: ord.id,
       order_id: ord.id,
       order_code: ord.orderCode,
-      courier_provider: 'steadfast',
-      queue_status: ord.status.includes('Delivered') ? 'booked' : 'pending_approval',
-      tracking_code: ord.trackingId,
+      courier_provider: existingProvider,
+      queue_status: ord.status === 'Courier Booked' || ord.status === 'Delivered' ? 'booked' : 'pending_approval',
+      tracking_code: ord.trackingId || null,
       customer_name: ord.customerName,
       customer_phone: ord.customerPhone,
       shipping_address: ord.customerAddress,
       grand_total: ord.totalPrice,
-      payment_method: 'cod',
-      payment_status: 'unpaid',
+      payment_method: isCod ? 'cod' : 'gateway',
+      payment_status: isPaid ? 'paid' : isCod ? 'unpaid' : 'pending',
+      item_description: `${ord.productName} × ${ord.quantity}`,
+      quantity: ord.quantity,
+      note: ord.issueNote || '',
     };
   },
   claimQueueItemForBooking: async () => true,
   markQueueBooked: async (params) => {
-    await db.update(orders).set({ status: 'Courier Booked', trackingId: params.trackingCode, updatedAt: new Date() }).where(eq(orders.id, params.orderId));
+    await db
+      .update(orders)
+      .set({
+        status: 'Courier Booked',
+        courier: params.courierProvider,
+        trackingId: params.trackingCode || params.consignmentId,
+        updatedAt: new Date(),
+      })
+      .where(eq(orders.id, params.orderId));
   },
   markQueueFailed: async () => {},
   writeAuditLog: async (entry) => {
@@ -2518,10 +2510,13 @@ const recycleBinController = createRecycleBinController({
   },
 });
 
-platformRouter.get('/orders/:code/label.pdf', optionalAuth, async (req, res) => {
+platformRouter.get('/orders/:code/label.pdf', optionalAuth, async (req: AuthRequest, res) => {
   const code = req.params.code;
   const [ord] = await db.select().from(orders).where(eq(orders.orderCode, code)).limit(1);
   if (!ord) return res.status(404).json({ message: 'Order not found' });
+  if (!isSuperAdminUser(req.user) && (!req.user?.uid || ord.userUid !== req.user.uid)) {
+    return res.status(403).json({ message: 'Forbidden' });
+  }
 
   const labelOrder = {
     order_code: ord.orderCode,
@@ -2579,6 +2574,7 @@ platformRouter.post(
   '/super-admin/courier-queue/:id/book',
   optionalAuth,
   security.enforceSystemState,
+  security.requireSuperAdmin,
   courierController.bookCourierItem
 );
 
@@ -2586,6 +2582,7 @@ platformRouter.post(
   '/super-admin/recycle-bin/:id/restore',
   optionalAuth,
   security.enforceSystemState,
+  security.requireSuperAdmin,
   recycleBinController.restoreItem
 );
 

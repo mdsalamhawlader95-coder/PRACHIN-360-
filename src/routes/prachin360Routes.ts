@@ -23,6 +23,7 @@ import {
   buildSystemInstruction,
   encryptApiKey,
   logAudit,
+  maskApiKey,
 } from '../lib/saas/prachinAiChatService.ts';
 import { ai, DEFAULT_GEMINI_MODEL } from '../lib/gemini.ts';
 import {
@@ -801,7 +802,7 @@ prachin360Router.post('/keys', optionalAuth, requireSuperAdmin, async (req, res)
     }
 
     const encryptedApiKey = encryptApiKey(apiKey);
-    const keyHint = '••••' + apiKey.slice(-4);
+    const keyHint = maskApiKey(apiKey);
 
     const [row] = await db
       .insert(aiProviderKeys)

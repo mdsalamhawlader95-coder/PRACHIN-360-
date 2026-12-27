@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>প্রাচীন ৩৬০ অমিনিকেয়ার এআই (Super Admin)</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Noto Sans Bengali & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- Font Awesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            navy: '#020617',
+            burgundy: '#8E1B31',
+            burgundyHover: '#721527',
+            surface: '#F4F5F7',
+          },
+          fontFamily: {
+            bengali: ['"Noto Sans Bengali"', '"Inter"', 'sans-serif'],
+            sans: ['"Inter"', '"Noto Sans Bengali"', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      font-family: 'Noto Sans Bengali', 'Inter', sans-serif;
+      background-color: #F4F5F7;
+      color: #0F172A;
+    }
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #CBD5E1;
+      border-radius: 9999px;
+    }
+    .sidebar-scroll::-webkit-scrollbar-thumb {
+      background: #334155;
+    }
+    /* 3D Icon Card Effect */
+    .icon-3d {
+      box-shadow: 0 10px 18px -6px rgba(15, 23, 42, 0.14), 0 4px 6px -2px rgba(15, 23, 42, 0.06), inset 0 2px 0 rgba(255, 255, 255, 0.8);
+      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .icon-3d:hover {
+      transform: translateY(-4px) scale(1.02);
+      box-shadow: 0 18px 25px -8px rgba(142, 27, 49, 0.22), 0 8px 10px -4px rgba(15, 23, 42, 0.08);
+    }
+    /* Toggle Switch */
+    .toggle-checkbox:checked + .toggle-label {
+      background-color: #10B981;
+    }
+    .toggle-checkbox:checked + .toggle-label .toggle-dot {
+      transform: translateX(100%);
+    }
+    .toggle-kill:checked + .toggle-label {
+      background-color: #10B981;
+    }
+    .toggle-kill:not(:checked) + .toggle-label {
+      background-color: #E11D48;
+    }
+    .fade-in {
+      animation: fadeIn 0.25s ease-out;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    /* Toast Animation */
+    .toast-enter {
+      animation: slideUp 0.3s ease-out forwards;
+    }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(16px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="bg-surface text-slate-900 antialiased overflow-x-hidden">
+
+  <!-- Mobile Sidebar Overlay -->
+  <div id="sidebarOverlay" onclick="toggleMobileSidebar()" class="fixed inset-0 bg-black/60 z-40 hidden lg:hidden backdrop-blur-xs"></div>
+
+  <!-- Fixed Dark Navy Sidebar -->
+  <aside id="sidebar" class="fixed top-0 left-0 z-50 h-screen w-72 bg-navy text-slate-200 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out shadow-2xl">
+    <!-- Brand Header -->
+    <div class="px-5 py-5 border-b border-slate-800/80 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-burgundy to-rose-700 flex items-center justify-center shadow-lg shadow-burgundy/30 shrink-0">
+          <i class="fa-solid fa-crown text-white text-lg"></i>
+        </div>
+        <div class="leading-tight">
+          <h1 class="font-bold text-white text-[15px] tracking-tight">প্রাচীন ৩৬০</h1>
+          <p class="text-[11px] text-rose-300 font-medium">অমিনিকেয়ার এআই • Super Admin</p>
+        </div>
+      </div>
+      <button onclick="toggleMobileSidebar()" class="lg:hidden text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800">
+        <i class="fa-solid fa-xmark text-lg"></i>
+      </button>
+    </div>
+
+    <!-- Navigation Menu (6 Categories, 9 Items) -->
+    <nav class="flex-1 overflow-y-auto sidebar-scroll px-3 py-4 space-y-5 text-sm">
+      <!-- Category 1: মূল -->
+      <div>
+        <p class="px-3 mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">মূল</p>
+        <div class="space-y-1">
+          <button onclick="switchTab('overview')" data-tab="overview" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium transition-all bg-burgundy text-white shadow-md shadow-burgundy/30">
+            <i class="fa-solid fa-chart-pie w-5 text-center"></i>
+            <span>ওভারভিউ ও কমান্ড সেন্টার</span>
+          </button>
+          <button onclick="switchTab('killswitch')" data-tab="killswitch" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl font-medium transition-all text-slate-300 hover:bg-slate-800/80 hover:text-white">
+            <span class="flex items-center gap-3">
+              <i class="fa-solid fa-power-off w-5 text-center text-rose-400"></i>
+              <span>মাস্টার কিল সুইচ ও আইকন</span>
+            </span>
+            <span id="sidebarKillBadge" class="text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 font-bold">ON</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Category 2: মার্কেট -->
+      <div>
+        <p class="px-3 mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">মার্কেট</p>
+        <div class="space-y-1">
+          <button onclick="switchTab('ai')" data-tab="ai" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl font-medium transition-all text-slate-300 hover:bg-slate-800/80 hover:text-white">
+            <span class="flex items-center gap-3">
+              <i class="fa-solid fa-robot w-5 text-center text-sky-400"></i>
+              <span>এআই অ্যাসিস্ট্যান্ট ও চ্যাটবট</span>
+            </span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-rose-500 text-white font-bold">58</span>
+          </button>
+          <button onclick="switchTab('orders')" data-tab="orders" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium transition-all text-slate-300 hover:bg-slate-800/80 hover:text-white">
+            <i class="fa-solid fa-truck-fast w-5 text-center text-amber-400"></i>
+            <span>অর্ডার ও কুরিয়ার</span>
+          </button>
+          <button onclick="switchTab('inventory')" data-tab="inventory" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium transition-all text-slate-300 hover:bg-slate-800/80 hover:text-white">
+            <i class="fa-solid fa-boxes-stacked w-5 text-center text-indigo-400"></i>
+            <span>ইনভেন্টরি ও ল্যান্ডিং পেজ</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Category 3: ফাইন্যান্স -->
+      <div>
+        <p class="px-3 mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">ফাইন্যান্স</p>
+        <div class="space-y-1">
+          <button onclick="switchTab('finance')" data-tab="finance" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium transition-all text-slate-300 hover:bg-slate-800/80 hover:text-white">
+            <i class="fa-solid fa-wallet w-5 text-center text-emerald-400"></i>
+            <span>ফাইন্যান্স ও লেজার</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Category 4: ম্যানেজমেন্ট -->
+      <div>
+        <p class="px-3 mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">ম্যানেজমেন্ট</p>
+        <div class="space-y-1">
+          <button onclick="switchTab('rentals')" data-tab="rentals" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium transition-all text-slate-300 hover:bg-slate-800/80 hover:text-white">
+            <i class="fa-solid fa-building-user w-5 text-center text-purple-400"></i>
+            <span>রেন্টাল / মাল্টি-টেন্যান্ট</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Category 5: স্বাস্থ্য -->
+      <div>
+        <p class="px-3 mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">স্বাস্থ্য</p>
+        <div class="space-y-1">
+          <button onclick="switchTab('health')" data-tab="health" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium transition-all text-slate-300 hover:bg-slate-800/80 hover:text-white">
+            <i class="fa-solid fa-stethoscope w-5 text-center text-teal-400"></i>
+            <span>স্বাস্থ্য ও ডাক্তার ডিরেক্টরি</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Category 6: সিস্টেম -->
+      <div>
+        <p class="px-3 mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">সিস্টেম</p>
+        <div class="space-y-1">
+          <button onclick="switchTab('security')" data-tab="security" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium transition-all text-slate-300 hover:bg-slate-800/80 hover:text-white">
+            <i class="fa-solid fa-shield-halved w-5 text-center text-slate-400"></i>
+            <span>ব্র্যান্ডিং ও সিকিউরিটি</span>
+          </button>
+        </div>
+      </div>
+    </nav>
+
+    <!-- Bottom Status Pill -->
+    <div class="p-4 border-t border-slate-800/80">
+      <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-3 flex items-center gap-3">
+        <div class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0"></div>
+        <div class="text-[11px] leading-snug">
+          <p class="text-slate-200 font-semibold">এআই রাউটার: সক্রিয়</p>
+          <p class="text-slate-400 font-sans">gemini-helium → 3.5-flash-lite</p>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Content Wrapper -->
+  <div class="lg:ml-72 min-h-screen flex flex-col">
+    <!-- Top Sticky White Header -->
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-xs">
+      <div class="px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+        <!-- Left: Hamburger + Breadcrumb -->
+        <div class="flex items-center gap-3">
+          <button onclick="toggleMobileSidebar()" class="lg:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100">
+            <i class="fa-solid fa-bars text-lg"></i>
+          </button>
+          <div>
+            <div class="flex items-center gap-2 text-xs text-slate-500">
+              <span>প্রাচীন ৩৬০</span>
+              <i class="fa-solid fa-chevron-right text-[9px]"></i>
+              <span id="breadcrumbCurrent" class="text-burgundy font-semibold">ওভারভিউ ও কমান্ড সেন্টার</span>
+            </div>
+            <!-- Domain Indicator Badge -->
+            <div class="mt-1 inline-flex flex-wrap items-center gap-1.5 text-[11px] font-medium bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-full">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+              <span class="text-slate-800 font-semibold font-sans">Super Admin: Prachin 360 Omnicare AI</span>
+              <i class="fa-solid fa-link text-burgundy text-[10px] mx-0.5"></i>
+              <span class="text-slate-600 font-sans">Customer Domain: Prachin 360 Degree</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Search, Bell, Profile -->
+        <div class="flex items-center gap-2 sm:gap-4">
+          <!-- Search Box -->
+          <div class="hidden md:flex items-center relative">
+            <i class="fa-solid fa-magnifying-glass absolute left-3 text-slate-400 text-xs"></i>
+            <input type="text" placeholder="সার্চ করুন (অর্ডার, ক্লায়েন্ট, আইকন)..." class="pl-8 pr-4 py-1.5 text-xs bg-slate-100 border border-slate-200 rounded-xl w-56 focus:outline-none focus:ring-2 focus:ring-burgundy/30 focus:bg-white transition-all" />
+          </div>
+
+          <!-- Notification Bell -->
+          <button onclick="showToast('আপনার ৩টি নতুন নোটিফিকেশন রয়েছে।', 'info')" class="relative p-2 rounded-xl text-slate-600 hover:bg-slate-100 transition-colors">
+            <i class="fa-regular fa-bell text-lg"></i>
+            <span class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-burgundy ring-2 ring-white"></span>
+          </button>
+
+          <!-- Admin Profile -->
+          <div class="flex items-center gap-2.5 pl-2 border-l border-slate-200">
+            <div class="w-9 h-9 rounded-xl bg-navy text-white flex items-center justify-center font-bold text-sm shadow-sm shrink-0">
+              MS
+            </div>
+            <div class="hidden sm:block leading-tight">
+              <p class="text-xs font-bold text-slate-800">সুপার অ্যাডমিন</p>
+              <p class="text-[11px] text-slate-500 font-sans">mdsalanhawlader95@gmail.com</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="flex-1 p-4 sm:p-6 space-y-6 max-w-[1440px] w-full mx-auto">
+
+      <!-- ==================== TAB 1: OVERVIEW ==================== -->
+      <section id="tab-overview" class="tab-content fade-in space-y-6">
+        <!-- Welcome Banner -->
+        <div class="bg-gradient-to-r from-navy via-slate-900 to-burgundy rounded-2xl p-5 sm:p-6 text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <span class="inline-block text-[11px] font-semibold bg-white/15 px-2.5 py-0.5 rounded-full mb-2">লাইভ কমান্ড সেন্টার • ২৮ ডিসেম্বর ২০২৬</span>
+            <h2 class="text-xl sm:text-2xl font-bold">স্বাগতম, প্রাচীন ৩৬০ অমিনিকেয়ার এআই</h2>
+            <p class="text-xs sm:text-sm text-slate-300 mt-1">সকল ১১১+ কাস্টমার অ্যাপ আইকন, অটো চ্যাটবট, কুরিয়ার এবং রেন্টাল সিস্টেম এখান থেকে রিয়েল-টাইমে নিয়ন্ত্রণ করুন।</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="switchTab('killswitch')" class="px-4 py-2 rounded-xl bg-white text-navy text-xs font-bold hover:bg-slate-100 transition shadow-sm flex items-center gap-2">
+              <i class="fa-solid fa-power-off text-burgundy"></i> কিল সুইচ কন্ট্রোল
+            </button>
+            <button onclick="switchTab('ai')" class="px-4 py-2 rounded-xl bg-burgundy border border-rose-400/30 text-white text-xs font-bold hover:bg-burgundyHover transition shadow-sm flex items-center gap-2">
+              <i class="fa-solid fa-wand-magic-sparkles"></i> এআই ইনবক্স ও পোস্ট
+            </button>
+          </div>
+        </div>
+
+        <!-- KPI Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100 flex items-center justify-between">
+            <div>
+              <p class="text-xs font-medium text-slate-500">আজকের অর্ডার</p>
+              <h3 class="text-2xl font-extrabold text-slate-900 mt-1">~৫০টি</h3>
+              <p class="text-[11px] text-emerald-600 font-semibold mt-1"><i class="fa-solid fa-arrow-trend-up"></i> +১২% গতকাল থেকে</p>
+            </div>
+            <div class="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center text-xl">
+              <i class="fa-solid fa-bag-shopping"></i>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100 flex items-center justify-between">
+            <div>
+              <p class="text-xs font-medium text-slate-500">অটো চ্যাটবট মেসেজ</p>
+              <h3 class="text-2xl font-extrabold text-slate-900 mt-1">~৫৮টি</h3>
+              <p class="text-[11px] text-sky-600 font-semibold mt-1"><i class="fa-solid fa-bolt"></i> ৯৬% এআই অটো-রিপ্লাই</p>
+            </div>
+            <div class="w-12 h-12 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center text-xl">
+              <i class="fa-solid fa-comments"></i>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100 flex items-center justify-between">
+            <div>
+              <p class="text-xs font-medium text-slate-500">সক্রিয় রেন্টাল ক্লায়েন্ট</p>
+              <h3 class="text-2xl font-extrabold text-slate-900 mt-1">০৪টি</h3>
+              <p class="text-[11px] text-purple-600 font-semibold mt-1"><i class="fa-solid fa-circle-check"></i> মাসিক সাবস্ক্রিপশন সক্রিয়</p>
+            </div>
+            <div class="w-12 h-12 rounded-2xl bg-purple-50 text-purple-600 flex items-center justify-center text-xl">
+              <i class="fa-solid fa-building-user"></i>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100 flex items-center justify-between">
+            <div>
+              <p class="text-xs font-medium text-slate-500">এআই রাউটার স্ট্যাটাস</p>
+              <h3 class="text-lg font-extrabold text-emerald-600 mt-1 font-sans">Free Tier Active</h3>
+              <p class="text-[11px] text-slate-500 font-sans mt-1">gemini-helium (Primary)</p>
+            </div>
+            <div class="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-xl">
+              <i class="fa-solid fa-microchip"></i>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mini Chart & Quick Action Panel -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <!-- Live Mini Chart (2 cols) -->
+          <div class="lg:col-span-2 bg-white rounded-2xl p-5 shadow-sm border border-slate-100">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-5">
+              <div>
+                <h3 class="font-bold text-slate-800">দৈনিক অর্ডার ও চ্যাটবট মেসেজ ট্রেন্ড</h3>
+                <p class="text-xs text-slate-500">গত ৭ দিনের লাইভ পরিসংখ্যান</p>
+              </div>
+              <div class="flex items-center gap-4 text-xs">
+                <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-burgundy"></span> অর্ডার (~৫০)</span>
+                <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-sky-500"></span> চ্যাটবট (~৫৮)</span>
+              </div>
+            </div>
+            <div id="miniChart" class="h-52 flex items-end justify-between gap-2 sm:gap-4 pt-4 px-2 border-b border-slate-200">
+              <!-- Populated by JS -->
+            </div>
+            <div class="flex justify-between px-2 pt-2 text-[11px] text-slate-500 font-medium">
+              <span>শনি</span><span>রবি</span><span>সোম</span><span>মঙ্গল</span><span>বুধ</span><span>বৃহঃ</span><span>শুক্র</span>
+            </div>
+          </div>
+
+          <!-- Quick Action Panel -->
+          <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100 flex flex-col">
+            <h3 class="font-bold text-slate-800 mb-1">কুইক অ্যাকশন প্যানেল</h3>
+            <p class="text-xs text-slate-500 mb-4">এক ক্লিকে জরুরি কমান্ড পরিচালনা করুন</p>
+            <div class="space-y-2.5 flex-1">
+              <button onclick="switchTab('killswitch')" class="w-full flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:border-burgundy/40 hover:bg-rose-50/40 transition text-left">
+                <span class="flex items-center gap-3 text-sm font-semibold text-slate-800">
+                  <span class="w-8 h-8 rounded-lg bg-rose-100 text-burgundy flex items-center justify-center"><i class="fa-solid fa-power-off"></i></span>
+                  মাস্টার কিল সুইচ
+                </span>
+                <span id="overviewKillPill" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">সক্রিয়</span>
+              </button>
+              <button onclick="switchTab('ai')" class="w-full flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:border-sky-300 hover:bg-sky-50/40 transition text-left">
+                <span class="flex items-center gap-3 text-sm font-semibold text-slate-800">
+                  <span class="w-8 h-8 rounded-lg bg-sky-100 text-sky-600 flex items-center justify-center"><i class="fa-brands fa-whatsapp"></i></span>
+                  হোয়াটসঅ্যাপ এআই কমান্ড
+                </span>
+                <i class="fa-solid fa-arrow-right text-slate-400 text-xs"></i>
+              </button>
+              <button onclick="switchTab('orders')" class="w-full flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:border-amber-300 hover:bg-amber-50/40 transition text-left">
+                <span class="flex items-center gap-3 text-sm font-semibold text-slate-800">
+                  <span class="w-8 h-8 rounded-lg bg-amber-100 text-amber-600 flex items-center justify-center"><i class="fa-solid fa-truck-fast"></i></span>
+                  কুরিয়ার পার্সেল বুকিং
+                </span>
+                <i class="fa-solid fa-arrow-right text-slate-400 text-xs"></i>
+              </button>
+              <button onclick="showToast('সকল ৬টি লেজার সিঙ্ক সম্পন্ন হয়েছে।', 'success')" class="w-full flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/40 transition text-left">
+                <span class="flex items-center gap-3 text-sm font-semibold text-slate-800">
+                  <span class="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-600 flex items-center justify-center"><i class="fa-solid fa-rotate"></i></span>
+                  ডোমেইন ও লেজার সিঙ্ক
+                </span>
+                <i class="fa-solid fa-arrow-right text-slate-400 text-xs"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: MASTER KILL SWITCH & 3D ICON MANAGER ==================== -->
+      <section id="tab-killswitch" class="tab-content hidden fade-in space-y-6">
+        <!-- Master Control Header Card -->
+        <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-200/80">
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div>
+              <div class="flex items-center gap-2 mb-1">
+                <span class="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-rose-100 text-burgundy">ক্রিটিক্যাল কন্ট্রোল</span>
+                <span id="masterStatusBadge" class="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-emerald-100 text-emerald-700">Active Mode (স্বাভাবিক)</span>
+              </div>
+              <h2 class="text-xl font-bold text-slate-900">মাস্টার কিল সুইচ ও ডাইনামিক ৩ডি আইকন কন্ট্রোল</h2>
+              <p class="text-xs sm:text-sm text-slate-500 mt-1">এটি বন্ধ করলে কাস্টমার ডোমেইনের ১১১+ আইকন ও ৬টি মূল মডিউল তাৎক্ষণিক লুকিয়ে যাবে এবং <b>শুধুমাত্র অটো চ্যাটবট</b> চালু থাকবে।</p>
+            </div>
+
+            <!-- Big Interactive Master Kill Switch Toggle -->
+            <div class="flex items-center gap-4 bg-slate-50 border border-slate-200 rounded-2xl p-4 shrink-0">
+              <div class="text-right">
+                <p class="text-xs font-bold text-slate-800" id="masterToggleTitle">সিস্টেম চালু আছে</p>
+                <p class="text-[11px] text-slate-500" id="masterToggleSub">১১১+ আইকন দৃশ্যমান</p>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox" id="masterKillToggle" checked onchange="handleMasterKillSwitch(this.checked)" class="sr-only peer">
+                <div class="w-16 h-9 bg-rose-600 peer-focus:outline-none rounded-full peer peer-checked:bg-emerald-500 transition-colors shadow-inner after:content-[''] after:absolute after:top-1 after:left-1 after:bg-white after:rounded-full after:h-7 after:w-7 after:transition-all after:shadow-md peer-checked:after:translate-x-7"></div>
+              </label>
+            </div>
+          </div>
+
+          <!-- Separate Auto Chatbot Rental Toggle -->
+          <div class="mt-5 pt-5 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-sky-50/60 p-4 rounded-xl border border-sky-100">
+            <div class="flex items-center gap-3">
+              <div class="w-11 h-11 rounded-xl bg-sky-500 text-white flex items-center justify-center text-lg shadow-sm shrink-0">
+                <i class="fa-solid fa-robot"></i>
+              </div>
+              <div>
+                <h4 class="font-bold text-slate-900 text-sm">অটো চ্যাটবট (Auto Chatbot) — রেন্টাল কন্ট্রোল</h4>
+                <p class="text-xs text-slate-600">মাস্টার কিল সুইচ বন্ধ থাকলেও রেন্টাল ক্লায়েন্টদের জন্য এই চ্যাটবট আলাদাভাবে চালু/বন্ধ রাখা যাবে।</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-3 shrink-0">
+              <span id="chatbotStatusText" class="text-xs font-bold text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-full">চালু আছে (ON)</span>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox" id="chatbotSeparateToggle" checked onchange="handleChatbotToggle(this.checked)" class="sr-only peer">
+                <div class="w-12 h-7 bg-slate-300 rounded-full peer peer-checked:bg-sky-600 transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-6 after:w-6 after:transition-all after:shadow peer-checked:after:translate-x-5"></div>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Kill Switch Alert Banner (Hidden when ON) -->
+        <div id="killSwitchWarning" class="hidden bg-rose-600 text-white rounded-2xl p-4 shadow-md flex items-center gap-3">
+          <i class="fa-solid fa-triangle-exclamation text-2xl shrink-0"></i>
+          <div>
+            <p class="font-bold text-sm">কিল সুইচ এনগেজড (Kill Switch Engaged)!</p>
+            <p class="text-xs text-rose-100">কাস্টমার অ্যাপের সকল ১১১+ আইকন ও ৬টি মূল মডিউল বর্তমানে হাইড/পজ করা হয়েছে। শুধুমাত্র অটো চ্যাটবট স্বাধীনভাবে চলমান আছে।</p>
+          </div>
+        </div>
+
+        <!-- 3D Service Icon Preview Grid -->
+        <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-200/80">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+            <div>
+              <h3 class="font-bold text-slate-900">লাইভ ৩ডি সার্ভিস আইকন ম্যানেজার (১১১+ আইকনের প্রিভিউ)</h3>
+              <p class="text-xs text-slate-500">যেকোনো আইকনের নাম পরিবর্তন, ভিজিবিলিটি টগল বা নতুন আইকন আপলোড করুন।</p>
+            </div>
+            <button onclick="showToast('নতুন ৩ডি আইকন আপলোড মডাল প্রস্তুত।', 'info')" class="px-3.5 py-2 rounded-xl bg-navy text-white text-xs font-bold hover:bg-slate-800 transition flex items-center gap-2">
+              <i class="fa-solid fa-cloud-arrow-up"></i> নতুন আইকন আপলোড
+            </button>
+          </div>
+
+          <div id="iconGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-4 transition-all">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: AI ASSISTANT & AUTO CHATBOT ==================== -->
+      <section id="tab-ai" class="tab-content hidden fade-in space-y-6">
+        <!-- AI Router Priority Card -->
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div class="flex items-center gap-3">
+            <div class="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-xl shrink-0">
+              <i class="fa-solid fa-route"></i>
+            </div>
+            <div>
+              <h3 class="font-bold text-slate-900 text-sm">এআই রাউটার (AI Router) — ফ্রি ও ফলব্যাক প্রায়োরিটি</h3>
+              <p class="text-xs text-slate-500">প্রাইমারি মডেলের কোটা শেষ হলে স্বয়ংক্রিয়ভাবে ফলব্যাক মডেলে সুইচ হবে।</p>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs font-sans">
+            <span class="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-emerald-500"></span> 1. gemini-helium (Active)
+            </span>
+            <i class="fa-solid fa-arrow-right text-slate-400"></i>
+            <span class="px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 font-semibold">
+              2. gemini-3.5-flash-lite (Fallback)
+            </span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+          <!-- Unified AI Inbox (7 cols) -->
+          <div class="xl:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200/80 flex flex-col overflow-hidden">
+            <div class="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-slate-50/50">
+              <div>
+                <h3 class="font-bold text-slate-900">ইউনিফাইড এআই ইনবক্স</h3>
+                <p class="text-[11px] text-slate-500">Facebook Messenger • WhatsApp • Website Live Chat</p>
+              </div>
+              <span class="text-[11px] font-bold bg-emerald-100 text-emerald-700 px-2.5 py-1 rounded-full">অটো-রিপ্লাই চালু</span>
+            </div>
+
+            <div class="p-4 space-y-4 max-h-[420px] overflow-y-auto">
+              <!-- FB Message -->
+              <div class="border border-slate-100 rounded-2xl p-3.5 bg-slate-50/50">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600"><i class="fa-brands fa-facebook-messenger"></i> রাহাত হোসেন (Messenger)</span>
+                  <span class="text-[10px] text-slate-400">২ মিনিট আগে</span>
+                </div>
+                <p class="text-xs text-slate-700 bg-white p-2.5 rounded-xl border border-slate-100">ভাইয়া, ডাই কেয়ার প্লাস এর দাম কত এবং ডেলিভারি চার্জ কত?</p>
+                <div class="mt-2 ml-4 bg-burgundy/5 border border-burgundy/15 p-2.5 rounded-xl">
+                  <p class="text-[10px] font-bold text-burgundy mb-0.5"><i class="fa-solid fa-robot"></i> এআই অটো-রিপ্লাই (gemini-helium)</p>
+                  <p class="text-xs text-slate-800">আসসালামু আলাইকুম! ডাই কেয়ার প্লাস এর মূল্য ১,২৫০ টাকা। ঢাকার ভেতরে ডেলিভারি চার্জ ৬০ টাকা এবং সারাদেশে ১২০ টাকা। অর্ডার করতে আপনার নাম ও ঠিকানা দিন।</p>
+                </div>
+              </div>
+
+              <!-- WhatsApp Message -->
+              <div class="border border-slate-100 rounded-2xl p-3.5 bg-slate-50/50">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-600"><i class="fa-brands fa-whatsapp"></i> ফারজানা আক্তার (WhatsApp)</span>
+                  <span class="text-[10px] text-slate-400">৭ মিনিট আগে</span>
+                </div>
+                <p class="text-xs text-slate-700 bg-white p-2.5 rounded-xl border border-slate-100">ডাক্তারের সিরিয়াল নিতে চাই, আজকে কি স্লট খালি আছে?</p>
+                <div class="mt-2 ml-4 bg-emerald-50 border border-emerald-200/70 p-2.5 rounded-xl">
+                  <p class="text-[10px] font-bold text-emerald-700 mb-0.5"><i class="fa-solid fa-robot"></i> এআই অটো-রিপ্লাই</p>
+                  <p class="text-xs text-slate-800">জি, আমাদের ১৮ জন বিশেষজ্ঞ ডাক্তারের মধ্যে আজ বিকেল ৫টা থেকে রাত ৯টা পর্যন্ত স্লট খালি আছে। আপনার পছন্দের বিভাগটি জানালে আমি বুকিং করে দিচ্ছি।</p>
+                </div>
+              </div>
+
+              <!-- Website Chat -->
+              <div class="border border-slate-100 rounded-2xl p-3.5 bg-slate-50/50">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600"><i class="fa-solid fa-globe"></i> ওয়েবসাইট ভিজিটর #৮৪২</span>
+                  <span class="text-[10px] text-slate-400">১৫ মিনিট আগে</span>
+                </div>
+                <p class="text-xs text-slate-700 bg-white p-2.5 rounded-xl border border-slate-100">আমার অর্ডার #PR-1024 এখন কোথায় আছে?</p>
+                <div class="mt-2 ml-4 bg-indigo-50 border border-indigo-200/70 p-2.5 rounded-xl">
+                  <p class="text-[10px] font-bold text-indigo-700 mb-0.5"><i class="fa-solid fa-robot"></i> এআই অটো-রিপ্লাই</p>
+                  <p class="text-xs text-slate-800">আপনার অর্ডার #PR-1024 বর্তমানে কুরিয়ারে "In Transit" অবস্থায় আছে এবং আগামীকাল মিরপুর হাব থেকে ডেলিভারি হবে।</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- WhatsApp Command Box & AI Poster Generator (5 cols) -->
+          <div class="xl:col-span-5 bg-white rounded-2xl shadow-sm border border-slate-200/80 flex flex-col overflow-hidden">
+            <div class="p-4 border-b border-slate-100 bg-gradient-to-r from-emerald-600 to-teal-600 text-white">
+              <h3 class="font-bold text-sm flex items-center gap-2"><i class="fa-brands fa-whatsapp text-lg"></i> হোয়াটসঅ্যাপ এআই কমান্ড বক্স</h3>
+              <p class="text-[11px] text-emerald-100 mt-0.5">সোশ্যাল মিডিয়া পোস্ট ও পোস্টার জেনারেটর</p>
+            </div>
+
+            <div class="p-4 flex-1 flex flex-col gap-4">
+              <!-- Input Area -->
+              <div>
+                <label class="text-xs font-semibold text-slate-700 block mb-1.5">এআই-কে কমান্ড দিন:</label>
+                <textarea id="aiCommandInput" rows="2" class="w-full p-3 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 bg-slate-50" placeholder="লিখুন: আজকের জন্য ডাই কেয়ার প্লাসের একটা ফেসবুক পোস্ট ও ক্যাপশন তৈরি করো">আজকের জন্য ডাই কেয়ার প্লাসের একটা ফেসবুক পোস্ট ও ক্যাপশন তৈরি করো</textarea>
+                <button onclick="generateAiPost()" class="mt-2 w-full py-2.5 rounded-xl bg-burgundy hover:bg-burgundyHover text-white text-xs font-bold transition flex items-center justify-center gap-2 shadow-sm">
+                  <i class="fa-solid fa-paper-plane"></i> কমান্ড পাঠান ও পোস্ট তৈরি করুন
+                </button>
+              </div>
+
+              <!-- Simulated AI Output Preview -->
+              <div id="aiPostOutput" class="hidden flex-1 bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3 fade-in">
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] font-bold text-emerald-700"><i class="fa-solid fa-circle-check"></i> এআই জেনারেটেড পোস্ট</span>
+                  <button onclick="copyCaption()" class="text-[11px] font-semibold text-burgundy hover:underline"><i class="fa-regular fa-copy"></i> কপি করুন</button>
+                </div>
+                <!-- Poster Preview Card -->
+                <div class="rounded-xl overflow-hidden bg-gradient-to-br from-navy via-burgundy to-rose-700 text-white p-4 text-center shadow-md">
+                  <span class="inline-block text-[10px] bg-white/20 px-2 py-0.5 rounded-full mb-1">প্রাচীন ৩৬০ বিশেষ অফার</span>
+                  <h4 class="font-extrabold text-lg">ডাই কেয়ার প্লাস</h4>
+                  <p class="text-[11px] text-rose-100 mt-1">সুস্থ জীবনের প্রাকৃতিক সমাধান • এখনই অর্ডার করুন</p>
+                  <div class="mt-3 inline-block bg-amber-400 text-navy font-extrabold text-xs px-3 py-1 rounded-full">মূল্য: ১,২৫০ টাকা</div>
+                </div>
+                <!-- Generated Caption -->
+                <p id="generatedCaptionText" class="text-xs text-slate-700 leading-relaxed bg-white p-3 rounded-xl border border-slate-200">
+                  🌿 সুস্থ ও প্রাণবন্ত জীবন চান? আজই সংগ্রহ করুন <b>প্রাচীন ৩৬০ ডাই কেয়ার প্লাস</b>! প্রাকৃতিক উপাদানে তৈরি এবং শতভাগ নিরাপদ। সারাদেশে ক্যাশ অন ডেলিভারি সুবিধা। অর্ডার করতে এখনই ইনবক্স করুন অথবা আমাদের অটো চ্যাটবটে মেসেজ দিন! #Prachin360 #DyeCarePlus #HealthyLiving
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: ORDERS & COURIER ==================== -->
+      <section id="tab-orders" class="tab-content hidden fade-in space-y-6">
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+          <div class="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-lg font-bold text-slate-900">অর্ডার ও কুরিয়ার অটোমেশন</h2>
+              <p class="text-xs text-slate-500">এক ক্লিকে পার্সেল বুক করুন এবং কাস্টমারকে হোয়াটসঅ্যাপে আপডেট পাঠান।</p>
+            </div>
+            <span class="text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 px-3 py-1 rounded-full">আজকের পেন্ডিং: ১৮টি</span>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                  <th class="p-4">অর্ডার আইডি</th>
+                  <th class="p-4">কাস্টমারের নাম ও ঠিকানা</th>
+                  <th class="p-4">পণ্য</th>
+                  <th class="p-4">মূল্য</th>
+                  <th class="p-4">স্ট্যাটাস</th>
+                  <th class="p-4 text-right">অ্যাকশন</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <tr class="hover:bg-slate-50/80 transition">
+                  <td class="p-4 font-bold font-sans text-navy">#PR-1024</td>
+                  <td class="p-4">
+                    <p class="font-bold text-slate-800">তানভীর আহমেদ</p>
+                    <p class="text-[11px] text-slate-500">মিরপুর-১০, ঢাকা • 01711-000111</p>
+                  </td>
+                  <td class="p-4 font-medium">ডাই কেয়ার প্লাস (২টি)</td>
+                  <td class="p-4 font-bold">৳ ২,৫৬০</td>
+                  <td class="p-4"><span class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-700 font-bold text-[10px]">পেন্ডিং</span></td>
+                  <td class="p-4 text-right space-x-1.5 whitespace-nowrap">
+                    <button onclick="showToast('অর্ডার #PR-1024 কুরিয়ারে বুক করা হয়েছে!', 'success')" class="px-3 py-1.5 rounded-lg bg-navy text-white font-semibold hover:bg-slate-800 transition">Book Parcel</button>
+                    <button onclick="showToast('#PR-1024 এর ট্র্যাকিং লিংক হোয়াটসঅ্যাপে পাঠানো হয়েছে।', 'info')" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 transition"><i class="fa-brands fa-whatsapp"></i> Send via WhatsApp</button>
+                  </td>
+                </tr>
+                <tr class="hover:bg-slate-50/80 transition">
+                  <td class="p-4 font-bold font-sans text-navy">#PR-1025</td>
+                  <td class="p-4">
+                    <p class="font-bold text-slate-800">সুমাইয়া ইসলাম</p>
+                    <p class="text-[11px] text-slate-500">উত্তরা সেক্টর-৭, ঢাকা • 01812-222333</p>
+                  </td>
+                  <td class="p-4 font-medium">অমিনিকেয়ার হেলথ প্যাক</td>
+                  <td class="p-4 font-bold">৳ ১,৮৫০</td>
+                  <td class="p-4"><span class="px-2.5 py-1 rounded-full bg-sky-100 text-sky-700 font-bold text-[10px]">কনফার্মড</span></td>
+                  <td class="p-4 text-right space-x-1.5 whitespace-nowrap">
+                    <button onclick="showToast('অর্ডার #PR-1025 কুরিয়ারে বুক করা হয়েছে!', 'success')" class="px-3 py-1.5 rounded-lg bg-navy text-white font-semibold hover:bg-slate-800 transition">Book Parcel</button>
+                    <button onclick="showToast('#PR-1025 এর ট্র্যাকিং লিংক হোয়াটসঅ্যাপে পাঠানো হয়েছে।', 'info')" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 transition"><i class="fa-brands fa-whatsapp"></i> Send via WhatsApp</button>
+                  </td>
+                </tr>
+                <tr class="hover:bg-slate-50/80 transition">
+                  <td class="p-4 font-bold font-sans text-navy">#PR-1026</td>
+                  <td class="p-4">
+                    <p class="font-bold text-slate-800">কামরুল হাসান</p>
+                    <p class="text-[11px] text-slate-500">জিন্দাবাজার, সিলেট • 01913-444555</p>
+                  </td>
+                  <td class="p-4 font-medium">ডাই কেয়ার প্লাস (১টি)</td>
+                  <td class="p-4 font-bold">৳ ১,৩৭০</td>
+                  <td class="p-4"><span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[10px]">বুকড (Steadfast)</span></td>
+                  <td class="p-4 text-right space-x-1.5 whitespace-nowrap">
+                    <button onclick="showToast('অর্ডার #PR-1026 পুনরায় সিঙ্ক করা হয়েছে।', 'success')" class="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-700 font-semibold hover:bg-slate-300 transition">Re-sync</button>
+                    <button onclick="showToast('#PR-1026 এর আপডেট হোয়াটসঅ্যাপে পাঠানো হয়েছে।', 'info')" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 transition"><i class="fa-brands fa-whatsapp"></i> Send via WhatsApp</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 5: INVENTORY & LANDING PAGE ==================== -->
+      <section id="tab-inventory" class="tab-content hidden fade-in space-y-5">
+        <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-200/80">
+          <h2 class="text-lg font-bold text-slate-900 mb-1">ইনভেন্টরি ও ল্যান্ডিং পেজ মিডিয়া লাইব্রেরি</h2>
+          <p class="text-xs text-slate-500 mb-5">স্টক ব্যবস্থাপনা এবং প্রোডাক্ট ব্যানার/ভিডিও লাইব্রেরি।</p>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="border border-slate-200 rounded-2xl p-4">
+              <div class="h-28 rounded-xl bg-gradient-to-br from-rose-100 to-rose-200 flex items-center justify-center text-burgundy text-3xl mb-3"><i class="fa-solid fa-bottle-droplet"></i></div>
+              <h4 class="font-bold text-sm">ডাই কেয়ার প্লাস</h4>
+              <p class="text-xs text-slate-500 mt-0.5">স্টক: ২৪৫ পিস • মূল্য: ৳ ১,২৫০</p>
+            </div>
+            <div class="border border-slate-200 rounded-2xl p-4">
+              <div class="h-28 rounded-xl bg-gradient-to-br from-sky-100 to-sky-200 flex items-center justify-center text-sky-700 text-3xl mb-3"><i class="fa-solid fa-kit-medical"></i></div>
+              <h4 class="font-bold text-sm">অমিনিকেয়ার হেলথ প্যাক</h4>
+              <p class="text-xs text-slate-500 mt-0.5">স্টক: ১২০ পিস • মূল্য: ৳ ১,৮৫০</p>
+            </div>
+            <div class="border border-slate-200 rounded-2xl p-4 flex flex-col items-center justify-center border-dashed bg-slate-50 cursor-pointer hover:border-burgundy" onclick="showToast('নতুন মিডিয়া ফাইল আপলোড করার অপশন প্রস্তুত।', 'info')">
+              <i class="fa-solid fa-plus text-2xl text-slate-400 mb-2"></i>
+              <p class="text-xs font-bold text-slate-600">নতুন পণ্য বা ল্যান্ডিং পেজ</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 6: FINANCE & LEDGER ==================== -->
+      <section id="tab-finance" class="tab-content hidden fade-in space-y-5">
+        <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-200/80">
+          <h2 class="text-lg font-bold text-slate-900 mb-1">ফাইন্যান্স ও ৬টি মূল লেজার</h2>
+          <p class="text-xs text-slate-500 mb-5">ওয়ালেট, রেফারেল কমিশন এবং দৈনিক আয়-ব্যয়ের হিসাব।</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/70"><p class="text-xs text-slate-500">১. সেলস লেজার (মোট)</p><h4 class="text-xl font-extrabold text-slate-900 mt-1">৳ ৪,৮৫,২০০</h4></div>
+            <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/70"><p class="text-xs text-slate-500">২. কুরিয়ার সিওডি লেজার</p><h4 class="text-xl font-extrabold text-amber-600 mt-1">৳ ৬২,৪০০</h4></div>
+            <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/70"><p class="text-xs text-slate-500">৩. রেন্টাল / সাবস্ক্রিপশন আয়</p><h4 class="text-xl font-extrabold text-emerald-600 mt-1">৳ ১,২০,০০০</h4></div>
+            <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/70"><p class="text-xs text-slate-500">৪. ডিজিটাল ওয়ালেট ব্যালেন্স</p><h4 class="text-xl font-extrabold text-navy mt-1">৳ ৯৮,৫০০</h4></div>
+            <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/70"><p class="text-xs text-slate-500">৫. রেফারেল ও অ্যাফিলিয়েট</p><h4 class="text-xl font-extrabold text-purple-600 mt-1">৳ ১৮,৭০০</h4></div>
+            <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/70"><p class="text-xs text-slate-500">৬. এআই ও সার্ভার খরচ</p><h4 class="text-xl font-extrabold text-emerald-600 mt-1">৳ ০ (Free Tier)</h4></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 7: RENTALS / MULTI-TENANT ==================== -->
+      <section id="tab-rentals" class="tab-content hidden fade-in space-y-5">
+        <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-200/80">
+          <h2 class="text-lg font-bold text-slate-900 mb-1">রেন্টাল / মাল্টি-টেন্যান্ট ক্লায়েন্ট</h2>
+          <p class="text-xs text-slate-500 mb-5">যারা প্রাচীন ৩৬০ এআই চ্যাটবট ও কমান্ড সেন্টার ভাড়া নিয়েছেন।</p>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
+              <div><h4 class="font-bold text-sm">মেডিকেয়ার ডায়াগনস্টিক সেন্টার</h4><p class="text-xs text-slate-500">প্ল্যান: চ্যাটবট + ডাক্তার সিরিয়াল</p></div>
+              <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 text-xs font-bold">সক্রিয়</span>
+            </div>
+            <div class="p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
+              <div><h4 class="font-bold text-sm">আল-শিফা ফার্মেসি</h4><p class="text-xs text-slate-500">প্ল্যান: অটো চ্যাটবট অনলি</p></div>
+              <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 text-xs font-bold">সক্রিয়</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 8: HEALTH & DOCTOR DIRECTORY ==================== -->
+      <section id="tab-health" class="tab-content hidden fade-in space-y-5">
+        <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-200/80">
+          <h2 class="text-lg font-bold text-slate-900 mb-1">স্বাস্থ্য লাইব্রেরি ও ১৮ জন বিশেষজ্ঞ ডাক্তার</h2>
+          <p class="text-xs text-slate-500 mb-5">অনলাইন ও চেম্বার সিরিয়াল পরিচালনার ডিরেক্টরি।</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div class="p-4 rounded-2xl border border-slate-200 flex items-center gap-3">
+              <div class="w-11 h-11 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center font-bold"><i class="fa-solid fa-user-doctor"></i></div>
+              <div><h4 class="font-bold text-sm">ডা. মো. আরিফুল ইসলাম</h4><p class="text-xs text-slate-500">মেডিসিন বিশেষজ্ঞ • স্লট: ০৮টি</p></div>
+            </div>
+            <div class="p-4 rounded-2xl border border-slate-200 flex items-center gap-3">
+              <div class="w-11 h-11 rounded-full bg-rose-100 text-burgundy flex items-center justify-center font-bold"><i class="fa-solid fa-user-doctor"></i></div>
+              <div><h4 class="font-bold text-sm">ডা. নাসরিন সুলতানা</h4><p class="text-xs text-slate-500">গাইনি ও প্রসূতি • স্লট: ০৫টি</p></div>
+            </div>
+            <div class="p-4 rounded-2xl border border-slate-200 flex items-center gap-3">
+              <div class="w-11 h-11 rounded-full bg-sky-100 text-sky-700 flex items-center justify-center font-bold"><i class="fa-solid fa-user-doctor"></i></div>
+              <div><h4 class="font-bold text-sm">ডা. মাহমুদুল হাসান</h4><p class="text-xs text-slate-500">শিশু বিশেষজ্ঞ • স্লট: ১১টি</p></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 9: BRANDING & SECURITY ==================== -->
+      <section id="tab-security" class="tab-content hidden fade-in space-y-5">
+        <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-200/80 space-y-4">
+          <h2 class="text-lg font-bold text-slate-900">ব্র্যান্ডিং ও সিকিউরিটি (MFA)</h2>
+          <div class="flex items-center justify-between p-4 rounded-xl bg-slate-50 border border-slate-200">
+            <div>
+              <h4 class="font-bold text-sm">টু-ফ্যাক্টর অথেনটিকেশন (MFA)</h4>
+              <p class="text-xs text-slate-500 font-sans">mdsalanhawlader95@gmail.com</p>
+            </div>
+            <span class="px-3 py-1 rounded-full bg-emerald-100 text-emerald-700 text-xs font-bold">সুরক্ষিত (ON)</span>
+          </div>
+          <div class="flex items-center justify-between p-4 rounded-xl bg-slate-50 border border-slate-200">
+            <div>
+              <h4 class="font-bold text-sm">থিম ও ব্র্যান্ড কালার</h4>
+              <p class="text-xs text-slate-500 font-sans">Navy (#020617) • Burgundy (#8E1B31)</p>
+            </div>
+            <div class="flex gap-2">
+              <span class="w-6 h-6 rounded-full bg-navy border border-slate-300"></span>
+              <span class="w-6 h-6 rounded-full bg-burgundy border border-slate-300"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm"></div>
+
+  <script>
+    // Tab Title Map for Breadcrumb
+    const tabTitles = {
+      overview: 'ওভারভিউ ও কমান্ড সেন্টার',
+      killswitch: 'মাস্টার কিল সুইচ ও আইকন কন্ট্রোল',
+      ai: 'এআই অ্যাসিস্ট্যান্ট ও অটো চ্যাটবট',
+      orders: 'অর্ডার ও কুরিয়ার',
+      inventory: 'ইনভেন্টরি ও ল্যান্ডিং পেজ',
+      finance: 'ফাইন্যান্স ও লেজার',
+      rentals: 'রেন্টাল / মাল্টি-টেন্যান্ট',
+      health: 'স্বাস্থ্য ও ডাক্তার ডিরেক্টরি',
+      security: 'ব্র্যান্ডিং ও সিকিউরিটি'
+    };
+
+    // Switch Tabs
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+      const target = document.getElementById('tab-' + tabId);
+      if (target) target.classList.remove('hidden');
+
+      document.getElementById('breadcrumbCurrent').textContent = tabTitles[tabId] || '';
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.classList.remove('bg-burgundy', 'text-white', 'shadow-md', 'shadow-burgundy/30');
+        btn.classList.add('text-slate-300', 'hover:bg-slate-800/80', 'hover:text-white');
+      });
+      const activeBtn = document.querySelector(`.nav-btn[data-tab="${tabId}"]`);
+      if (activeBtn) {
+        activeBtn.classList.remove('text-slate-300', 'hover:bg-slate-800/80', 'hover:text-white');
+        activeBtn.classList.add('bg-burgundy', 'text-white', 'shadow-md', 'shadow-burgundy/30');
+      }
+
+      // Close mobile sidebar if open
+      const sidebar = document.getElementById('sidebar');
+      const overlay = document.getElementById('sidebarOverlay');
+      if (!sidebar.classList.contains('-translate-x-full') && window.innerWidth < 1024) {
+        sidebar.classList.add('-translate-x-full');
+        overlay.classList.add('hidden');
+      }
+    }
+
+    // Mobile Sidebar Toggle
+    function toggleMobileSidebar() {
+      const sidebar = document.getElementById('sidebar');
+      const overlay = document.getElementById('sidebarOverlay');
+      sidebar.classList.toggle('-translate-x-full');
+      overlay.classList.toggle('hidden');
+    }
+
+    // Render Mini Chart
+    function renderMiniChart() {
+      const data = [
+        { order: 42, msg: 50 },
+        { order: 48, msg: 55 },
+        { order: 39, msg: 47 },
+        { order: 54, msg: 62 },
+        { order: 46, msg: 53 },
+        { order: 50, msg: 58 },
+        { order: 52, msg: 60 }
+      ];
+      const container = document.getElementById('miniChart');
+      container.innerHTML = data.map(d => `
+        <div class="flex-1 flex items-end justify-center gap-1 h-full">
+          <div class="w-3 sm:w-5 bg-burgundy rounded-t-md transition-all hover:opacity-80" style="height: ${(d.order / 70) * 100}%" title="অর্ডার: ${d.order}"></div>
+          <div class="w-3 sm:w-5 bg-sky-500 rounded-t-md transition-all hover:opacity-80" style="height: ${(d.msg / 70) * 100}%" title="চ্যাটবট: ${d.msg}"></div>
+        </div>
+      `).join('');
+    }
+
+    // 3D Service Icons Data
+    const serviceIcons = [
+      { id: 1, name: 'ডাক্তার সিরিয়াল', icon: 'fa-stethoscope', color: 'from-teal-500 to-emerald-600', visible: true },
+      { id: 2, name: 'অটো চ্যাটবট', icon: 'fa-robot', color: 'from-sky-500 to-blue-600', visible: true, isChatbot: true },
+      { id: 3, name: 'ডাই কেয়ার প্লাস', icon: 'fa-bottle-droplet', color: 'from-burgundy to-rose-600', visible: true },
+      { id: 4, name: 'হোম ফার্মেসি', icon: 'fa-capsules', color: 'from-indigo-500 to-violet-600', visible: true },
+      { id: 5, name: 'অ্যাম্বুলেন্স', icon: 'fa-truck-medical', color: 'from-red-500 to-rose-700', visible: true },
+      { id: 6, name: 'ল্যাব টেস্ট', icon: 'fa-flask-vial', color: 'from-amber-500 to-orange-600', visible: true },
+      { id: 7, name: 'হেলথ লাইব্রেরি', icon: 'fa-book-medical', color: 'from-cyan-500 to-teal-600', visible: true },
+      { id: 8, name: 'রক্তদান নেটওয়ার্ক', icon: 'fa-hand-holding-droplet', color: 'from-rose-500 to-red-600', visible: true },
+      { id: 9, name: 'নার্সিং কেয়ার', icon: 'fa-user-nurse', color: 'from-pink-500 to-rose-500', visible: true },
+      { id: 10, name: 'ডিজিটাল ওয়ালেট', icon: 'fa-wallet', color: 'from-emerald-500 to-green-600', visible: true },
+      { id: 11, name: 'অর্ডার ট্র্যাকিং', icon: 'fa-box-open', color: 'from-slate-600 to-navy', visible: true },
+      { id: 12, name: 'ভিডিও কনসাল্ট', icon: 'fa-video', color: 'from-purple-500 to-indigo-600', visible: true }
+    ];
+
+    let masterActive = true;
+    let chatbotActive = true;
+
+    function renderIconGrid() {
+      const grid = document.getElementById('iconGrid');
+      grid.innerHTML = serviceIcons.map(item => {
+        const isRunning = item.isChatbot ? chatbotActive : (masterActive && item.visible);
+        return `
+          <div class="icon-3d relative rounded-2xl p-4 bg-white border ${isRunning ? 'border-slate-200' : 'border-rose-200 opacity-50 grayscale'} flex flex-col items-center text-center">
+            ${item.isChatbot ? '<span class="absolute top-2 right-2 text-[9px] font-bold bg-sky-100 text-sky-700 px-1.5 py-0.5 rounded-full">রেন্টাল</span>' : ''}
+            <div class="w-12 h-12 rounded-2xl bg-gradient-to-br ${item.color} text-white flex items-center justify-center text-xl shadow-md mb-2.5">
+              <i class="fa-solid ${item.icon}"></i>
+            </div>
+            <p class="text-xs font-bold text-slate-800">${item.name}</p>
+            <div class="mt-2.5 flex items-center gap-2">
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${isRunning ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
+                ${isRunning ? 'চলমান' : 'বন্ধ/হাইড'}
+              </span>
+              ${!item.isChatbot ? `<button onclick="toggleSingleIcon(${item.id})" class="text-slate-400 hover:text-burgundy text-xs" title="টগল"><i class="fa-solid fa-eye${item.visible ? '' : '-slash'}"></i></button>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function toggleSingleIcon(id) {
+      const item = serviceIcons.find(i => i.id === id);
+      if (item) {
+        item.visible = !item.visible;
+        renderIconGrid();
+        showToast(`${item.name} আইকনটি ${item.visible ? 'দৃশ্যমান' : 'লুকানো'} করা হয়েছে।`, 'info');
+      }
+    }
+
+    function handleMasterKillSwitch(isOn) {
+      masterActive = isOn;
+      document.getElementById('masterStatusBadge').textContent = isOn ? 'Active Mode (স্বাভাবিক)' : 'Kill Switch Engaged';
+      document.getElementById('masterStatusBadge').className = isOn
+        ? 'px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-emerald-100 text-emerald-700'
+        : 'px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-rose-600 text-white';
+      document.getElementById('masterToggleTitle').textContent = isOn ? 'সিস্টেম চালু আছে' : 'সিস্টেম পজ করা হয়েছে';
+      document.getElementById('masterToggleSub').textContent = isOn ? '১১১+ আইকন দৃশ্যমান' : 'শুধুমাত্র অটো চ্যাটবট সক্রিয়';
+      document.getElementById('sidebarKillBadge').textContent = isOn ? 'ON' : 'OFF';
+      document.getElementById('sidebarKillBadge').className = isOn
+        ? 'text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 font-bold'
+        : 'text-[10px] px-1.5 py-0.5 rounded-md bg-rose-500/30 text-rose-200 font-bold';
+      document.getElementById('overviewKillPill').textContent = isOn ? 'সক্রিয়' : 'কিল সুইচ';
+      document.getElementById('overviewKillPill').className = isOn
+        ? 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700'
+        : 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700';
+
+      document.getElementById('killSwitchWarning').classList.toggle('hidden', isOn);
+      renderIconGrid();
+      showToast(isOn ? 'সিস্টেম পুনরায় স্বাভাবিক অবস্থায় চালু হয়েছে।' : 'মাস্টার কিল সুইচ চালু হয়েছে! শুধুমাত্র অটো চ্যাটবট সক্রিয় আছে।', isOn ? 'success' : 'error');
+    }
+
+    function handleChatbotToggle(isOn) {
+      chatbotActive = isOn;
+      const badge = document.getElementById('chatbotStatusText');
+      badge.textContent = isOn ? 'চালু আছে (ON)' : 'বন্ধ আছে (OFF)';
+      badge.className = isOn
+        ? 'text-xs font-bold text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-full'
+        : 'text-xs font-bold text-rose-700 bg-rose-100 px-2.5 py-1 rounded-full';
+      renderIconGrid();
+      showToast(`অটো চ্যাটবট ${isOn ? 'চালু' : 'বন্ধ'} করা হয়েছে।`, isOn ? 'success' : 'error');
+    }
+
+    // AI Command Box Post Generator
+    function generateAiPost() {
+      const input = document.getElementById('aiCommandInput').value.trim();
+      if (!input) {
+        showToast('অনুগ্রহ করে একটি কমান্ড লিখুন।', 'error');
+        return;
+      }
+      const output = document.getElementById('aiPostOutput');
+      output.classList.remove('hidden');
+      showToast('এআই সফলভাবে পোস্ট ক্যাপশন ও পোস্টার তৈরি করেছে!', 'success');
+    }
+
+    function copyCaption() {
+      const text = document.getElementById('generatedCaptionText').innerText;
+      const temp = document.createElement('textarea');
+      temp.value = text;
+      document.body.appendChild(temp);
+      temp.select();
+      document.execCommand('copy');
+      document.body.removeChild(temp);
+      showToast('ক্যাপশন ক্লিপবোর্ডে কপি হয়েছে!', 'success');
+    }
+
+    // Toast Notification
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      const colors = {
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-rose-600 text-white',
+        info: 'bg-navy text-white'
+      };
+      const icons = {
+        success: 'fa-circle-check',
+        error: 'fa-triangle-exclamation',
+        info: 'fa-circle-info'
+      };
+      toast.className = `toast-enter ${colors[type] || colors.info} px-4 py-3 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-2.5`;
+      toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info} text-sm"></i><span>${message}</span>`;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transition = 'opacity 0.3s ease';
+        setTimeout(() => toast.remove(), 300);
+      }, 3200);
+    }
+
+    // Init
+    window.addEventListener('DOMContentLoaded', () => {
+      renderMiniChart();
+      renderIconGrid();
+    });
+  </script>
+</body>
+</html>

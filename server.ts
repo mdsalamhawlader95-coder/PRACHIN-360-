@@ -34,13 +34,22 @@ import {
 } from './src/routes/platformRoutes.ts';
 import { aiAssistantRouter } from './src/routes/aiAssistantController.ts';
 import { prachin360Router } from './src/routes/prachin360Routes.ts';
+import { paymentRouter } from './src/routes/paymentRoutes.ts';
 import { routeAiRequest } from './src/lib/saas/aiRouter.ts';
 import {
   isSuperAdminUser,
   optionalAuth,
   requireAuth,
+  requireSuperAdmin,
   type AuthRequest,
 } from './src/middleware/auth.ts';
+import {
+  getInitialOrderStatus,
+  normalizeAndValidateBdPhone,
+  validateOptionalAge,
+  validateOptionalEmail,
+} from './src/lib/validation.ts';
+import { notifyNewOrder } from './src/lib/orderNotifications.ts';
 import { ai, DEFAULT_GEMINI_MODEL } from './src/lib/gemini.ts';
 
 const app = express();
@@ -60,6 +69,7 @@ app.use('/api/platform', platformRouter);
 app.use('/api/prachin-ai', aiAssistantRouter);
 app.use('/api/v1/prachin-ai', aiAssistantRouter);
 app.use('/api/prachin360', prachin360Router);
+app.use('/api/payments', paymentRouter);
 
 // Helper: sanitize errors
 function handleServerError(res: express.Response, err: unknown, fallbackMsg: string) {
@@ -106,6 +116,15 @@ function getActorUid(req: AuthRequest, bodyGuestId?: unknown): string {
   const raw = typeof headerGuest === 'string' && headerGuest ? headerGuest : String(bodyGuestId || '');
   const sanitized = raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
   return sanitized ? `guest_${sanitized}` : 'guest_default';
+}
+
+function getStrictActorUid(req: AuthRequest, bodyGuestId?: unknown): string | null {
+  if (req.user?.uid) return req.user.uid;
+  const headerGuest = req.headers['x-guest-id'];
+  const raw = typeof headerGuest === 'string' && headerGuest ? headerGuest : String(bodyGuestId || '');
+  const sanitized = raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+  if (!sanitized || sanitized === 'default') return null;
+  return `guest_${sanitized}`;
 }
 
 function sanitizeSafeUrl(raw: unknown): string {
@@ -281,14 +300,17 @@ app.get('/api/bootstrap', optionalAuth, async (req: AuthRequest, res) => {
       };
       return isAdmin ? base : stripInternalProductFields(base);
     });
+    const strictUid = getStrictActorUid(req);
     const orderRows = isAdmin
       ? await db.select().from(orders).orderBy(desc(orders.createdAt)).limit(100)
-      : await db
-          .select()
-          .from(orders)
-          .where(eq(orders.userUid, actorUid))
-          .orderBy(desc(orders.createdAt))
-          .limit(50);
+      : strictUid
+        ? await db
+            .select()
+            .from(orders)
+            .where(eq(orders.userUid, strictUid))
+            .orderBy(desc(orders.createdAt))
+            .limit(50)
+        : [];
 
     let profile = null;
     if (req.user?.uid) {
@@ -390,7 +412,7 @@ app.get('/api/vendors', async (_req, res) => {
   }
 });
 
-app.post('/api/vendors', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/vendors', requireAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeedData();
     const shopNameBn = String(req.body.shopNameBn || '').trim().slice(0, 100);
@@ -483,7 +505,7 @@ app.get('/api/products', async (_req, res) => {
   }
 });
 
-app.post('/api/products', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/products', requireAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeedData();
     const name = String(req.body.name || '').trim().slice(0, 140);
@@ -579,7 +601,7 @@ app.post('/api/products', optionalAuth, async (req: AuthRequest, res) => {
   }
 });
 
-app.patch('/api/products/:id', optionalAuth, async (req: AuthRequest, res) => {
+app.patch('/api/products/:id', requireAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeedData();
     const id = Number(req.params.id);
@@ -590,6 +612,10 @@ app.patch('/api/products/:id', optionalAuth, async (req: AuthRequest, res) => {
     const [existing] = await db.select().from(products).where(eq(products.id, id)).limit(1);
     if (!existing) {
       res.status(404).json({ error: 'পণ্য পাওয়া যায়নি।' });
+      return;
+    }
+    if (!isSuperAdminUser(req.user) && existing.ownerUid !== req.user?.uid) {
+      res.status(403).json({ error: 'এই পণ্যটি পরিবর্তন করার অনুমতি নেই।' });
       return;
     }
 
@@ -696,7 +722,7 @@ app.patch('/api/products/:id', optionalAuth, async (req: AuthRequest, res) => {
   }
 });
 
-app.post('/api/products/bulk', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/products/bulk', requireAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
   try {
     await ensureSeedData();
     const rawItems = Array.isArray(req.body.items) ? req.body.items : [];
@@ -884,7 +910,7 @@ app.post('/api/products/bulk', optionalAuth, async (req: AuthRequest, res) => {
   }
 });
 
-app.post('/api/products/seed-supplements', optionalAuth, async (_req, res) => {
+app.post('/api/products/seed-supplements', requireAuth, requireSuperAdmin, async (_req, res) => {
   try {
     await ensureSeedData();
     const seeded = await seedAllSupplements();
@@ -933,16 +959,18 @@ app.delete('/api/products/:id', requireAuth, async (req: AuthRequest, res) => {
 app.get('/api/orders', optionalAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeedData();
-    const actorUid = getActorUid(req);
     const isAdmin = isSuperAdminUser(req.user);
+    const strictUid = getStrictActorUid(req);
     const rows = isAdmin
-      ? await db.select().from(orders).orderBy(desc(orders.createdAt)).limit(100)
-      : await db
-          .select()
-          .from(orders)
-          .where(eq(orders.userUid, actorUid))
-          .orderBy(desc(orders.createdAt))
-          .limit(50);
+      ? await db.select().from(orders).orderBy(desc(orders.createdAt)).limit(200)
+      : strictUid
+        ? await db
+            .select()
+            .from(orders)
+            .where(eq(orders.userUid, strictUid))
+            .orderBy(desc(orders.createdAt))
+            .limit(50)
+        : [];
     res.json({ orders: rows });
   } catch (err) {
     handleServerError(res, err, 'অর্ডার তালিকা লোড করা যায়নি।');
@@ -952,65 +980,139 @@ app.get('/api/orders', optionalAuth, async (req: AuthRequest, res) => {
 app.post('/api/orders', optionalAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeedData();
-    const actorUid = getActorUid(req, req.body.guestId);
-    const productId = req.body.productId ? Number(req.body.productId) : null;
-    const quantity = Math.min(99, Math.max(1, Math.round(Number(req.body.quantity) || 1)));
-    const customerName = String(req.body.customerName || '').trim().slice(0, 100);
-    const customerPhone = String(req.body.customerPhone || '').trim().slice(0, 30);
-    const customerAge = String(req.body.customerAge || '').trim().slice(0, 15);
-    const customerAddress = String(req.body.customerAddress || '').trim().slice(0, 300);
-    const issueNote = String(req.body.issueNote || '').trim().slice(0, 400);
-    const paymentMethod = String(req.body.paymentMethod || 'Cash on Delivery').slice(0, 120);
+    const actorUid = getStrictActorUid(req, req.body?.guestId) || getActorUid(req, req.body?.guestId);
+    const rawProductId = req.body?.productId ? Number(req.body.productId) : null;
+    const productId = rawProductId && Number.isInteger(rawProductId) && rawProductId > 0 ? rawProductId : null;
+    const rawQty = Number(req.body?.quantity);
+    if (!Number.isInteger(rawQty) || rawQty < 1 || rawQty > 99) {
+      res.status(400).json({ error: 'পণ্যের পরিমাণ অবশ্যই ১ থেকে ৯৯-এর মধ্যে পূর্ণসংখ্যা হতে হবে।' });
+      return;
+    }
+    const quantity = rawQty;
 
-    if (!customerName || !customerPhone || !customerAddress) {
-      res.status(400).json({ error: 'নাম, মোবাইল নম্বর এবং সম্পূর্ণ ঠিকানা আবশ্যক।' });
+    const customerName = String(req.body?.customerName || '').trim().slice(0, 100);
+    const phoneCheck = normalizeAndValidateBdPhone(req.body?.customerPhone);
+    const ageCheck = validateOptionalAge(req.body?.customerAge);
+    const emailCheck = validateOptionalEmail(req.body?.customerEmail);
+    const customerAddress = String(req.body?.customerAddress || '').trim().slice(0, 300);
+    const issueNote = String(req.body?.issueNote || '').trim().slice(0, 400);
+    const paymentMethod = String(req.body?.paymentMethod || 'ক্যাশ অন ডেলিভারি').trim().slice(0, 120);
+
+    if (!customerName || customerName.length < 2) {
+      res.status(400).json({ error: 'সঠিক নাম লিখুন।' });
+      return;
+    }
+    if (!phoneCheck.valid) {
+      res.status(400).json({ error: 'সঠিক বাংলাদেশি মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)।' });
+      return;
+    }
+    if (!ageCheck.valid) {
+      res.status(400).json({ error: ageCheck.error || 'বয়স অবশ্যই ১ থেকে ১২০-এর মধ্যে হতে হবে।' });
+      return;
+    }
+    if (!emailCheck.valid) {
+      res.status(400).json({ error: 'সঠিক ইমেইল ঠিকানা লিখুন অথবা খালি রাখুন।' });
+      return;
+    }
+    if (!customerAddress || customerAddress.length < 5) {
+      res.status(400).json({ error: 'সম্পূর্ণ ডেলিভারি ঠিকানা লিখুন।' });
       return;
     }
 
-    let productName = String(req.body.productName || 'PRACHIN পণ্য').trim().slice(0, 200);
-    let unitPrice = Math.max(1, Math.round(Number(req.body.unitPrice) || 100));
-    let vendorId: number | null = null;
+    const initialStatus = getInitialOrderStatus(paymentMethod);
+    const orderCode = `ORD-${Math.floor(100000 + Math.random() * 900000)}-${crypto.randomBytes(1).toString('hex').toUpperCase()}`;
 
-    if (productId && Number.isInteger(productId)) {
-      const [prod] = await db.select().from(products).where(eq(products.id, productId)).limit(1);
-      if (prod) {
-        productName = prod.name;
-        unitPrice = prod.price;
-        vendorId = prod.vendorId;
+    const txResult = await db.transaction(async (tx) => {
+      if (!productId) {
+        return { error: 'পণ্য নির্বাচন করা আবশ্যক।', status: 400 as const };
       }
+
+      const [prod] = await tx.select().from(products).where(eq(products.id, productId)).limit(1);
+      if (!prod || !prod.active) {
+        return { error: 'নির্বাচিত পণ্যটি বর্তমানে পাওয়া যাচ্ছে না।', status: 404 as const };
+      }
+
+      // Atomic stock check & decrement inside transaction to prevent overselling
+      const [decremented] = await tx
+        .update(products)
+        .set({
+          stock: sql`${products.stock} - ${quantity}`,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(products.id, prod.id), sql`${products.stock} >= ${quantity}`))
+        .returning({ id: products.id, stock: products.stock });
+
+      if (!decremented) {
+        return {
+          error: `পর্যাপ্ত স্টক নেই। বর্তমানে স্টকে আছে ${prod.stock}টি।`,
+          status: 409 as const,
+        };
+      }
+
+      const unitPrice = prod.price;
+      const totalPrice = unitPrice * quantity;
+
+      const [created] = await tx
+        .insert(orders)
+        .values({
+          orderCode,
+          userUid: actorUid,
+          productId: prod.id,
+          vendorId: prod.vendorId,
+          productName: prod.name,
+          quantity,
+          unitPrice,
+          totalPrice,
+          customerName,
+          customerPhone: phoneCheck.normalized,
+          customerAge: ageCheck.normalized,
+          customerAddress,
+          issueNote,
+          paymentMethod,
+          status: initialStatus,
+        })
+        .returning();
+
+      return { order: created, remainingStock: decremented.stock };
+    });
+
+    if (txResult.error || !txResult.order) {
+      res.status(txResult.status ?? 400).json({ error: txResult.error || 'অর্ডার তৈরি করা যায়নি।' });
+      return;
     }
 
-    const totalPrice = unitPrice * quantity;
-    const orderCode = `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
+    const createdOrder = txResult.order;
 
-    const [created] = await db
-      .insert(orders)
-      .values({
-        orderCode,
-        userUid: actorUid,
-        productId: productId && Number.isInteger(productId) ? productId : null,
-        vendorId,
-        productName,
-        quantity,
-        unitPrice,
-        totalPrice,
-        customerName,
-        customerPhone,
-        customerAge,
-        customerAddress,
-        issueNote,
-        paymentMethod,
-        status: 'Confirmed (24-72h)',
-      })
-      .returning();
+    // Non-blocking notification pipeline (Admin email + Customer email + Meta WhatsApp Cloud API)
+    notifyNewOrder({
+      orderCode: createdOrder.orderCode,
+      productName: createdOrder.productName,
+      quantity: createdOrder.quantity,
+      unitPrice: createdOrder.unitPrice,
+      totalPrice: createdOrder.totalPrice,
+      customerName: createdOrder.customerName,
+      customerPhone: createdOrder.customerPhone,
+      customerEmail: emailCheck.normalized || undefined,
+      customerAddress: createdOrder.customerAddress,
+      customerAge: createdOrder.customerAge || undefined,
+      issueNote: createdOrder.issueNote || undefined,
+      paymentMethod: createdOrder.paymentMethod,
+      status: createdOrder.status,
+    }).catch((err) => {
+      console.error('Order notification dispatch error (non-blocking):', err);
+    });
 
-    res.status(201).json({ order: created });
+    res.status(201).json({
+      order: createdOrder,
+      remainingStock: txResult.remainingStock,
+      paymentMode: initialStatus === 'Pending Payment' ? 'sandbox_pending_verification' : 'cod',
+    });
   } catch (err) {
     handleServerError(res, err, 'অর্ডার জমা দেওয়া যায়নি। আবার চেষ্টা করুন।');
   }
 });
 
-app.patch('/api/orders/:id', optionalAuth, async (req: AuthRequest, res) => {
+app.patch('/api/orders/:id', requireAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) {
@@ -1024,21 +1126,22 @@ app.patch('/api/orders/:id', optionalAuth, async (req: AuthRequest, res) => {
       return;
     }
 
-    const actorUid = getActorUid(req, req.body.guestId);
-    if (!isSuperAdminUser(req.user) && existing.userUid !== actorUid) {
-      res.status(403).json({ error: 'এই অর্ডার আপডেট করার অনুমতি নেই।' });
-      return;
-    }
-
-    const allowedStatuses = ['Pending', 'Confirmed (24-72h)', 'Courier Booked', 'Delivered'];
-    const status = allowedStatuses.includes(req.body.status) ? req.body.status : existing.status;
-    const courier = typeof req.body.courier === 'string' ? req.body.courier.slice(0, 60) : existing.courier;
+    const allowedStatuses = [
+      'Pending',
+      'Pending Confirmation',
+      'Pending Payment',
+      'Confirmed',
+      'Confirmed (24-72h)',
+      'Courier Booked',
+      'Delivered',
+      'Cancelled',
+    ];
+    const status = allowedStatuses.includes(req.body?.status) ? req.body.status : existing.status;
+    const courier = typeof req.body?.courier === 'string' ? req.body.courier.slice(0, 60) : existing.courier;
     const trackingId =
-      typeof req.body.trackingId === 'string' && req.body.trackingId.trim()
-        ? req.body.trackingId.trim().slice(0, 60)
-        : courier && !existing.trackingId
-          ? `TRK-${Math.floor(10000000 + Math.random() * 89999999)}`
-          : existing.trackingId;
+      typeof req.body?.trackingId === 'string' && req.body.trackingId.trim()
+        ? req.body.trackingId.trim().slice(0, 80)
+        : existing.trackingId;
 
     const [updated] = await db
       .update(orders)
@@ -1163,7 +1266,7 @@ app.post('/api/wallet/tx', optionalAuth, async (req: AuthRequest, res) => {
 });
 
 // ==================== CUSTOM SERVICES & APP SETTINGS ====================
-app.post('/api/services/custom', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/services/custom', requireAuth, async (req: AuthRequest, res) => {
   try {
     const nameBn = String(req.body.nameBn || '').trim().slice(0, 60);
     const nameEn = String(req.body.nameEn || nameBn).trim().slice(0, 60);
@@ -1584,7 +1687,7 @@ app.get('/api/ai-agent/config', async (_req, res) => {
   }
 });
 
-app.put('/api/ai-agent/config', optionalAuth, async (req: AuthRequest, res) => {
+app.put('/api/ai-agent/config', requireAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
   try {
     await ensureSeedData();
     const priceList = String(req.body.priceList || '').slice(0, 3000);

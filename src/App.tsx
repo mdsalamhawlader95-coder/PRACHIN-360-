@@ -168,7 +168,7 @@ export default function App() {
 
   // Server-backed data
   const [settings, setSettings] = useState<AppSettingsDTO>({
-    appName: 'PRACHIN 360 • প্রাচীন ৩৬০',
+    appName: 'প্রাচীন বাজার (Prachin Bazar)',
     companyName: 'মেসার্স প্রাচীন কেয়ার লিমিটেড',
     hotline: '01719397864',
     broadcastEnabled: true,
@@ -452,6 +452,7 @@ export default function App() {
     customerName: string;
     customerPhone: string;
     customerAge: string;
+    customerEmail?: string;
     customerAddress: string;
     issueNote: string;
     paymentMethod: string;
@@ -464,6 +465,11 @@ export default function App() {
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || 'অর্ডার জমা দেওয়া যায়নি।');
     if (data.order) setOrders((prev) => [data.order, ...prev]);
+    if (typeof data.remainingStock === 'number') {
+      setProducts((prev) =>
+        prev.map((p) => (p.id === payload.productId ? { ...p, stock: data.remainingStock } : p)),
+      );
+    }
     return data.order as OrderDTO;
   };
 
@@ -702,7 +708,7 @@ export default function App() {
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-4">
+                <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 items-stretch">
                   {cat.items.map((item, itemIdx) => {
                     const globalIdx = catIdx * 11 + itemIdx;
                     const palette = getServicePalette(globalIdx);
@@ -720,7 +726,7 @@ export default function App() {
                             '--x': palette.x,
                           } as React.CSSProperties
                         }
-                        className="p360-svc relative group"
+                        className="p360-svc safe-item relative group"
                       >
                         {item.badge && (
                           <span className="absolute top-2 right-2 bg-[#4A1780] text-white text-[10px] font-bold px-2 py-0.5 rounded-full leading-none shadow-xs">
@@ -758,12 +764,12 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen p360-body text-[#1D1A22] pb-28 md:pb-8">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip p360-body text-[#1D1A22] pb-28 md:pb-8">
       <PrachinSvgSprite />
 
-      {/* Top Deep Indigo Header (#1B0B3B) preserving desktop nav links, balance pill, and Sign In */}
-      <header className="sticky top-0 z-30 bg-[#1B0B3B]/98 backdrop-blur-md text-white shadow-md">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 sm:gap-6">
+      {/* Top Deep Indigo Header (#1B0B3B) preserving desktop/tablet nav links, balance pill, and Sign In */}
+      <header className="sticky top-0 z-30 w-full bg-[#1B0B3B]/98 backdrop-blur-md text-white shadow-md">
+        <div className="max-w-7xl mx-auto px-3 sm:px-5 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4 lg:gap-6 min-w-0">
           {/* Zone 1: Brand wordmark */}
           <button
             type="button"
@@ -771,13 +777,13 @@ export default function App() {
               setView('home');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="p360-display text-xl sm:text-2xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 flex items-center gap-2"
+            className="p360-display text-lg sm:text-xl lg:text-2xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 flex items-center gap-1"
           >
             <span className="text-[#FFD84D]">প্রাচীন</span> ৩৬০
           </button>
 
-          {/* Zone 2: Preserved desktop nav links */}
-          <nav className="hidden md:flex items-center gap-6 text-sm font-semibold text-[#EFE6FF]/85">
+          {/* Zone 2: Preserved tablet/desktop nav links */}
+          <nav className="hidden md:flex items-center gap-3 lg:gap-6 text-[13px] lg:text-sm font-semibold text-[#EFE6FF]/85 min-w-0">
             {(
               [
                 ['home', 'হোম'],
@@ -983,23 +989,23 @@ export default function App() {
                     }}
                   />
 
-                  {/* Preserved Real Products Quick Grid */}
+                  {/* Preserved Real Products Quick Grid (safe-grid: 1 col mobile / 2 col tablet / 3 col desktop) */}
                   {products.length > 0 && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 pt-2">
-                      {products.slice(0, 4).map((p) => {
+                    <div className="safe-grid gap-4 sm:gap-5 pt-2">
+                      {products.slice(0, 6).map((p) => {
                         const firstImg = p.imageUrls?.find((u) => typeof u === 'string' && u.trim().length > 0);
                         return (
                           <article
                             key={p.id}
-                            className="bg-white rounded-[22px] p-3 flex flex-col justify-between transition-transform duration-200 hover:-translate-y-1 shadow-[0_6px_0_#E5DDF5,0_20px_34px_-20px_#4A1780]"
+                            className="safe-item bg-white rounded-[22px] p-3 flex flex-col justify-between transition-transform duration-200 hover:-translate-y-1 shadow-[0_6px_0_#E5DDF5,0_20px_34px_-20px_#4A1780]"
                           >
-                            <div>
+                            <div className="min-w-0">
                               {firstImg ? (
-                                <div className="h-40 rounded-xl bg-[#0B3B36]/5 overflow-hidden flex items-center justify-center relative">
+                                <div className="w-full aspect-[4/3] rounded-xl bg-[#0B3B36]/5 overflow-hidden flex items-center justify-center relative">
                                   <img
                                     src={firstImg}
                                     alt={p.name}
-                                    className="w-full h-full object-contain"
+                                    className="safe-thumb !object-contain"
                                   />
                                   {p.discountPercent > 0 && (
                                     <span className="absolute top-2 right-2 bg-[#FF2E63] text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
@@ -1251,12 +1257,12 @@ export default function App() {
       </main>
 
       {/* Deep Indigo Footer with Payment & Courier Partner Rails */}
-      <footer className="bg-[#1B0B3B] text-[#E6DCFA] mt-12 pt-10 pb-36 md:pb-32">
+      <footer className="bg-[#1B0B3B] text-[#E6DCFA] mt-12 pt-10 pb-44 md:pb-32 w-full overflow-hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
           <PrachinPartnerRails />
           <div className="pt-6 border-t border-white/15 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <p className="p360-display text-2xl font-bold text-white">প্রাচীন ৩৬০</p>
+              <p className="p360-display text-2xl font-bold text-white">প্রাচীন বাজার (Prachin Bazar)</p>
               <p className="text-xs sm:text-sm text-[#E6DCFA]/85 mt-0.5">
                 {settings.companyName} · অর্ডার/হটলাইন: <span className="font-mono">{settings.hotline}</span>
               </p>
@@ -1476,7 +1482,7 @@ export default function App() {
                 href="/admin/prachin-unified"
                 className="w-full p-3 rounded-2xl bg-[#FFF1C9] border border-[#E8B23A]/70 text-[#5A4200] text-xs font-bold flex items-center justify-center gap-2 hover:bg-[#ffe8a3]"
               >
-                <Shield className="w-4 h-4" /> ইউনিফায়েড সুপার অ্যাডমিন প্যানেল
+                <Shield className="w-4 h-4" /> আমার বাজার কন্ট্রোল (Super Admin)
               </a>
             )}
           </div>
@@ -1544,7 +1550,7 @@ export default function App() {
         >
           <div className="space-y-4">
             <p className="text-sm text-slate-700 leading-relaxed">
-              {infoModal.desc || 'এটি PRACHIN 360 এর একটি ডেমো সার্ভিস মডিউল।'}
+              {infoModal.desc || 'Demo / Coming Soon — এটি প্রাচীন বাজারের একটি প্রস্তাবিত সার্ভিস মডিউল।'}
             </p>
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs text-slate-600 space-y-1">
               <p>হটলাইন: {settings.hotline}</p>
@@ -1560,7 +1566,7 @@ export default function App() {
                   setView('chat');
                   setPendingChatMsg(`${title} সেবা সম্পর্কে জানতে চাই।`);
                 }}
-                className="flex-1 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#0D5C56] text-white text-sm font-semibold transition-colors"
+                className="flex-1 py-2.5 rounded-xl bg-[#0B7A62] hover:bg-[#085E4B] text-white text-sm font-semibold transition-colors"
               >
                 চ্যাটে জিজ্ঞাসা করুন
               </button>

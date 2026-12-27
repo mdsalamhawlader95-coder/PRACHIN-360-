@@ -60,3 +60,20 @@ export const optionalAuth = async (
   }
   next();
 };
+
+export const requireSuperAdmin = (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+): void => {
+  if (!req.user) {
+    res.status(401).json({ error: 'অনুগ্রহ করে আগে Super Admin অ্যাকাউন্টে সাইন ইন করুন।' });
+    return;
+  }
+  if (!isSuperAdminUser(req.user)) {
+    res.status(403).json({ error: 'এই অংশে কেবল অনুমোদিত Super Admin (আমার বাজার কন্ট্রোল) প্রবেশ করতে পারবেন।' });
+    return;
+  }
+  next();
+};
+

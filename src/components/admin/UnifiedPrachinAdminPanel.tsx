@@ -561,7 +561,7 @@ export function UnifiedPrachinAdminPanel() {
             UNIFIED SUPER ADMIN CONSOLIDATION
           </div>
           <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight">
-            PRACHIN 360 একীভূত কমান্ড সেন্টার
+            আমার বাজার কন্ট্রোল (Amar Bazar Control)
           </h2>
           <p className="text-xs text-slate-400">
             Super Admin, AI Control Admin এবং Master Kill Switch — আগের কোনো প্যানেল না ভেঙে এক ছাদের নিচে ৩টি লেয়ার।

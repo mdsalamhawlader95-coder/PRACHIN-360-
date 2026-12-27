@@ -3,14 +3,16 @@ import {
   Bot,
   Briefcase,
   Camera,
-  Check,
   Headphones,
   Mic,
+  MicOff,
   PhoneCall,
   RefreshCw,
   Send,
   ShoppingBag,
-  Sparkles,
+  Square,
+  Trash2,
+  Upload,
   Volume2,
   VolumeX,
   X,
@@ -26,11 +28,10 @@ interface FloatingAiAgentProps {
   onOpenEntrepreneurKit?: () => void;
 }
 
-interface MockGalleryItem {
+interface SelectedImageFile {
   id: string;
-  name: string;
-  category: 'report' | 'prescription' | 'payment' | 'other';
-  url: string;
+  file: File;
+  previewUrl: string;
 }
 
 interface ChatMessageItem {
@@ -39,13 +40,26 @@ interface ChatMessageItem {
   senderName?: string;
   text: string;
   attachments?: string[];
+  audioUrl?: string;
   styleTag?: string;
+}
+
+interface SpeechRecognitionInstance {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  start: () => void;
+  stop: () => void;
+  onresult: ((ev: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
+  onerror: ((ev: { error: string }) => void) | null;
+  onend: (() => void) | null;
 }
 
 const TENANT_ID = 1;
 const CONV_STORAGE_KEY = 'prachin360_ai_conversation_id';
+const MAX_UPLOAD_IMAGES = 20;
 const INTRO_MESSAGE_BN =
-  'আসসালামু আলাইকুম। আমি প্রাচীন এআই সহকারী, প্রাচীন কেয়ার-এর পক্ষ থেকে আপনাকে সহায়তা করার জন্য আছি। আমি একটি AI সহকারী (মানুষ নই)। বলুন, কীভাবে আপনাকে সাহায্য করতে পারি?';
+  'আসসালামু আলাইকুম। আমি প্রাচীন এআই সহকারী, প্রাচীন বাজার-এর পক্ষ থেকে আপনাকে সহায়তা করার জন্য আছি। আমি একটি AI সহকারী (মানুষ নই)। বলুন, কীভাবে আপনাকে সাহায্য করতে পারি?';
 
 function getOrCreateConversationId(): string {
   try {
@@ -59,21 +73,6 @@ function getOrCreateConversationId(): string {
   }
 }
 
-const MOCK_GALLERY_ITEMS: MockGalleryItem[] = [
-  { id: '1', name: 'সুগার রিপোর্ট (ফাস্টিং)', category: 'report', url: 'https://images.unsplash.com/photo-1579684385127-1ef15d508118?w=300&auto=format&fit=crop&q=60' },
-  { id: '2', name: 'ডাক্তারের প্রেসক্রিপশন', category: 'prescription', url: 'https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?w=300&auto=format&fit=crop&q=60' },
-  { id: '3', name: 'বিকাশ পেমেন্ট স্ক্রিনশট', category: 'payment', url: 'https://images.unsplash.com/photo-1556742049-0a67d55362c5?w=300&auto=format&fit=crop&q=60' },
-  { id: '4', name: 'রক্তের সিবিসি রিপোর্ট', category: 'report', url: 'https://images.unsplash.com/photo-1532187863486-abf9dbad1b69?w=300&auto=format&fit=crop&q=60' },
-  { id: '5', name: 'ত্বকের সমস্যার ছবি', category: 'other', url: 'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?w=300&auto=format&fit=crop&q=60' },
-  { id: '6', name: 'নগদ পেমেন্ট রশিদ', category: 'payment', url: 'https://images.unsplash.com/photo-1616469829941-c7200edec809?w=300&auto=format&fit=crop&q=60' },
-  { id: '7', name: 'ইউরিন টেস্ট রিপোর্ট', category: 'report', url: 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=300&auto=format&fit=crop&q=60' },
-  { id: '8', name: 'পুরাতন প্রেসক্রিপশন পাতা ২', category: 'prescription', url: 'https://images.unsplash.com/photo-1588776814546-1ffcf47267a5?w=300&auto=format&fit=crop&q=60' },
-  { id: '9', name: 'অন্যান্য মেডিকেল নোট', category: 'other', url: 'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?w=300&auto=format&fit=crop&q=60' },
-  { id: '10', name: 'ব্যাংক ট্রান্সফার স্লিপ', category: 'payment', url: 'https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?w=300&auto=format&fit=crop&q=60' },
-  { id: '11', name: 'লিভার ফাংশন টেস্ট', category: 'report', url: 'https://images.unsplash.com/photo-1516549655169-df83a0774514?w=300&auto=format&fit=crop&q=60' },
-  { id: '12', name: 'কিডনি প্রোফাইল রিপোর্ট', category: 'report', url: 'https://images.unsplash.com/photo-1505751172876-fa1923c5c528?w=300&auto=format&fit=crop&q=60' },
-];
-
 export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: FloatingAiAgentProps) {
   const [open, setOpen] = useState(false);
   const [showHint, setShowHint] = useState(true);
@@ -86,9 +85,22 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
   const [activeMode, setActiveMode] = useState<'chat' | 'mic' | 'voice' | 'photo'>('chat');
   const [conversationId, setConversationId] = useState<string>(() => getOrCreateConversationId());
 
-  // Gallery Modal State
-  const [showGalleryModal, setShowGalleryModal] = useState(false);
-  const [selectedGalleryIds, setSelectedGalleryIds] = useState<string[]>(['1', '2', '3']);
+  // Real device image upload modal state (replaces hardcoded mock gallery)
+  const [showUploadModal, setShowUploadModal] = useState(false);
+  const [selectedFiles, setSelectedFiles] = useState<SelectedImageFile[]>([]);
+
+  // Real Web Speech API (bn-BD) state
+  const [isListening, setIsListening] = useState(false);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+
+  // Real MediaRecorder state
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaChunksRef = useRef<Blob[]>([]);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const recordTimerRef = useRef<number | null>(null);
+  const audioUrlsRef = useRef<string[]>([]);
 
   const [messages, setMessages] = useState<ChatMessageItem[]>([
     {
@@ -116,6 +128,20 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
       if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      }
+      if (recordTimerRef.current) {
+        window.clearInterval(recordTimerRef.current);
+      }
+      audioUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
     };
   }, []);
 
@@ -125,7 +151,6 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
     }
   }, [messages, open]);
 
-  // Sync existing thread (including Admin human replies) under same conversation_id & tenant_id
   const syncThread = useCallback(async (convId: string) => {
     try {
       const res = await fetch(
@@ -175,6 +200,11 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
     return () => window.clearInterval(timer);
   }, [open, conversationId, syncThread]);
 
+  const showTempNotice = (msg: string) => {
+    setInlineNotice(msg);
+    window.setTimeout(() => setInlineNotice(''), 4000);
+  };
+
   const handleToggleSpeaker = () => {
     const next = !ttsEnabled;
     setTtsEnabled(next);
@@ -194,7 +224,7 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
     try {
       localStorage.setItem(CONV_STORAGE_KEY, next);
     } catch {
-      // ignore storage errors
+      // ignore
     }
     setConversationId(next);
     setMessages([
@@ -208,23 +238,24 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
     ]);
   };
 
-  const showTempNotice = (msg: string) => {
-    setInlineNotice(msg);
-    window.setTimeout(() => setInlineNotice(''), 3500);
-  };
-
-  const sendPrompt = async (text: string, attachmentNames?: string[]) => {
+  const sendPrompt = async (text: string, attachmentNames?: string[], localAudioUrl?: string) => {
     const q = text.trim();
     if (!q && (!attachmentNames || attachmentNames.length === 0)) return;
     setInput('');
     const userText =
       attachmentNames && attachmentNames.length > 0
-        ? `[গ্যালারি ব্যাচ আপলোড: ${attachmentNames.length}টি ছবি/নথি] ${q}`
+        ? `[সংযুক্ত ফাইল: ${attachmentNames.length}টি] ${q}`
         : q;
 
     setMessages((prev) => [
       ...prev,
-      { id: `local_${Date.now()}`, role: 'user', text: userText, attachments: attachmentNames },
+      {
+        id: `local_${Date.now()}`,
+        role: 'user',
+        text: userText,
+        attachments: attachmentNames,
+        audioUrl: localAudioUrl,
+      },
     ]);
     setLoading(true);
 
@@ -258,7 +289,6 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
         },
       ]);
 
-      // Only speak when user explicitly enabled speaker (autoPlay: false)
       if (ttsEnabled) {
         voiceCtrlRef.current?.speakText(replyText);
       }
@@ -274,18 +304,156 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
     }
   };
 
-  const handleSendSelectedGallery = () => {
-    if (selectedGalleryIds.length === 0) return;
-    if (selectedGalleryIds.length > 20) {
-      showTempNotice('একবারে সর্বোচ্চ ২০টি ছবি পাঠানো যাবে; বাকিগুলো পরের ধাপে দিন।');
+  // Real device file picker handler with object URL preview
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    const incoming = Array.from(files);
+    const remaining = Math.max(0, MAX_UPLOAD_IMAGES - selectedFiles.length);
+    if (remaining === 0) {
+      showTempNotice(`একবারে সর্বোচ্চ ${MAX_UPLOAD_IMAGES}টি ছবি যুক্ত করা যাবে।`);
+      e.target.value = '';
       return;
     }
-    const chosenNames = selectedGalleryIds.map((id) => {
-      const item = MOCK_GALLERY_ITEMS.find((x) => x.id === id);
-      return item ? item.name : `ছবি_${id}`;
+    const accepted = incoming.slice(0, remaining).map((file, idx) => ({
+      id: `${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+      file,
+      previewUrl: URL.createObjectURL(file),
+    }));
+    setSelectedFiles((prev) => [...prev, ...accepted]);
+    if (incoming.length > remaining) {
+      showTempNotice(`সর্বোচ্চ ${MAX_UPLOAD_IMAGES}টি ছবি নেওয়া হয়েছে।`);
+    }
+    e.target.value = '';
+  };
+
+  const removeSelectedFile = (id: string) => {
+    setSelectedFiles((prev) => {
+      const found = prev.find((item) => item.id === id);
+      if (found) URL.revokeObjectURL(found.previewUrl);
+      return prev.filter((item) => item.id !== id);
     });
-    setShowGalleryModal(false);
-    sendPrompt('নির্বাচিত ছবি ও রিপোর্টগুলোর ভিত্তিতে পরবর্তী পরামর্শ দিন।', chosenNames);
+  };
+
+  const clearSelectedFiles = () => {
+    selectedFiles.forEach((f) => URL.revokeObjectURL(f.previewUrl));
+    setSelectedFiles([]);
+  };
+
+  const handleSendSelectedFiles = () => {
+    if (selectedFiles.length === 0) return;
+    const names = selectedFiles.map((s) => `${s.file.name} (${Math.max(1, Math.round(s.file.size / 1024))} KB)`);
+    clearSelectedFiles();
+    setShowUploadModal(false);
+    sendPrompt('ডিভাইস থেকে নির্বাচিত ছবি/রিপোর্টগুলো পাঠানো হয়েছে।', names);
+  };
+
+  // Real Web Speech API (bn-BD) live voice-to-text
+  const handleLiveSpeechToggle = () => {
+    setActiveMode('mic');
+    if (isListening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setIsListening(false);
+      return;
+    }
+
+    const win = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionInstance;
+      webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
+    };
+    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      showTempNotice('এই ব্রাউজারে লাইভ ভয়েস টাইপিং (Web Speech API) সাপোর্ট নেই। অনুগ্রহ করে লিখে প্রশ্ন পাঠান অথবা ভয়েস নোট রেকর্ড করুন।');
+      return;
+    }
+
+    try {
+      const rec = new SpeechRec();
+      rec.lang = 'bn-BD';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      rec.onresult = (event) => {
+        const transcript = event.results?.[0]?.[0]?.transcript?.trim();
+        if (transcript) {
+          setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+          showTempNotice('কথা বাংলায় রূপান্তর হয়েছে — এখন পাঠাতে Send চাপুন।');
+        }
+      };
+      rec.onerror = (ev) => {
+        setIsListening(false);
+        if (ev.error === 'not-allowed') {
+          showTempNotice('মাইক্রোফোনের অনুমতি দিন, তারপর আবার চেষ্টা করুন।');
+        } else {
+          showTempNotice('ভয়েস শনাক্ত করা যায়নি। আবার চেষ্টা করুন।');
+        }
+      };
+      rec.onend = () => {
+        setIsListening(false);
+      };
+      recognitionRef.current = rec;
+      setIsListening(true);
+      rec.start();
+    } catch {
+      setIsListening(false);
+      showTempNotice('ভয়েস রিকগনিশন চালু করা যায়নি।');
+    }
+  };
+
+  // Real MediaRecorder API voice note recording
+  const handleVoiceRecordToggle = async () => {
+    setActiveMode('voice');
+    if (isRecording && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      showTempNotice('এই ব্রাউজারে ভয়েস রেকর্ডিং (MediaRecorder) সাপোর্ট নেই।');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      mediaChunksRef.current = [];
+      const recorder = new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          mediaChunksRef.current.push(ev.data);
+        }
+      };
+      recorder.onstop = () => {
+        if (recordTimerRef.current) {
+          window.clearInterval(recordTimerRef.current);
+          recordTimerRef.current = null;
+        }
+        const blob = new Blob(mediaChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        const duration = recordSeconds;
+        setIsRecording(false);
+        setRecordSeconds(0);
+        stream.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
+
+        if (blob.size > 0) {
+          const audioUrl = URL.createObjectURL(blob);
+          audioUrlsRef.current.push(audioUrl);
+          const fileName = `voice_note_${duration}s_${Date.now()}.webm`;
+          sendPrompt('মাইক্রোফোনে রেকর্ড করা একটি ভয়েস নোট পাঠানো হয়েছে।', [fileName], audioUrl);
+        }
+      };
+
+      setRecordSeconds(0);
+      setIsRecording(true);
+      recorder.start();
+      recordTimerRef.current = window.setInterval(() => {
+        setRecordSeconds((s) => s + 1);
+      }, 1000);
+    } catch {
+      setIsRecording(false);
+      showTempNotice('মাইক্রোফোন অ্যাক্সেস পাওয়া যায়নি। ব্রাউজার সেটিংস থেকে অনুমতি দিন।');
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -293,43 +461,32 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
     sendPrompt(input);
   };
 
-  const simulateLiveMic = () => {
-    setActiveMode('mic');
-    sendPrompt('আমার ডায়াবেটিস ও উচ্চ রক্তচাপের জন্য কোন অর্গানিক সাপ্লিমেন্ট সম্পর্কে তথ্য জানা ভালো?');
-  };
-
-  const simulateVoiceRecord = () => {
-    setActiveMode('voice');
-    sendPrompt('একটি পূর্ব-রেকর্ডেড ভয়েস নোট বা কল রেকর্ড পাঠানো হয়েছে।', ['voice_call_record_2026.mp3']);
-  };
-
   return (
-    <div className="fixed bottom-[94px] right-3.5 md:bottom-6 md:right-6 z-40 flex flex-col items-end gap-2">
-      {/* Hidden file input for single/device picker */}
+    <div className="fixed bottom-[86px] right-2.5 sm:bottom-[94px] sm:right-3.5 md:bottom-6 md:right-6 z-40 flex flex-col items-end gap-2 max-w-[calc(100vw-20px)]">
       <input
         type="file"
         ref={fileInputRef}
-        onChange={(e) => {
-          const files = e.target.files;
-          if (!files || files.length === 0) return;
-          const names = Array.from(files).slice(0, 20).map((f) => f.name);
-          sendPrompt('ডিভাইস থেকে ছবি আপলোড করা হয়েছে।', names);
-        }}
+        onChange={handleFileChange}
         multiple
         accept="image/*"
         className="hidden"
       />
 
-      {/* GALLERY MULTI-SELECT PICKER MODAL */}
-      {showGalleryModal && (
+      {/* REAL DEVICE IMAGE UPLOAD & PREVIEW MODAL */}
+      {showUploadModal && (
         <div className="fixed inset-0 z-50 bg-[#1B0B3B]/70 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-lg w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl border border-[#E5DDF5]">
             <div className="bg-gradient-to-r from-[#1B0B3B] via-[#4A1780] to-[#7A1C6B] text-white px-5 py-4 flex items-center justify-between shrink-0">
               <div>
-                <h3 className="text-base font-bold">গ্যালারি থেকে ছবি নির্বাচন করুন (সর্বোচ্চ ২০টি)</h3>
-                <p className="text-xs text-[#EFE6FF]/85">ল্যাব রিপোর্ট, প্রেসক্রিপশন বা পেমেন্ট স্লিপ সিলেক্ট করুন</p>
+                <h3 className="text-base font-bold">ডিভাইস থেকে ছবি আপলোড করুন (সর্বোচ্চ {MAX_UPLOAD_IMAGES}টি)</h3>
+                <p className="text-xs text-[#EFE6FF]/85">ল্যাব রিপোর্ট, প্রেসক্রিপশন বা পেমেন্ট স্লিপ নির্বাচন করুন</p>
               </div>
-              <button type="button" onClick={() => setShowGalleryModal(false)} className="p-2 rounded-xl hover:bg-white/20">
+              <button
+                type="button"
+                onClick={() => setShowUploadModal(false)}
+                className="p-2 rounded-xl hover:bg-white/20"
+                aria-label="বন্ধ করুন"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -340,73 +497,82 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
               </div>
             )}
 
-            <div className="p-4 bg-[#F7F6FC] border-b border-[#E5DDF5] flex items-center justify-between shrink-0 text-xs">
+            <div className="p-4 bg-[#F7F6FC] border-b border-[#E5DDF5] flex items-center justify-between gap-2 shrink-0 text-xs">
               <span className="font-bold text-slate-800 font-mono">
-                নির্বাচিত: <span className="text-[#4A1780] text-sm">{selectedGalleryIds.length}</span> / ২০টি ছবি
+                নির্বাচিত: <span className="text-[#4A1780] text-sm">{selectedFiles.length}</span> / {MAX_UPLOAD_IMAGES}
               </span>
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 className="px-3 py-1.5 rounded-xl bg-white border border-[#D9CCF5] font-bold text-[#4A1780] hover:bg-[#F1ECFC] inline-flex items-center gap-1.5"
               >
-                <Camera className="w-3.5 h-3.5 text-[#7B2FF7]" /> নতুন ছবি তুলুন
+                <Upload className="w-3.5 h-3.5 text-[#7B2FF7]" /> ছবি নির্বাচন করুন
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {MOCK_GALLERY_ITEMS.map((item) => {
-                const isSelected = selectedGalleryIds.includes(item.id);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      if (isSelected) {
-                        setSelectedGalleryIds(selectedGalleryIds.filter((id) => id !== item.id));
-                      } else {
-                        if (selectedGalleryIds.length >= 20) {
-                          showTempNotice('একবারে সর্বোচ্চ ২০টি ছবি পাঠানো যাবে; বাকিগুলো পরের ধাপে দিন।');
-                          return;
-                        }
-                        setSelectedGalleryIds([...selectedGalleryIds, item.id]);
-                      }
-                    }}
-                    className={`relative rounded-2xl overflow-hidden border-2 text-left transition-all ${
-                      isSelected ? 'border-[#7B2FF7] ring-2 ring-[#7B2FF7]/25 bg-[#F1ECFC]/60' : 'border-slate-200 bg-white'
-                    }`}
-                  >
-                    <div className="aspect-square bg-slate-100 relative">
-                      <img src={item.url} alt={item.name} className="w-full h-full object-cover" />
-                      {isSelected && (
-                        <div className="absolute top-2 right-2 w-6 h-6 rounded-full bg-[#4A1780] text-white flex items-center justify-center shadow-md">
-                          <Check className="w-3.5 h-3.5 stroke-[3]" />
-                        </div>
-                      )}
+            <div className="flex-1 overflow-y-auto p-4">
+              {selectedFiles.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-full py-12 border-2 border-dashed border-[#D9CCF5] rounded-2xl bg-[#F7F6FC] hover:bg-[#F1ECFC] flex flex-col items-center justify-center gap-2 text-center transition-colors"
+                >
+                  <Camera className="w-8 h-8 text-[#7B2FF7]" />
+                  <span className="text-sm font-bold text-[#4A1780]">ফোন বা কম্পিউটার থেকে ছবি বেছে নিন</span>
+                  <span className="text-[11px] text-slate-500">JPG, PNG বা WebP ফাইল সাপোর্টেড</span>
+                </button>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {selectedFiles.map((item) => (
+                    <div
+                      key={item.id}
+                      className="relative rounded-2xl overflow-hidden border border-[#D9CCF5] bg-white"
+                    >
+                      <div className="aspect-square bg-slate-100 relative">
+                        <img
+                          src={item.previewUrl}
+                          alt={item.file.name}
+                          className="w-full h-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeSelectedFile(item.id)}
+                          aria-label="ছবি সরান"
+                          className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600 text-white flex items-center justify-center shadow"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                      <div className="p-2">
+                        <p className="text-[11px] font-bold text-slate-900 truncate">{item.file.name}</p>
+                        <p className="text-[9px] text-slate-500 font-mono">
+                          {Math.max(1, Math.round(item.file.size / 1024))} KB
+                        </p>
+                      </div>
                     </div>
-                    <div className="p-2">
-                      <p className="text-[11px] font-bold text-slate-900 truncate">{item.name}</p>
-                      <p className="text-[9px] text-slate-500 uppercase">{item.category}</p>
-                    </div>
-                  </button>
-                );
-              })}
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="p-4 bg-white border-t border-[#E5DDF5] flex items-center justify-between gap-3 shrink-0">
               <button
                 type="button"
-                onClick={() => setShowGalleryModal(false)}
+                onClick={() => {
+                  clearSelectedFiles();
+                  setShowUploadModal(false);
+                }}
                 className="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
               >
                 বাতিল
               </button>
               <button
                 type="button"
-                onClick={handleSendSelectedGallery}
-                disabled={selectedGalleryIds.length === 0}
+                onClick={handleSendSelectedFiles}
+                disabled={selectedFiles.length === 0}
                 className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-[#7B2FF7] to-[#F0149B] hover:opacity-95 disabled:opacity-50 text-white text-xs font-bold shadow-md"
               >
-                পাঠান ({selectedGalleryIds.length}টি)
+                পাঠান ({selectedFiles.length}টি)
               </button>
             </div>
           </div>
@@ -414,16 +580,12 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
       )}
 
       {open && (
-        <div className="w-[calc(100vw-1.75rem)] sm:w-[380px] h-[540px] max-h-[72vh] bg-white rounded-[26px] shadow-[0_20px_50px_-10px_rgba(40,10,80,0.45)] border border-[#E5DDF5] flex flex-col overflow-hidden">
+        <div className="w-[calc(100vw-20px)] max-w-[380px] h-[520px] max-h-[calc(100dvh-165px)] bg-white rounded-[26px] shadow-[0_20px_50px_-10px_rgba(40,10,80,0.45)] border border-[#E5DDF5] flex flex-col overflow-hidden">
           {/* Header */}
           <div className="bg-gradient-to-r from-[#1B0B3B] via-[#4A1780] to-[#7A1C6B] text-white px-4 py-3 flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-10 h-10 rounded-full bg-white flex items-center justify-center shrink-0 overflow-hidden shadow-inner">
-                <img
-                  src="/assets/prachin-design/art/73.webp"
-                  alt=""
-                  className="w-8 h-8 object-contain"
-                />
+                <img src="/assets/prachin-design/art/73.webp" alt="" className="w-8 h-8 object-contain" />
               </div>
               <div className="min-w-0">
                 <p className="text-xs sm:text-sm font-bold leading-tight truncate">প্রাচীন এআই সহকারী</p>
@@ -460,61 +622,69 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
             </div>
           </div>
 
-          {voiceNotice && (
+          {(voiceNotice || inlineNotice) && (
             <div className="px-3 py-1.5 bg-[#FFF1C9] border-b border-[#E8B23A]/40 text-[10px] font-semibold text-[#5A4200] shrink-0">
-              {voiceNotice}
+              {inlineNotice || voiceNotice}
             </div>
           )}
 
           {/* 5 Quick Action Buttons Bar */}
-          <div className="grid grid-cols-5 gap-1 p-2 bg-[#F1ECFC] border-b border-[#E5DDF5] shrink-0 text-center">
+          <div className="grid grid-cols-5 gap-1 p-1.5 sm:p-2 bg-[#F1ECFC] border-b border-[#E5DDF5] shrink-0 text-center">
             <button
               type="button"
               onClick={handleToggleSpeaker}
-              className={`p-2 rounded-xl flex flex-col items-center justify-center text-[10px] font-bold transition-all ${ttsEnabled ? 'bg-[#0B7A62] text-white shadow-xs' : 'bg-white text-slate-700 hover:bg-purple-50'}`}
+              className={`min-w-0 px-1 py-1.5 sm:p-2 rounded-xl flex flex-col items-center justify-center text-[9.5px] sm:text-[10px] font-bold transition-all ${ttsEnabled ? 'bg-[#0B7A62] text-white shadow-xs' : 'bg-white text-slate-700 hover:bg-purple-50'}`}
               title="স্পিকার চালু/বন্ধ করুন"
             >
-              {ttsEnabled ? <Volume2 className="w-4 h-4 mb-0.5" /> : <VolumeX className="w-4 h-4 mb-0.5" />}
-              <span className="truncate">স্পিকার</span>
+              {ttsEnabled ? <Volume2 className="w-4 h-4 mb-0.5 shrink-0" /> : <VolumeX className="w-4 h-4 mb-0.5 shrink-0" />}
+              <span className="truncate w-full">স্পিকার</span>
             </button>
             <button
               type="button"
-              onClick={simulateLiveMic}
-              className={`p-2 rounded-xl flex flex-col items-center justify-center text-[10px] font-bold transition-all ${activeMode === 'mic' ? 'bg-[#F0149B] text-white shadow-xs' : 'bg-white text-slate-700 hover:bg-purple-50'}`}
-              title="সরাসরি প্রশ্ন পাঠান"
+              onClick={handleLiveSpeechToggle}
+              className={`min-w-0 px-1 py-1.5 sm:p-2 rounded-xl flex flex-col items-center justify-center text-[9.5px] sm:text-[10px] font-bold transition-all ${isListening ? 'bg-[#F0149B] text-white shadow-xs animate-pulse' : activeMode === 'mic' ? 'bg-[#F0149B] text-white shadow-xs' : 'bg-white text-slate-700 hover:bg-purple-50'}`}
+              title="বাংলায় কথা বলে টাইপ করুন (Web Speech API)"
             >
-              <Mic className={`w-4 h-4 mb-0.5 ${activeMode === 'mic' ? 'text-white' : 'text-[#F0149B]'}`} />
-              <span className="truncate">লাইভ কথা</span>
+              {isListening ? (
+                <MicOff className="w-4 h-4 mb-0.5 shrink-0" />
+              ) : (
+                <Mic className={`w-4 h-4 mb-0.5 shrink-0 ${activeMode === 'mic' ? 'text-white' : 'text-[#F0149B]'}`} />
+              )}
+              <span className="truncate w-full">{isListening ? 'থামান' : 'লাইভ কথা'}</span>
             </button>
             <button
               type="button"
-              onClick={simulateVoiceRecord}
-              className={`p-2 rounded-xl flex flex-col items-center justify-center text-[10px] font-bold transition-all ${activeMode === 'voice' ? 'bg-[#0B7A62] text-white shadow-xs' : 'bg-white text-slate-700 hover:bg-purple-50'}`}
-              title="কল বা ভয়েস নোট পাঠান"
+              onClick={handleVoiceRecordToggle}
+              className={`min-w-0 px-1 py-1.5 sm:p-2 rounded-xl flex flex-col items-center justify-center text-[9.5px] sm:text-[10px] font-bold transition-all ${isRecording ? 'bg-rose-600 text-white shadow-xs animate-pulse' : activeMode === 'voice' ? 'bg-[#0B7A62] text-white shadow-xs' : 'bg-white text-slate-700 hover:bg-purple-50'}`}
+              title="আসল ভয়েস নোট রেকর্ড করুন (MediaRecorder)"
             >
-              <Headphones className={`w-4 h-4 mb-0.5 ${activeMode === 'voice' ? 'text-white' : 'text-[#0B7A62]'}`} />
-              <span className="truncate">কল/ভয়েস</span>
+              {isRecording ? (
+                <Square className="w-4 h-4 mb-0.5 shrink-0" />
+              ) : (
+                <Headphones className={`w-4 h-4 mb-0.5 shrink-0 ${activeMode === 'voice' ? 'text-white' : 'text-[#0B7A62]'}`} />
+              )}
+              <span className="truncate w-full">{isRecording ? `${recordSeconds}s` : 'ভয়েস নোট'}</span>
             </button>
             <button
               type="button"
               onClick={() => {
                 setActiveMode('photo');
-                setShowGalleryModal(true);
+                setShowUploadModal(true);
               }}
-              className={`p-2 rounded-xl flex flex-col items-center justify-center text-[10px] font-bold transition-all ${activeMode === 'photo' ? 'bg-[#4A1780] text-white shadow-xs' : 'bg-white text-slate-700 hover:bg-purple-50'}`}
-              title="গ্যালারি থেকে ছবি সিলেক্ট করুন"
+              className={`min-w-0 px-1 py-1.5 sm:p-2 rounded-xl flex flex-col items-center justify-center text-[9.5px] sm:text-[10px] font-bold transition-all ${activeMode === 'photo' ? 'bg-[#4A1780] text-white shadow-xs' : 'bg-white text-slate-700 hover:bg-purple-50'}`}
+              title="ডিভাইস থেকে ছবি আপলোড করুন"
             >
-              <Camera className={`w-4 h-4 mb-0.5 ${activeMode === 'photo' ? 'text-white' : 'text-[#F0960F]'}`} />
-              <span className="truncate">ছবি/রিপোর্ট</span>
+              <Camera className={`w-4 h-4 mb-0.5 shrink-0 ${activeMode === 'photo' ? 'text-white' : 'text-[#F0960F]'}`} />
+              <span className="truncate w-full">ছবি</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveMode('chat')}
-              className={`p-2 rounded-xl flex flex-col items-center justify-center text-[10px] font-bold transition-all ${activeMode === 'chat' ? 'bg-[#4A1780] text-white shadow-xs' : 'bg-white text-slate-700 hover:bg-purple-50'}`}
+              className={`min-w-0 px-1 py-1.5 sm:p-2 rounded-xl flex flex-col items-center justify-center text-[9.5px] sm:text-[10px] font-bold transition-all ${activeMode === 'chat' ? 'bg-[#4A1780] text-white shadow-xs' : 'bg-white text-slate-700 hover:bg-purple-50'}`}
               title="কুইক টাইপ চ্যাট"
             >
-              <Bot className="w-4 h-4 mb-0.5" />
-              <span className="truncate">কুইক চ্যাট</span>
+              <Bot className="w-4 h-4 mb-0.5 shrink-0" />
+              <span className="truncate w-full">চ্যাট</span>
             </button>
           </div>
 
@@ -545,13 +715,16 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
                       )}
                     </div>
                   )}
+                  {m.audioUrl && (
+                    <audio controls src={m.audioUrl} className="w-full mb-2 h-8 max-w-[240px]" />
+                  )}
                   {m.attachments && m.attachments.length > 0 && (
                     <div className="mb-2 p-2 rounded-xl bg-black/10 text-[11px] font-mono space-y-1">
-                      <div className="font-bold">ব্যাচ আপলোড ({m.attachments.length}টি ছবি):</div>
+                      <div className="font-bold">সংযুক্ত ({m.attachments.length}টি):</div>
                       {m.attachments.slice(0, 5).map((a, idx) => (
                         <div key={idx} className="truncate">• {a}</div>
                       ))}
-                      {m.attachments.length > 5 && <div>... এবং আরও {m.attachments.length - 5}টি ছবি</div>}
+                      {m.attachments.length > 5 && <div>... এবং আরও {m.attachments.length - 5}টি ফাইল</div>}
                     </div>
                   )}
                   {m.text}
@@ -609,13 +782,14 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
             </a>
           </div>
 
-          {/* Input Form with Camera/Gallery Modal trigger */}
+          {/* Input Form with Device Upload Modal trigger */}
           <form onSubmit={handleSubmit} className="p-2.5 bg-white border-t border-[#E5DDF5] flex gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setShowGalleryModal(true)}
+              onClick={() => setShowUploadModal(true)}
               className="p-2.5 rounded-xl bg-[#F1ECFC] hover:bg-[#E5DDF5] text-[#4A1780] shrink-0"
-              title="গ্যালারি থেকে ছবি সিলেক্ট করুন (সর্বোচ্চ ২০টি)"
+              title="ডিভাইস থেকে ছবি আপলোড করুন"
+              aria-label="ছবি আপলোড করুন"
             >
               <Camera className="w-4 h-4 text-[#F0149B]" />
             </button>
@@ -623,7 +797,7 @@ export function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }: Fl
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="এখানে লিখুন বা গ্যালারি থেকে ছবি পাঠান..."
+              placeholder="এখানে লিখুন বা কথা বলুন..."
               className="flex-1 bg-[#F7F6FC] border-2 border-[#D9CCF5] rounded-xl px-3 py-2 text-xs sm:text-sm focus:outline-none focus:bg-white focus:border-[#4A1780]"
             />
             <button

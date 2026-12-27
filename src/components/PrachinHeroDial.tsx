@@ -135,26 +135,26 @@ export function PrachinHeroDial({
 
   return (
     <section className="p360-hero">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] gap-8 lg:gap-10 items-center">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] gap-7 lg:gap-10 items-center min-w-0">
         {/* Left: Headline, quick orb actions & real app shortcut controls */}
-        <div className="space-y-5">
+        <div className="space-y-4 sm:space-y-5 min-w-0">
           <div>
-            <h1 className="p360-display text-3xl sm:text-5xl lg:text-[52px] font-bold leading-[1.18] tracking-tight text-white text-balance">
+            <h1 className="p360-display text-[28px] sm:text-5xl lg:text-[52px] font-bold leading-[1.2] tracking-tight text-white text-balance break-words">
               {headline}
             </h1>
-            <p className="mt-3 text-sm sm:text-base text-[#EFE6FF] max-w-xl leading-relaxed">
+            <p className="mt-2.5 sm:mt-3 text-xs sm:text-base text-[#EFE6FF] max-w-xl leading-relaxed">
               {leadText}
             </p>
           </div>
 
           {/* 4 Quick 3D Orb Action Tiles */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-xl">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 max-w-xl">
             {QUICK_TILES.map((q) => (
               <button
                 key={q.txType}
                 type="button"
                 onClick={() => onQuickWallet(q.txType, q.label)}
-                className="p360-quick-tile group"
+                className="p360-quick-tile safe-item group"
               >
                 <PrachinOrb
                   artId={q.art}
@@ -162,7 +162,7 @@ export function PrachinHeroDial({
                   delaySeconds={q.delay}
                   size="md"
                 />
-                <span className="text-sm font-semibold text-white group-hover:text-[#FFD84D] transition-colors">
+                <span className="text-xs sm:text-sm font-semibold text-white group-hover:text-[#FFD84D] transition-colors truncate max-w-full">
                   {q.label}
                 </span>
               </button>

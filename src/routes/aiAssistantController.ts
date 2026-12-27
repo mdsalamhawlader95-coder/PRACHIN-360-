@@ -11,14 +11,21 @@ import {
   buildSystemInstruction,
   encryptApiKey,
   logAudit,
+  maskApiKey,
 } from '../lib/saas/prachinAiChatService.ts';
 import { ai, DEFAULT_GEMINI_MODEL } from '../lib/gemini.ts';
-import { optionalAuth, type AuthRequest } from '../middleware/auth.ts';
+import {
+  isSuperAdminUser,
+  optionalAuth,
+  requireAuth,
+  requireSuperAdmin,
+  type AuthRequest,
+} from '../middleware/auth.ts';
 import { eq, desc, and } from 'drizzle-orm';
 
 export const aiAssistantRouter = express.Router();
 
-// 1. Send Message / AI Chat
+// 1. Send Message / AI Chat (customer-accessible)
 aiAssistantRouter.post('/message', optionalAuth, async (req: AuthRequest, res) => {
   try {
     const { conversation_id, message, customer_id, voice_provider, speech_rate } = req.body || {};
@@ -30,19 +37,23 @@ aiAssistantRouter.post('/message', optionalAuth, async (req: AuthRequest, res) =
     const sRate = typeof speech_rate === 'number' ? speech_rate : DEFAULT_SPEECH_RATE;
     const vProvider = String(voice_provider || 'web_speech_bn_bd');
 
-    // Check if intro delivered
     const [existingIntro] = await db
       .select()
       .from(aiChatAuditLogs)
-      .where(and(eq(aiChatAuditLogs.tenantId, tenantId), eq(aiChatAuditLogs.conversationId, String(conversation_id)), eq(aiChatAuditLogs.introDelivered, true)))
+      .where(
+        and(
+          eq(aiChatAuditLogs.tenantId, tenantId),
+          eq(aiChatAuditLogs.conversationId, String(conversation_id)),
+          eq(aiChatAuditLogs.introDelivered, true),
+        ),
+      )
       .limit(1);
 
     const introToDeliver = !existingIntro ? INTRO_TEXT : null;
 
-    // Log customer message audit
     await logAudit({
       conversationId: String(conversation_id),
-      customerId: customer_id ? Number(customer_id) : (req.user?.id ? Number(req.user.id) : null),
+      customerId: customer_id ? Number(customer_id) : null,
       tenantId,
       senderType: 'customer',
       styleTag: 'AI_PROCESSING',
@@ -55,40 +66,31 @@ aiAssistantRouter.post('/message', optionalAuth, async (req: AuthRequest, res) =
     const providerCfg = await activeProviderConfig(tenantId);
     const systemInstruction = await buildSystemInstruction(tenantId);
 
-    // Generate reply using Gemini SDK
     let aiReply = '';
     try {
       const modelName = providerCfg?.modelName || DEFAULT_GEMINI_MODEL;
-      const apiKey = providerCfg?.apiKey || process.env.GEMINI_API_KEY;
-
       const chat = ai.chats.create({
         model: modelName,
         config: {
           systemInstruction: `${systemInstruction}\n\n${introToDeliver ? `Intro to deliver first time: ${introToDeliver}` : ''}`,
         },
       });
-
-      const result = await chat.sendMessage({ message: String(message) });
-      aiReply = result.text || 'ধন্যবাদ, আপনার বিষয়টি নোট করা হয়েছে।';
+      const result = await chat.sendMessage({ message: String(message).slice(0, 2000) });
+      aiReply = result.text || 'ধন্যবাদ, আপনার বিষয়টি নোট করা হয়েছে।';
     } catch (err) {
       console.error('Gemini chat error:', err);
       aiReply = 'দুঃখিত, এই মুহূর্তে এআই সার্ভারের সাথে সংযোগ স্থাপন করা যাচ্ছে না। অনুগ্রহ করে হটলাইনে কল করুন: 01719397864।';
     }
 
-    let markIntro = false;
-    if (introToDeliver) {
-      markIntro = true;
-    }
-
     const audit = await logAudit({
       conversationId: String(conversation_id),
-      customerId: customer_id ? Number(customer_id) : (req.user?.id ? Number(req.user.id) : null),
+      customerId: customer_id ? Number(customer_id) : null,
       tenantId,
       senderType: 'ai_assistant',
       styleTag: 'HUMAN_STYLE_BN',
       speechRate: sRate,
       voiceProvider: vProvider,
-      introDelivered: markIntro,
+      introDelivered: Boolean(introToDeliver),
       messageStatus: 'delivered',
     });
 
@@ -107,12 +109,15 @@ aiAssistantRouter.post('/message', optionalAuth, async (req: AuthRequest, res) =
   }
 });
 
-// 2. Handoff to Human
-aiAssistantRouter.post('/handoff', optionalAuth, async (req: AuthRequest, res) => {
+// 2. Handoff to Human (auth required; claiming LIVE_HUMAN_AGENT requires Super Admin)
+aiAssistantRouter.post('/handoff', requireAuth, async (req: AuthRequest, res) => {
   try {
     const { conversation_id, customer_id, status, human_agent_id } = req.body || {};
     if (!conversation_id || !['WAITING_FOR_HUMAN', 'LIVE_HUMAN_AGENT'].includes(status)) {
       return res.status(400).json({ error: 'Invalid handoff parameters.' });
+    }
+    if (status === 'LIVE_HUMAN_AGENT' && !isSuperAdminUser(req.user)) {
+      return res.status(403).json({ error: 'কেবল অনুমোদিত অ্যাডমিন LIVE_HUMAN_AGENT স্ট্যাটাস নিতে পারবেন।' });
     }
     const tenantId = Number(req.headers['x-tenant-id'] || 1);
 
@@ -124,7 +129,7 @@ aiAssistantRouter.post('/handoff', optionalAuth, async (req: AuthRequest, res) =
       styleTag: status,
       introDelivered: false,
       messageStatus: 'handed_off',
-      humanAgentId: human_agent_id ? Number(human_agent_id) : (req.user?.id ? Number(req.user.id) : null),
+      humanAgentId: human_agent_id ? Number(human_agent_id) : null,
     });
 
     return res.json({ conversation_id, style_tag: status, audit_id: audit.id });
@@ -134,8 +139,8 @@ aiAssistantRouter.post('/handoff', optionalAuth, async (req: AuthRequest, res) =
   }
 });
 
-// 3. Admin Monitor
-aiAssistantRouter.get('/admin-monitor', optionalAuth, async (req: AuthRequest, res) => {
+// 3. Admin Monitor (Super Admin only)
+aiAssistantRouter.get('/admin-monitor', requireAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
   try {
     const tenantId = Number(req.headers['x-tenant-id'] || 1);
     const logs = await db
@@ -172,12 +177,12 @@ aiAssistantRouter.get('/admin-monitor', optionalAuth, async (req: AuthRequest, r
   }
 });
 
-// 4. Store Provider Key (API Key Vault)
-aiAssistantRouter.post('/provider-key', optionalAuth, async (req: AuthRequest, res) => {
+// 4. Store Provider Key (AES-256-GCM encrypted, Super Admin only)
+aiAssistantRouter.post('/provider-key', requireAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
   try {
     const { provider, label, model_name, api_key, is_free_tier, is_active, priority } = req.body || {};
-    if (!provider || !label || !model_name || !api_key) {
-      return res.status(400).json({ error: 'সব প্রয়োজনীয় ফিল্ড পূরণ করুন।' });
+    if (!provider || !label || !model_name || !api_key || String(api_key).trim().length < 8) {
+      return res.status(400).json({ error: 'সব প্রয়োজনীয় ফিল্ড ও সঠিক API Key পূরণ করুন।' });
     }
     const tenantId = Number(req.headers['x-tenant-id'] || 1);
 
@@ -185,34 +190,40 @@ aiAssistantRouter.post('/provider-key', optionalAuth, async (req: AuthRequest, r
       await db.update(aiProviderKeys).set({ isActive: false }).where(eq(aiProviderKeys.tenantId, tenantId));
     }
 
-    const encryptedApiKey = encryptApiKey(String(api_key));
-    const keyHint = '••••' + String(api_key).slice(-4);
+    const rawKey = String(api_key).trim();
+    const encryptedApiKey = encryptApiKey(rawKey);
+    const keyHint = maskApiKey(rawKey);
 
     const [row] = await db
       .insert(aiProviderKeys)
       .values({
         tenantId,
-        provider: String(provider),
-        label: String(label),
-        modelName: String(model_name),
+        provider: String(provider).slice(0, 60),
+        label: String(label).slice(0, 100),
+        modelName: String(model_name).slice(0, 100),
         encryptedApiKey,
         keyHint,
         isFreeTier: is_free_tier !== false,
         isActive: is_active !== false,
-        priority: Number(priority) || 1,
+        priority: Math.max(1, Math.min(99, Number(priority) || 1)),
         updatedAt: new Date(),
       })
-      .returning();
+      .returning({
+        id: aiProviderKeys.id,
+        provider: aiProviderKeys.provider,
+        keyHint: aiProviderKeys.keyHint,
+        isActive: aiProviderKeys.isActive,
+      });
 
-    return res.status(201).json({ id: row.id, provider: row.provider, key_hint: row.keyHint, is_active: row.isActive });
+    return res.status(201).json({ id: row.id, provider: row.provider, key_hint: row.keyHint, status: 'Configured', is_active: row.isActive });
   } catch (err) {
     console.error('store provider key error:', err);
-    res.status(500).json({ error: 'এপিআই কি সংরক্ষণ করা যায়নি।' });
+    return res.status(500).json({ error: 'এপিআই কি সংরক্ষণ করা যায়নি।' });
   }
 });
 
-// 5. Store Knowledge Base
-aiAssistantRouter.post('/knowledge', optionalAuth, async (req: AuthRequest, res) => {
+// 5. Store Knowledge Base (Super Admin only)
+aiAssistantRouter.post('/knowledge', requireAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
   try {
     const { title, category, source_type, content, is_active } = req.body || {};
     if (!title || !content) {
@@ -224,10 +235,10 @@ aiAssistantRouter.post('/knowledge', optionalAuth, async (req: AuthRequest, res)
       .insert(aiKnowledgeBases)
       .values({
         tenantId,
-        title: String(title),
-        category: String(category || 'general'),
-        sourceType: String(source_type || 'text'),
-        content: String(content),
+        title: String(title).slice(0, 180),
+        category: String(category || 'general').slice(0, 40),
+        sourceType: String(source_type || 'text').slice(0, 40),
+        content: String(content).slice(0, 20000),
         isActive: is_active !== false,
         updatedAt: new Date(),
       })
@@ -236,6 +247,6 @@ aiAssistantRouter.post('/knowledge', optionalAuth, async (req: AuthRequest, res)
     return res.status(201).json(item);
   } catch (err) {
     console.error('store knowledge error:', err);
-    res.status(500).json({ error: 'নলেজ বেইজ সেভ করা যায়নি।' });
+    return res.status(500).json({ error: 'নলেজ বেইজ সেভ করা যায়নি।' });
   }
 });
