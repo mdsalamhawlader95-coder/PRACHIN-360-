@@ -88,6 +88,16 @@ export const products = pgTable('products', {
   warningBn: text('warning_bn').notNull().default(''),
   warningEn: text('warning_en').notNull().default(''),
   displayLangMode: text('display_lang_mode').notNull().default('bn_en_mix'), // bn | en | bn_en_mix
+  sku: text('sku').notNull().default(''),
+  purchasePrice: integer('purchase_price').notNull().default(0), // INTERNAL ONLY - never expose to public API
+  dealerPrice: integer('dealer_price').notNull().default(0),
+  supplier: text('supplier').notNull().default(''), // INTERNAL ONLY - never expose to public API
+  batchNumber: text('batch_number').notNull().default(''), // INTERNAL ONLY - never expose to public API
+  expiryDate: text('expiry_date').notNull().default(''),
+  publishStatus: text('publish_status').notNull().default('published'), // draft | pending_approval | published | unpublished | out_of_stock | archived
+  visibilityScope: text('visibility_scope').notNull().default('public'), // public | dealers | internal
+  primaryImageUrl: text('primary_image_url').notNull().default(''),
+  isNewPriority: boolean('is_new_priority').notNull().default(false),
   stock: integer('stock').notNull().default(50),
   active: boolean('active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -252,4 +262,4 @@ export const appSettings = pgTable('app_settings', {
 });
 
 export * from './saasSchema.ts';
-
+export * from './platformSchema.ts';

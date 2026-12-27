@@ -19,6 +19,9 @@ export type ServiceActionType =
   | 'studio'
   | 'supplements'
   | 'entrepreneur_kit'
+  | 'wallet_referral'
+  | 'doctor_directory'
+  | 'health_library'
   | 'link';
 
 export interface ServiceItem {
@@ -66,7 +69,7 @@ export const SERVICE_CATEGORIES: ServiceCategory[] = [
       { id: 'loan', bn: 'লোন', en: 'Loan', icon: 'HandCoins', action: 'wallet', txType: 'loan', desc: 'তাৎক্ষণিক ডিজিটাল ক্ষুদ্র ও ব্যবসা লোন আবেদন।' },
       { id: 'insurance', bn: 'ইন্স্যুরেন্স', en: 'Insurance', icon: 'ShieldCheck', action: 'info', desc: 'স্বাস্থ্য, জীবন ও ব্যবসা সুরক্ষা বীমা পরিকল্পনা।' },
       { id: 'donation', bn: 'ডোনেশন', en: 'Donation', icon: 'HeartHandshake', action: 'wallet', txType: 'donation', desc: 'যাকাত, সাদাকা ও মানবিক তহবিলে অনুদান।' },
-      { id: 'super_admin', bn: 'সুপার অ্যাডমিন', en: 'Super Admin', icon: 'Shield', action: 'admin', desc: 'অর্ডার, কুরিয়ার, ভেন্ডর ও অ্যাপ সেটিংস কন্ট্রোল।' },
+      { id: 'wallet_referral', bn: 'ওয়ালেট ও রেফারেল', en: 'Wallet & Referral', icon: 'Wallet', action: 'wallet_referral', badge: 'NEW', desc: 'যাচাইকৃত ওয়ালেট ব্যালেন্স, রেফারেল আইডি, কমিশন ও উত্তোলন অনুরোধ।' },
       { id: 'super_shop', bn: 'প্রাচীন সুপার শপ', en: 'Super Shop', icon: 'ShoppingBag', action: 'market', desc: 'প্রাচীন কেয়ার ও ভেন্ডরদের সকল পণ্য কিনুন।' },
     ],
   },
@@ -87,8 +90,6 @@ export const SERVICE_CATEGORIES: ServiceCategory[] = [
       { id: 'website', bn: 'ওয়েবসাইট', en: 'Website', icon: 'Layout', action: 'builder', desc: 'মাল্টিভেন্ডর ও নিজস্ব বিজনেস ওয়েবসাইট সেটআপ।' },
       { id: 'vendor_setup', bn: 'ভেন্ডর স্টোর', en: 'Vendor Setup', icon: 'Building', action: 'vendors', desc: 'নতুন মাল্টিভেন্ডর দোকান রেজিস্ট্রেশন করুন।' },
       { id: 'wholesale', bn: 'পাইকারি মার্কেট', en: 'Wholesale', icon: 'Boxes', action: 'market', desc: 'কারখানা ও ডিলার থেকে সরাসরি পাইকারি পণ্য।' },
-      { id: 'inventory', bn: 'স্টক ও হিসাব', en: 'Inventory', icon: 'ClipboardList', action: 'admin', desc: 'পণ্যের স্টক, মূল্য ও ছাড় ব্যবস্থাপনা।' },
-      { id: 'pos_billing', bn: 'POS বিলিং', en: 'POS Billing', icon: 'Printer', action: 'calc', desc: 'দ্রুত দোকান বিল ও মেমো হিসাব ক্যালকুলেটর।' },
       { id: 'order_tracking', bn: 'অর্ডার ট্র্যাকিং', en: 'Order Track', icon: 'PackageSearch', action: 'orders', desc: 'ট্র্যাকিং আইডি দিয়ে ডেলিভারি অবস্থা দেখুন।' },
       { id: 'delivery_partner', bn: 'ডেলিভারি রাইডার', en: 'Delivery Hub', icon: 'Bike', action: 'info', desc: 'স্থানীয় ডেলিভারি পার্টনার নিবন্ধন ও রুট।' },
     ],
@@ -100,7 +101,8 @@ export const SERVICE_CATEGORIES: ServiceCategory[] = [
     accentBg: 'bg-[#FFF1F2]',
     accentText: 'text-[#BE123C]',
     items: [
-      { id: 'doctor_serial', bn: 'ডাক্তার সিরিয়াল', en: 'Doctor Serial', icon: 'Stethoscope', action: 'health', desc: 'বিশেষজ্ঞ চিকিৎসকের সিরিয়াল বুকিং।' },
+      { id: 'doctor_directory', bn: 'ডাক্তার ডিরেক্টরি', en: 'Doctor Directory', icon: 'Stethoscope', action: 'doctor_directory', badge: '18', desc: '১৮টি বিশেষজ্ঞ বিভাগে যাচাইকৃত ডাক্তারদের তালিকা ও অ্যাপয়েন্টমেন্ট।' },
+      { id: 'health_library', bn: 'স্বাস্থ্য লাইব্রেরি', en: 'Health Library', icon: 'BookOpen', action: 'health_library', badge: '200', desc: '১০টি বিভাগে ২০০টি সাধারণ রোগের শিক্ষামূলক তথ্য ও ১২টি সুস্থ জীবনধারা গাইড।' },
       { id: 'lab_test', bn: 'টেস্ট ও ল্যাব', en: 'Lab Test', icon: 'FlaskConical', action: 'health', desc: 'হোম স্যাম্পল কালেকশন ও ডায়াগনস্টিক টেস্ট।' },
       { id: 'unani', bn: 'ইউনানী', en: 'Unani', icon: 'Leaf', action: 'health', desc: 'প্রাকৃতিক ইউনানী চিকিৎসা ও হার্বাল পরামর্শ।' },
       { id: 'ayurvedic', bn: 'আয়ুর্বেদিক', en: 'Ayurvedic', icon: 'Sprout', action: 'health', desc: 'প্রাচীন আয়ুর্বেদিক ভেষজ ও থেরাপি।' },
@@ -124,7 +126,7 @@ export const SERVICE_CATEGORIES: ServiceCategory[] = [
       { id: 'master_now', bn: 'মাস্টার নাও', en: 'Get a Tutor', icon: 'GraduationCap', action: 'info', desc: 'অনলাইন ও অফলাইন শিক্ষক খুঁজুন।' },
       { id: 'cartoon', bn: 'কার্টুন', en: 'Cartoon', icon: 'Tv', action: 'info', desc: 'শিশুদের শিক্ষামূলক ভিডিও ও অ্যানিমেশন।' },
       { id: 'games', bn: 'গেমস', en: 'Games', icon: 'Gamepad2', action: 'info', desc: 'অবসর বিনোদন ও কুইজ চ্যালেঞ্জ।' },
-      { id: 'refer', bn: 'রেফার', en: 'Refer', icon: 'Users', action: 'info', desc: 'বন্ধু ও উদ্যোক্তা রেফার করে বোনাস পান।' },
+      { id: 'refer', bn: 'রেফার', en: 'Refer', icon: 'Users', action: 'wallet_referral', desc: 'বন্ধু ও উদ্যোক্তা রেফার করে কমিশন ও বোনাস পান।' },
       { id: 'jobs', bn: 'চাকরি', en: 'Jobs', icon: 'UserCheck', action: 'info', desc: 'স্থানীয় ও রিমোট চাকরির তালিকা।' },
       { id: 'ai_agent', bn: 'AI এজেন্ট', en: 'AI Agent', icon: 'Bot', action: 'agent', desc: 'প্রাচীন কেয়ার বিক্রয় ও তথ্য সহকারী AI।' },
       { id: 'calculator', bn: 'ক্যালকুলেটর', en: 'Calculator', icon: 'Calculator', action: 'calc', desc: 'দ্রুত হিসাব-নিকাশের জন্য বিল্ট-ইন ক্যালকুলেটর।' },

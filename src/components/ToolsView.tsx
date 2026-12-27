@@ -272,7 +272,7 @@ export function ToolsView({
         <div>
           <h2 className="text-2xl font-bold text-slate-900">বিজনেস টুলস ও কন্ট্রোল</h2>
           <p className="text-sm text-slate-500 mt-1">
-            ল্যান্ডিং পেজ বিল্ডার · AI এজেন্ট · অর্ডার ও কুরিয়ার · সুপার অ্যাডমিন
+            ল্যান্ডিং পেজ বিল্ডার · AI এজেন্ট · অর্ডার ও কুরিয়ার
           </p>
         </div>
 
@@ -282,8 +282,6 @@ export function ToolsView({
               ['builder', 'বিল্ডার', FileCode],
               ['agent', 'AI এজেন্ট', Bot],
               ['orders', `অর্ডার (${orders.length})`, Truck],
-              ['supplements', 'সাপ্লিমেন্ট কন্ট্রোল', Pill],
-              ['admin', 'সুপার অ্যাডমিন', Shield],
             ] as const
           ).map(([id, label, Icon]) => (
             <button

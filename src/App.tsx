@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
+  BookOpen,
   Briefcase,
   Building2,
   ChevronRight,
@@ -13,7 +15,8 @@ import {
   PhoneCall,
   QrCode,
   Search,
-  Settings,
+  Stethoscope,
+  Wallet,
   X,
 } from 'lucide-react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
@@ -42,6 +45,11 @@ import { SupplementsView } from './components/SupplementsView.tsx';
 import { EntrepreneurKitView } from './components/EntrepreneurKitView.tsx';
 import { FloatingAiAgent } from './components/FloatingAiAgent.tsx';
 import { SaasHub } from './components/saas/SaasHub.tsx';
+import { ProductServiceSlider } from './components/ProductServiceSlider.tsx';
+import { DoctorDirectoryView, HealthLibraryView } from './components/DoctorHealthViews.tsx';
+import { WalletReferralView } from './components/WalletReferralView.tsx';
+import { PublicLandingPageView } from './components/PublicLandingPageView.tsx';
+import type { AdminPublicConfigDTO } from './components/admin/adminTypes.ts';
 import {
   CalculatorModal,
   HealthModal,
@@ -53,7 +61,19 @@ import {
   WalletModal,
 } from './components/UtilityModals.tsx';
 
-type AppView = 'home' | 'services' | 'market' | 'supplements' | 'entrepreneur_kit' | 'chat' | 'tools' | 'saas';
+type AppView =
+  | 'home'
+  | 'services'
+  | 'market'
+  | 'supplements'
+  | 'entrepreneur_kit'
+  | 'chat'
+  | 'tools'
+  | 'saas'
+  | 'doctors'
+  | 'health'
+  | 'wallet_referral'
+  | 'landing_page';
 
 function getOrCreateGuestId(): string {
   try {
@@ -75,11 +95,61 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState(false);
 
   const [view, setView] = useState<AppView>('home');
+  const [navHistory, setNavHistory] = useState<Array<{ view: AppView; scrollY: number }>>([]);
+  const [publicConfig, setPublicConfig] = useState<AdminPublicConfigDTO | null>(null);
   const [toolsTab, setToolsTab] = useState<'builder' | 'agent' | 'admin' | 'orders' | 'supplements'>('builder');
   const [marketFocus, setMarketFocus] = useState<'products' | 'vendors'>('products');
   const [chatSubTab, setChatSubTab] = useState<'chats' | 'status' | 'calls' | 'groups'>('chats');
   const [pendingChatMsg, setPendingChatMsg] = useState<string | null>(null);
   const [pendingCallType, setPendingCallType] = useState<'audio' | 'video' | null>(null);
+  const [landingSlug, setLandingSlug] = useState<string | null>(() => {
+    try {
+      const p = new URLSearchParams(window.location.search);
+      return p.get('landing');
+    } catch {
+      return null;
+    }
+  });
+
+  useEffect(() => {
+    const handlePopState = () => {
+      try {
+        const p = new URLSearchParams(window.location.search);
+        setLandingSlug(p.get('landing'));
+      } catch {}
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const navigateTo = (nextView: AppView) => {
+    if (nextView === view) return;
+    const prevScroll = window.scrollY || 0;
+    setNavHistory((prev) => [...prev.slice(-19), { view, scrollY: prevScroll }]);
+    window.history.pushState({ prachinView: nextView }, '', `#${nextView}`);
+    setView(nextView);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleGlobalBack = () => {
+    if (navHistory.length === 0) {
+      setView('home');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const last = navHistory[navHistory.length - 1];
+    setNavHistory((prev) => prev.slice(0, -1));
+    setView(last.view);
+    setTimeout(() => {
+      window.scrollTo({ top: last.scrollY, behavior: 'auto' });
+    }, 30);
+  };
+
+  const isFeatureOn = (key: string): boolean => {
+    if (!publicConfig?.features?.length) return true;
+    const f = publicConfig.features.find((x) => x.featureKey === key);
+    return f ? f.enabled : true;
+  };
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -171,10 +241,26 @@ export default function App() {
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
+    optionalAuthFetch('/api/platform/public-config')
+      .then((r) => r.json())
+      .then((cfg) => {
+        if (!cancelled && cfg?.branding) setPublicConfig(cfg);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, [fbUser?.uid, guestId]);
+
+  // Android / browser hardware back button support
+  useEffect(() => {
+    const onPop = (ev: PopStateEvent) => {
+      const next = (ev.state?.prachinView as AppView | undefined) || 'home';
+      setView(next);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   // Auto-hide balance after 5 seconds like Nagad / bKash
   useEffect(() => {
@@ -262,33 +348,35 @@ export default function App() {
         window.scrollTo({ top: 0, behavior: 'smooth' });
         break;
       case 'supplements':
-        setView('supplements');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        navigateTo('supplements');
         break;
       case 'entrepreneur_kit':
-        setView('entrepreneur_kit');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        navigateTo('entrepreneur_kit');
+        break;
+      case 'wallet_referral':
+        navigateTo('wallet_referral');
+        break;
+      case 'doctor_directory':
+        navigateTo('doctors');
+        break;
+      case 'health_library':
+        navigateTo('health');
         break;
       case 'vendors':
         setMarketFocus('vendors');
-        setView('market');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        navigateTo('market');
         break;
       case 'builder':
         setToolsTab('builder');
-        setView('tools');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        navigateTo('tools');
         break;
       case 'agent':
       case 'studio':
         setToolsTab('agent');
-        setView('tools');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        navigateTo('tools');
         break;
       case 'admin':
-        setToolsTab('admin');
-        setView('tools');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        navigateTo('wallet_referral');
         break;
       case 'qr':
         setShowQr(true);
@@ -559,47 +647,125 @@ export default function App() {
           </div>
         )}
 
-        {loading && !products.length ? (
+        {/* Global Back Button bar for every inner screen */}
+        {view !== 'home' && (
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={handleGlobalBack}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-800 shadow-xs"
+            >
+              <ArrowLeft className="w-4 h-4" /> পেছনে যান
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setView('home');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="text-xs font-semibold text-[#8E1B31] hover:underline"
+            >
+              হোমপেজ
+            </button>
+          </div>
+        )}
+
+        {landingSlug ? (
+          <PublicLandingPageView
+            slug={landingSlug}
+            onBack={() => {
+              setLandingSlug(null);
+              window.history.replaceState({}, '', window.location.pathname);
+              setView('home');
+            }}
+            onOrderProduct={(p) => setOrderProduct(p)}
+            onLiveChat={(msg) => {
+              setLandingSlug(null);
+              setChatSubTab('chats');
+              setView('chat');
+              setPendingChatMsg(msg);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        ) : loading && !products.length ? (
           <div className="py-16 text-center text-sm text-slate-500">তথ্য লোড হচ্ছে...</div>
         ) : (
           <>
             {/* ==================== HOME VIEW ==================== */}
             {view === 'home' && (
               <div className="space-y-6">
+                {/* Product & Service Slider + Separate RTL Notification Ticker */}
+                {publicConfig && (
+                  <ProductServiceSlider
+                    sliders={publicConfig.sliders || []}
+                    showSlider={isFeatureOn('product_slider')}
+                    showTicker={isFeatureOn('notification_ticker')}
+                    onNavigate={(linkType, linkTarget) => {
+                      if (linkType === 'health' || linkTarget === 'health_library') navigateTo('health');
+                      else if (linkType === 'doctors') navigateTo('doctors');
+                      else if (linkTarget === 'entrepreneur_kit') navigateTo('entrepreneur_kit');
+                      else if (linkTarget === 'supplements') navigateTo('supplements');
+                      else navigateTo('market');
+                    }}
+                  />
+                )}
+
                 {/* Crimson Nagad/bKash-style Super-App Hero Banner matching PDF */}
-                <section className="rounded-3xl bg-gradient-to-br from-[#8E1B31] via-[#7A1529] to-[#5C0E1E] text-white p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+                <section
+                  className="rounded-3xl text-white p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6"
+                  style={{
+                    background: `linear-gradient(135deg, ${publicConfig?.branding?.primaryColor || '#8E1B31'}, #5C0E1E)`,
+                  }}
+                >
                   <div className="space-y-4 max-w-2xl">
                     <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-balance">
-                      {settings.appName}
+                      {publicConfig?.branding?.heroHeadline || settings.appName}
                     </h1>
                     <div className="flex flex-wrap items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setBalanceShown((b) => !b)}
-                        className="px-5 py-2.5 rounded-full bg-[#F2D874] hover:bg-[#E7C856] text-[#2A1B02] font-bold text-sm flex items-center gap-2 transition-colors whitespace-nowrap"
-                      >
-                        {balanceShown ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        <span className="font-mono tabular-nums">
-                          {balanceShown ? `৳ ${walletBalance.toLocaleString('en-US')}.00` : 'ব্যালেন্স দেখুন'}
-                        </span>
-                      </button>
+                      {isFeatureOn('digital_wallet_icon') && (
+                        <button
+                          type="button"
+                          onClick={() => setBalanceShown((b) => !b)}
+                          className="px-5 py-2.5 rounded-full bg-[#F2D874] hover:bg-[#E7C856] text-[#2A1B02] font-bold text-sm flex items-center gap-2 transition-colors whitespace-nowrap"
+                        >
+                          {balanceShown ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          <span className="font-mono tabular-nums">
+                            {balanceShown ? `৳ ${walletBalance.toLocaleString('en-US')}.00` : 'ব্যালেন্স দেখুন'}
+                          </span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
                           setChatSubTab('chats');
-                          setView('chat');
+                          navigateTo('chat');
                         }}
                         className="px-5 py-2.5 rounded-full bg-[#0F766E] hover:bg-[#0D5C56] text-white font-semibold text-sm flex items-center gap-2 transition-colors whitespace-nowrap"
                       >
                         <MessageCircle className="w-4 h-4" /> চ্যাট খুলুন
                       </button>
+                      {isFeatureOn('health_library') && (
+                        <button
+                          type="button"
+                          onClick={() => navigateTo('health')}
+                          className="px-4 py-2.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                        >
+                          <BookOpen className="w-4 h-4" /> স্বাস্থ্য লাইব্রেরি
+                        </button>
+                      )}
+                      {isFeatureOn('doctor_directory') && (
+                        <button
+                          type="button"
+                          onClick={() => navigateTo('doctors')}
+                          className="px-4 py-2.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                        >
+                          <Stethoscope className="w-4 h-4" /> ডাক্তার ডিরেক্টরি
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => {
-                          setView('saas');
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                        }}
-                        className="px-5 py-2.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white font-semibold text-sm flex items-center gap-2 transition-colors whitespace-nowrap"
+                        onClick={() => navigateTo('saas')}
+                        className="px-4 py-2.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition-colors whitespace-nowrap"
                       >
                         <Building2 className="w-4 h-4" /> SaaS হাব
                       </button>
@@ -870,6 +1036,38 @@ export default function App() {
                 onRequireSignIn={handleSignIn}
               />
             )}
+
+            {/* ==================== DOCTOR DIRECTORY (18 SPECIALTIES) ==================== */}
+            {view === 'doctors' && (
+              <DoctorDirectoryView
+                onAskAi={(msg) => {
+                  setChatSubTab('chats');
+                  navigateTo('chat');
+                  setPendingChatMsg(msg);
+                }}
+              />
+            )}
+
+            {/* ==================== HEALTH INFORMATION LIBRARY (200 CONDITIONS + 12 LIFESTYLE) ==================== */}
+            {view === 'health' && (
+              <HealthLibraryView
+                onAskAi={(msg) => {
+                  setChatSubTab('chats');
+                  navigateTo('chat');
+                  setPendingChatMsg(msg);
+                }}
+              />
+            )}
+
+            {/* ==================== WALLET, REFERRAL & WITHDRAWAL ==================== */}
+            {view === 'wallet_referral' && (
+              <WalletReferralView
+                guestId={guestId}
+                isSignedIn={Boolean(fbUser)}
+                walletBalance={walletBalance}
+                onRequireSignIn={handleSignIn}
+              />
+            )}
           </>
         )}
 
@@ -940,17 +1138,13 @@ export default function App() {
 
         <button
           type="button"
-          onClick={() => {
-            setToolsTab('admin');
-            setView('tools');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
+          onClick={() => navigateTo('wallet_referral')}
           className={`flex flex-col items-center justify-center min-h-[44px] text-[11px] font-semibold ${
-            view === 'tools' && toolsTab === 'admin' ? 'text-[#8E1B31]' : 'text-slate-500'
+            view === 'wallet_referral' ? 'text-[#8E1B31]' : 'text-slate-500'
           }`}
         >
-          <Settings className="w-5 h-5 mb-0.5" />
-          <span>সেটিং</span>
+          <Wallet className="w-5 h-5 mb-0.5" />
+          <span>ওয়ালেট</span>
         </button>
       </nav>
 

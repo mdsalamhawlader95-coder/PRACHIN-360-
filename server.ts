@@ -25,7 +25,14 @@ import {
 } from './src/db/schema.ts';
 import { ensureSeedData, seedAllSupplements } from './src/db/seed.ts';
 import { ensureSaasSeed } from './src/db/saasSeed.ts';
+import { ensurePlatformSeed } from './src/db/platformSeed.ts';
 import { saasRouter } from './src/routes/saasRoutes.ts';
+import {
+  platformRouter,
+  stripInternalProductFields,
+  UPLOADS_ROOT,
+} from './src/routes/platformRoutes.ts';
+import { aiAssistantRouter } from './src/routes/aiAssistantController.ts';
 import { routeAiRequest } from './src/lib/saas/aiRouter.ts';
 import {
   isSuperAdminUser,
@@ -38,7 +45,19 @@ import { ai, DEFAULT_GEMINI_MODEL } from './src/lib/gemini.ts';
 const app = express();
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '15mb' }));
+app.use(
+  '/uploads',
+  (_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    next();
+  },
+  express.static(UPLOADS_ROOT, { dotfiles: 'deny', index: false }),
+);
 app.use('/api/saas', saasRouter);
+app.use('/api/platform', platformRouter);
+app.use('/api/prachin-ai', aiAssistantRouter);
+app.use('/api/v1/prachin-ai', aiAssistantRouter);
 
 // Helper: sanitize errors
 function handleServerError(res: express.Response, err: unknown, fallbackMsg: string) {
@@ -228,6 +247,7 @@ app.get('/api/bootstrap', optionalAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeedData();
     await ensureSaasSeed();
+    await ensurePlatformSeed();
     const actorUid = getActorUid(req);
 
     const [
@@ -251,12 +271,14 @@ app.get('/api/bootstrap', optionalAuth, async (req: AuthRequest, res) => {
     ]);
 
     const vendorMap = new Map(vendorRows.map((v) => [v.id, v.shopNameBn]));
-    const enrichedProducts = productRows.map((p) => ({
-      ...p,
-      vendorName: (p.vendorId && vendorMap.get(p.vendorId)) || 'PRACHIN 360',
-    }));
-
     const isAdmin = isSuperAdminUser(req.user);
+    const enrichedProducts = productRows.map((p) => {
+      const base = {
+        ...p,
+        vendorName: (p.vendorId && vendorMap.get(p.vendorId)) || 'PRACHIN 360',
+      };
+      return isAdmin ? base : stripInternalProductFields(base);
+    });
     const orderRows = isAdmin
       ? await db.select().from(orders).orderBy(desc(orders.createdAt)).limit(100)
       : await db
@@ -445,11 +467,14 @@ app.get('/api/products', async (_req, res) => {
       db.select().from(vendors),
     ]);
     const vendorMap = new Map(vendorRows.map((v) => [v.id, v.shopNameBn]));
+    const publicOnly = productRows.filter((p) => p.publishStatus !== 'archived' && p.publishStatus !== 'draft');
     res.json({
-      products: productRows.map((p) => ({
-        ...p,
-        vendorName: (p.vendorId && vendorMap.get(p.vendorId)) || 'PRACHIN 360',
-      })),
+      products: publicOnly.map((p) =>
+        stripInternalProductFields({
+          ...p,
+          vendorName: (p.vendorId && vendorMap.get(p.vendorId)) || 'PRACHIN 360',
+        }),
+      ),
     });
   } catch (err) {
     handleServerError(res, err, 'পণ্য তালিকা লোড করা যায়নি।');
