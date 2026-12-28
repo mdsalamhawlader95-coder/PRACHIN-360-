@@ -1,5 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, RotateCcw, ShieldAlert, Wallet } from 'lucide-react';
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Banknote,
+  CheckCircle2,
+  Clock,
+  Coins,
+  Lock,
+  RotateCcw,
+  ShieldAlert,
+  Wallet,
+  XCircle,
+} from 'lucide-react';
 import { optionalAuthFetch } from '../../lib/firebase.ts';
 import type { LedgerEntryDTO, LedgerSummaryDTO, WithdrawalDTO } from './adminTypes.ts';
 
@@ -10,6 +22,11 @@ const LEDGER_LABELS: Record<string, string> = {
   referral_commission: 'Referral Commission Ledger',
   withdrawal_payout: 'Withdrawal / Payout Ledger',
   refund_adjustment: 'Refund & Adjustment Ledger',
+  point_issuance: 'Point Issuance Ledger',
+  point_transfer: 'Point Transfer Ledger',
+  point_treasury: 'Company Point Treasury Ledger',
+  point_settlement: 'Point Settlement Cash Ledger',
+  employee_payroll: 'Confidential Employee Payroll Ledger',
 };
 
 interface AdminUserRow {
@@ -20,10 +37,65 @@ interface AdminUserRow {
   role: string;
 }
 
+interface PointTreasuryDTO {
+  exchangeRateBdtPerPoint: number;
+  circulatingPoints: number;
+  totalIssuedPoints: number;
+  totalWorkPoints: number;
+  treasuryFrozenPoints: number;
+  totalRedeemedPoints: number;
+  pendingSettlementBdt: number;
+  paidCashSettlementBdt: number;
+  totalCashLiabilityBdt: number;
+}
+
+interface AdminWorkLogDTO {
+  id: number;
+  userUid: string;
+  userName: string;
+  companyUserId: string;
+  digitalCommNumber: string;
+  hierarchyTier: string;
+  workDate: string;
+  actualMinutes: number;
+  dailyActivityNote: string;
+  status: string;
+  requestedPoints: number;
+  grantedPoints: number;
+  txId: string;
+  sourceType: string;
+  reason: string;
+}
+
+interface PayrollScheduleDTO {
+  id: number;
+  userUid: string;
+  displayName: string;
+  email: string;
+  companyUserId: string;
+  hierarchyTier: string;
+  designation: string;
+  department: string;
+  salaryMonthlyBdt: number;
+  commissionRuleNote: string;
+  payrollCycle: string;
+  payoutMethod: string;
+  bankOrMfsAccount: string;
+  status: string;
+}
+
+interface StaffDirRow {
+  uid: string;
+  displayName: string;
+  email: string;
+  companyUserId: string;
+  hierarchyTier: string;
+}
+
 export function FinanceLedgerPanel({
   mode,
 }: {
-  mode: 'ledgers' | 'wallet' | 'referrals' | 'withdrawals';
+  mode: 'ledgers' | 'wallet' | 'referrals' | 'withdrawals' | 'points_treasury' | 'payroll';
 }) {
   const [ledgerType, setLedgerType] = useState<string>('all');
   const [entries, setEntries] = useState<LedgerEntryDTO[]>([]);
@@ -45,6 +117,40 @@ export function FinanceLedgerPanel({
   const [adjReason, setAdjReason] = useState('');
   const [adjConfirm, setAdjConfirm] = useState(false);
 
+  // Point Treasury, Conversion Rate & Reconciliation state
+  const [treasury, setTreasury] = useState<PointTreasuryDTO | null>(null);
+  const [pointRateBdt, setPointRateBdt] = useState<number>(1);
+  const [rateInput, setRateInput] = useState<string>('1');
+  const [reconciliation, setReconciliation] = useState<{
+    date: string;
+    currentRateBdtPerPoint: number;
+    estimatedCashLiabilityBdt: number;
+    transferConservationBalanced: boolean;
+    transferDiscrepancyPoints: number;
+    todayLedgers: Array<{ ledgerType: string; credits: number; debits: number; count: number }>;
+  } | null>(null);
+  const [workLogs, setWorkLogs] = useState<AdminWorkLogDTO[]>([]);
+  const [distUid, setDistUid] = useState('');
+  const [distDate, setDistDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [distPoints, setDistPoints] = useState('');
+  const [distWorkDesc, setDistWorkDesc] = useState('');
+  const [distReason, setDistReason] = useState('');
+  const [distStatus, setDistStatus] = useState<'approved' | 'pending'>('approved');
+
+  // Confidential Payroll state
+  const [payrollSchedules, setPayrollSchedules] = useState<PayrollScheduleDTO[]>([]);
+  const [payrollEntries, setPayrollEntries] = useState<LedgerEntryDTO[]>([]);
+  const [staffDir, setStaffDir] = useState<StaffDirRow[]>([]);
+  const [payUid, setPayUid] = useState('');
+  const [payDesig, setPayDesig] = useState('');
+  const [payDept, setPayDept] = useState('Operations');
+  const [paySalary, setPaySalary] = useState('');
+  const [payCycle, setPayCycle] = useState<'monthly' | 'biweekly' | 'weekly'>('monthly');
+  const [payMethod, setPayMethod] = useState<'bank' | 'bkash' | 'nagad'>('bank');
+  const [payAcc, setPayAcc] = useState('');
+  const [payNote, setPayNote] = useState('');
+  const [payTrxMap, setPayTrxMap] = useState<Record<number, string>>({});
+
   // Withdrawal action state
   const [trxInputs, setTrxInputs] = useState<Record<number, string>>({});
   const [msg, setMsg] = useState('');
@@ -65,16 +171,62 @@ export function FinanceLedgerPanel({
         setSummary(ledData.summary || []);
         setUsers(ledData.users || []);
         if (!adjUid && ledData.users?.[0]?.uid) setAdjUid(ledData.users[0].uid);
+        if (!distUid && ledData.users?.[0]?.uid) setDistUid(ledData.users[0].uid);
       }
       if (wdRes.ok) setWithdrawals(wdData.withdrawals || []);
       if (refRes.ok && refData.rules) setRefRules(refData.rules);
+
+      if (mode === 'points_treasury') {
+        const [trRes, wkRes, rateRes, recRes] = await Promise.all([
+          optionalAuthFetch('/api/platform/admin/points/treasury'),
+          optionalAuthFetch('/api/platform/admin/work/logs'),
+          optionalAuthFetch('/api/platform/admin/points/rate'),
+          optionalAuthFetch('/api/platform/admin/points/reconciliation'),
+        ]);
+        if (trRes.ok) {
+          const td = await trRes.json();
+          setTreasury(td.treasury || null);
+          if (td.treasury?.exchangeRateBdtPerPoint) {
+            setPointRateBdt(Number(td.treasury.exchangeRateBdtPerPoint));
+            setRateInput(String(td.treasury.exchangeRateBdtPerPoint));
+          }
+        }
+        if (wkRes.ok) {
+          const wd = await wkRes.json();
+          setWorkLogs(wd.logs || []);
+        }
+        if (rateRes.ok) {
+          const rd = await rateRes.json();
+          const rVal = Number(rd.pointConversionRateBdt || 1);
+          setPointRateBdt(rVal);
+          setRateInput(String(rVal));
+        }
+        if (recRes.ok) {
+          const rcd = await recRes.json();
+          setReconciliation(rcd);
+        }
+      }
+
+      if (mode === 'payroll') {
+        const prRes = await optionalAuthFetch('/api/platform/admin/payroll');
+        if (prRes.ok) {
+          const pd = await prRes.json();
+          setPayrollSchedules(pd.schedules || []);
+          setPayrollEntries(pd.payrollEntries || []);
+          setStaffDir(pd.staffDirectory || []);
+          if (!payUid && pd.staffDirectory?.[0]?.uid) setPayUid(pd.staffDirectory[0].uid);
+        } else {
+          const pd = await prRes.json().catch(() => ({}));
+          setErr(pd.error || 'গোপনীয় পেরোল তথ্য দেখার অনুমতি নেই।');
+        }
+      }
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'আর্থিক তথ্য লোড করা যায়নি।');
     }
   };
 
   useEffect(() => {
-    loadAll();
+    void loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ledgerType, mode]);
 
@@ -167,16 +319,175 @@ export function FinanceLedgerPanel({
     }
   };
 
+  const handleDistributePoints = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setMsg('');
+    setErr('');
+    try {
+      const res = await optionalAuthFetch('/api/platform/admin/points/distribute', {
+        method: 'POST',
+        body: JSON.stringify({
+          userUid: distUid,
+          workDate: distDate,
+          points: Number(distPoints),
+          workDescription: distWorkDesc,
+          reason: distReason,
+          status: distStatus,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || 'দৈনিক পয়েন্ট বরাদ্দ ব্যর্থ হয়েছে');
+      setDistPoints('');
+      setDistWorkDesc('');
+      setDistReason('');
+      setMsg(
+        distStatus === 'approved'
+          ? `অনুমোদিত ${d.log.grantedPoints} পয়েন্ট বরাদ্দ সম্পন্ন (TX: ${d.log.txId})।`
+          : `পয়েন্ট অনুরোধ পেন্ডিং তালিকায় যুক্ত হয়েছে।`,
+      );
+      await loadAll();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'বরাদ্দ ব্যর্থ');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleWorkVerify = async (id: number) => {
+    setErr('');
+    setMsg('');
+    const res = await optionalAuthFetch(`/api/platform/admin/work/${id}/verify`, {
+      method: 'POST',
+      body: JSON.stringify({ supervisorNote: 'Supervisor verified' }),
+    });
+    const d = await res.json();
+    if (!res.ok) return setErr(d.error || 'যাচাই ব্যর্থ');
+    setMsg('সুপারভাইজার যাচাই সম্পন্ন (এখন সুপার অ্যাডমিন চূড়ান্ত অনুমোদন দিতে পারবেন)।');
+    await loadAll();
+  };
+
+  const handleUpdatePointRate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setMsg('');
+    setErr('');
+    try {
+      const res = await optionalAuthFetch('/api/platform/admin/points/rate', {
+        method: 'PUT',
+        body: JSON.stringify({ pointConversionRateBdt: Number(rateInput) }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || 'পয়েন্ট রেট আপডেট ব্যর্থ');
+      setPointRateBdt(Number(d.pointConversionRateBdt));
+      setMsg(`পয়েন্ট বিনিময় হার ১ Point = ৳${d.pointConversionRateBdt} নির্ধারিত হয়েছে (পূর্বের লেনদেন অপরিবর্তিত থাকবে)।`);
+      await loadAll();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'আপডেট ব্যর্থ');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleWorkDecide = async (id: number, decision: 'approve' | 'reject', defaultPts: number) => {
+    setErr('');
+    setMsg('');
+    let grantedPoints = defaultPts;
+    if (decision === 'approve') {
+      const input = window.prompt(`অনুমোদিত পয়েন্ট নিশ্চিত করুন (১ Point = ৳${pointRateBdt}):`, String(defaultPts));
+      if (input === null) return;
+      grantedPoints = Math.max(1, Math.round(Number(input) || defaultPts));
+    }
+    const res = await optionalAuthFetch(`/api/platform/admin/work/${id}/decide`, {
+      method: 'POST',
+      body: JSON.stringify({ decision, grantedPoints }),
+    });
+    const d = await res.json();
+    if (!res.ok) return setErr(d.error || 'সিদ্ধান্ত সংরক্ষণ ব্যর্থ');
+    setMsg(
+      decision === 'approve'
+        ? `অনুমোদিত ${d.log.grantedPoints} পয়েন্ট অ্যাকাউন্টে যুক্ত হয়েছে (TX: ${d.log.txId})`
+        : 'কাজের পয়েন্ট আবেদন বাতিল করা হয়েছে।',
+    );
+    await loadAll();
+  };
+
+  const handleSavePayroll = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr('');
+    setMsg('');
+    try {
+      const res = await optionalAuthFetch('/api/platform/admin/payroll', {
+        method: 'POST',
+        body: JSON.stringify({
+          userUid: payUid,
+          designation: payDesig,
+          department: payDept,
+          salaryMonthlyBdt: Number(paySalary),
+          payrollCycle: payCycle,
+          payoutMethod: payMethod,
+          bankOrMfsAccount: payAcc,
+          commissionRuleNote: payNote,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || 'বেতন তথ্য সেভ ব্যর্থ');
+      setMsg(`গোপনীয় বেতন কাঠামো (${d.schedule.designation}) সংরক্ষিত হয়েছে।`);
+      setPayDesig('');
+      setPaySalary('');
+      setPayAcc('');
+      setPayNote('');
+      await loadAll();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'সেভ ব্যর্থ');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePaySalary = async (sched: PayrollScheduleDTO) => {
+    setErr('');
+    setMsg('');
+    const trx = (payTrxMap[sched.id] || '').trim();
+    if (!trx) {
+      setErr('নগদ বেতন রেকর্ডের আগে ব্যাংক বা MFS TrxID লিখুন।');
+      return;
+    }
+    const res = await optionalAuthFetch(`/api/platform/admin/payroll/${sched.id}/pay`, {
+      method: 'POST',
+      body: JSON.stringify({
+        amount: sched.salaryMonthlyBdt,
+        payoutReference: trx,
+        monthLabel: new Date().toISOString().slice(0, 7),
+      }),
+    });
+    const d = await res.json();
+    if (!res.ok) return setErr(d.error || 'বেতন পরিশোধ রেকর্ড ব্যর্থ');
+    setPayTrxMap((p) => ({ ...p, [sched.id]: '' }));
+    setMsg(`গোপনীয় বেতন পরিশোধ ৳${sched.salaryMonthlyBdt} রেকর্ড হয়েছে (${d.entry.entryRef})।`);
+    await loadAll();
+  };
+
   return (
     <div className="space-y-5">
-      {msg && <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-semibold text-emerald-900">{msg}</div>}
-      {err && <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-2.5 text-xs font-semibold text-rose-900">{err}</div>}
+      {msg && (
+        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-semibold text-emerald-900">
+          {msg}
+        </div>
+      )}
+      {err && (
+        <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-2.5 text-xs font-semibold text-rose-900">
+          {err}
+        </div>
+      )}
 
-      {/* 6 Separate Ledger Summary Cards */}
+      {/* 11 Separate Ledger Summary Cards */}
       {(mode === 'ledgers' || mode === 'wallet') && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
           {Object.entries(LEDGER_LABELS).map(([key, label]) => {
             const s = summary.find((x) => x.ledgerType === key) || { credits: 0, debits: 0, entries: 0 };
+            const isPt = key.startsWith('point_');
             return (
               <button
                 key={key}
@@ -188,13 +499,458 @@ export function FinanceLedgerPanel({
               >
                 <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">{label}</div>
                 <div className="mt-2 flex items-baseline justify-between font-mono text-sm">
-                  <span className="text-emerald-700 font-bold">+৳{s.credits.toLocaleString('en-US')}</span>
-                  <span className="text-rose-700 font-bold">-৳{s.debits.toLocaleString('en-US')}</span>
+                  <span className="text-emerald-700 font-bold">
+                    +{isPt ? `${s.credits.toLocaleString('en-US')} Pts` : `৳${s.credits.toLocaleString('en-US')}`}
+                  </span>
+                  <span className="text-rose-700 font-bold">
+                    -{isPt ? `${s.debits.toLocaleString('en-US')} Pts` : `৳${s.debits.toLocaleString('en-US')}`}
+                  </span>
                 </div>
                 <div className="text-[10px] text-slate-400 mt-1">{s.entries} immutable entries</div>
               </button>
             );
           })}
+        </div>
+      )}
+
+      {/* Company Point Treasury, Daily Distribution Control & Work Verification */}
+      {mode === 'points_treasury' && (
+        <div className="space-y-5">
+          {treasury && (
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <Coins className="w-4 h-4 text-[#8E1B31]" /> কোম্পানি পয়েন্ট ট্রেজারি ও রিকনসিলিয়েশন (১ Point = ৳{treasury.exchangeRateBdtPerPoint || pointRateBdt})
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    ট্রেজারিতে পয়েন্ট জমা হলেই নগদ পেমেন্ট Paid হয় না — কেবল যাচাইকৃত TrxID সহ সেটেলমেন্টে Cash Paid হয়।
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-900">
+                  মোট নগদ দায়: ৳{treasury.totalCashLiabilityBdt.toLocaleString('en-US')}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                {[
+                  ['সার্কুলেটিং পয়েন্ট', `${treasury.circulatingPoints} Pts`],
+                  ['মোট ইস্যুকৃত পয়েন্ট', `${treasury.totalIssuedPoints} Pts`],
+                  ['কাজের পয়েন্ট', `${treasury.totalWorkPoints} Pts`],
+                  ['ট্রেজারিতে ফ্রোজেন', `${treasury.treasuryFrozenPoints} Pts`],
+                  ['পেন্ডিং সেটেলমেন্ট', `৳${treasury.pendingSettlementBdt}`],
+                  ['পরিশোধিত সেটেলমেন্ট', `৳${treasury.paidCashSettlementBdt}`],
+                ].map(([label, val]) => (
+                  <div key={String(label)} className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                    <div className="text-[10px] font-semibold text-slate-500">{label}</div>
+                    <div className="text-sm font-bold font-mono text-slate-900 mt-1">{val}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Super Admin Point Conversion Rate Control + Daily Reconciliation */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <form onSubmit={handleUpdatePointRate} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">পয়েন্ট বিনিময় হার নিয়ন্ত্রণ (Super Admin Only)</h3>
+                <p className="text-[11px] text-slate-500">
+                  বর্তমান হার: ১ Point = ৳{pointRateBdt}। নতুন হার শুধুমাত্র ভবিষ্যতের নতুন লেনদেনে প্রযোজ্য হবে (পুরোনো রেকর্ড অপরিবর্তিত থাকে)।
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <div className="flex items-center gap-2 rounded-xl border border-slate-300 px-3 py-1.5 bg-slate-50">
+                  <span className="font-bold text-slate-700">1 Point = ৳</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={0.01}
+                    max={1000}
+                    value={rateInput}
+                    onChange={(e) => setRateInput(e.target.value)}
+                    className="w-24 bg-white rounded-lg border border-slate-300 px-2 py-1 font-mono font-bold text-slate-900"
+                    required
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="px-4 py-2 rounded-xl bg-[#0F766E] text-white font-bold disabled:opacity-50"
+                >
+                  বিনিময় হার আপডেট করুন
+                </button>
+              </div>
+            </form>
+
+            {reconciliation && (
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-slate-900">দৈনিক পয়েন্ট রিকনসিলিয়েশন ({reconciliation.date})</h3>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                      reconciliation.transferConservationBalanced
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-rose-100 text-rose-800'
+                    }`}
+                  >
+                    {reconciliation.transferConservationBalanced
+                      ? 'Debit = Credit সুষম (Balanced)'
+                      : `অসামঞ্জস্য: ${reconciliation.transferDiscrepancyPoints} Pts`}
+                  </span>
+                </div>
+                <div className="text-xs text-slate-600">
+                  বর্তমান হারে আনুমানিক নগদ দায়: <strong className="font-mono text-slate-900">৳{reconciliation.estimatedCashLiabilityBdt.toLocaleString('en-US')}</strong>
+                </div>
+                <div className="flex flex-wrap gap-2 text-[11px]">
+                  {reconciliation.todayLedgers.length === 0 ? (
+                    <span className="text-slate-400">আজ কোনো পয়েন্ট লেজার মুভমেন্ট নেই।</span>
+                  ) : (
+                    reconciliation.todayLedgers.map((l) => (
+                      <span key={l.ledgerType} className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 font-mono">
+                        {l.ledgerType}: +{l.credits} / -{l.debits} ({l.count})
+                      </span>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Daily Point Distribution Control */}
+          <form onSubmit={handleDistributePoints} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">দৈনিক পয়েন্ট বরাদ্দ নিয়ন্ত্রণ (Super Admin Control)</h3>
+              <p className="text-xs text-slate-500">
+                তারিখ, কাজের বিবরণ ও সুস্পষ্ট কারণসহ কর্মী/ডিলার/সদস্যদের ১ থেকে ১০,০০,০০০ পয়েন্ট বরাদ্দ করুন।
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+              <select
+                value={distUid}
+                onChange={(e) => setDistUid(e.target.value)}
+                className="rounded-xl border border-slate-300 px-3 py-2 bg-white sm:col-span-2"
+                required
+              >
+                {users.map((u) => (
+                  <option key={u.uid} value={u.uid}>
+                    {u.displayName} ({u.email})
+                  </option>
+                ))}
+              </select>
+              <input
+                type="date"
+                value={distDate}
+                onChange={(e) => setDistDate(e.target.value)}
+                className="rounded-xl border border-slate-300 px-3 py-2 font-mono"
+                required
+              />
+              <input
+                type="number"
+                min={1}
+                max={1000000}
+                value={distPoints}
+                onChange={(e) => setDistPoints(e.target.value)}
+                placeholder="পয়েন্ট (১ - ১০,০০,০০০)"
+                className="rounded-xl border border-slate-300 px-3 py-2 font-mono"
+                required
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <input
+                value={distWorkDesc}
+                onChange={(e) => setDistWorkDesc(e.target.value)}
+                placeholder="কাজের বিবরণ (যেমন: ১০ ঘণ্টা ফিল্ড মার্কেটিং ও অর্ডার কনফার্মেশন)"
+                className="rounded-xl border border-slate-300 px-3 py-2 sm:col-span-2"
+                required
+              />
+              <select
+                value={distStatus}
+                onChange={(e) => setDistStatus(e.target.value === 'pending' ? 'pending' : 'approved')}
+                className="rounded-xl border border-slate-300 px-3 py-2 bg-white"
+              >
+                <option value="approved">সরাসরি Approved করুন</option>
+                <option value="pending">Pending হিসেবে রাখুন</option>
+              </select>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <input
+                value={distReason}
+                onChange={(e) => setDistReason(e.target.value)}
+                placeholder="অডিট কারণ ও অনুমোদন সূত্র"
+                className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                required
+              />
+              <button
+                type="submit"
+                disabled={busy}
+                className="px-5 py-2 rounded-xl bg-[#8E1B31] text-white text-xs font-bold disabled:opacity-50"
+              >
+                পয়েন্ট বরাদ্দ করুন
+              </button>
+            </div>
+          </form>
+
+          {/* Work Attendance Verification & Approval Queue */}
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+            <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                <Clock className="w-4 h-4 text-[#0F766E]" /> কর্মী উপস্থিতি যাচাই ও পয়েন্ট অনুমোদন কিউ ({workLogs.length})
+              </h3>
+            </div>
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                <tr>
+                  <th className="p-3">কর্মী / আইডি</th>
+                  <th className="p-3">তারিখ ও সময়</th>
+                  <th className="p-3">কাজের বিবরণ</th>
+                  <th className="p-3">অনুরোধ / অনুমোদিত</th>
+                  <th className="p-3">স্ট্যাটাস</th>
+                  <th className="p-3 text-right">পদক্ষেপ</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {workLogs.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="p-6 text-center text-slate-400">
+                      এখনো কোনো উপস্থিতি বা পয়েন্ট আবেদন নেই।
+                    </td>
+                  </tr>
+                ) : (
+                  workLogs.map((l) => (
+                    <tr key={l.id}>
+                      <td className="p-3">
+                        <div className="font-bold text-slate-900">{l.userName}</div>
+                        <div className="text-[10px] font-mono text-slate-500">
+                          {l.companyUserId} · {l.digitalCommNumber}
+                        </div>
+                      </td>
+                      <td className="p-3 font-mono">
+                        <div>{l.workDate}</div>
+                        <div className="text-[10px] text-slate-500">{l.actualMinutes} মিনিট</div>
+                      </td>
+                      <td className="p-3 max-w-[240px] text-slate-700">{l.dailyActivityNote || l.reason || '—'}</td>
+                      <td className="p-3 font-mono font-bold">
+                        {l.requestedPoints} → <span className="text-emerald-700">{l.grantedPoints} Pts</span>
+                      </td>
+                      <td className="p-3">
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-[10px] font-bold uppercase">{l.status}</span>
+                        {l.txId && <div className="text-[10px] font-mono text-slate-400 mt-0.5">{l.txId}</div>}
+                      </td>
+                      <td className="p-3 text-right space-x-1 whitespace-nowrap">
+                        {l.status === 'submitted' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleWorkVerify(l.id)}
+                            className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 font-bold text-[10px]"
+                          >
+                            Verify
+                          </button>
+                        )}
+                        {(l.status === 'submitted' || l.status === 'supervisor_verified') && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void handleWorkDecide(l.id, 'approve', l.requestedPoints)}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[10px] inline-flex items-center gap-1"
+                            >
+                              <CheckCircle2 className="w-3 h-3" /> Approve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleWorkDecide(l.id, 'reject', 0)}
+                              className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800 font-bold text-[10px] inline-flex items-center gap-1"
+                            >
+                              <XCircle className="w-3 h-3" /> Reject
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Confidential Employee Compensation & Payroll Panel */}
+      {mode === 'payroll' && (
+        <div className="space-y-5">
+          <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 flex items-start gap-3">
+            <Lock className="w-5 h-5 text-[#8E1B31] shrink-0 mt-0.5" />
+            <div className="text-xs space-y-0.5">
+              <div className="font-bold text-slate-900">গোপনীয় কর্মী বেতন ও পেরোল ব্যবস্থাপনা (Strictly Confidential)</div>
+              <p className="text-slate-600">
+                বেতন, কমিশন এবং পেরোল তথ্য কেবল সুপার অ্যাডমিন ও অনুমোদিত অর্থ কর্তৃপক্ষের জন্য সংরক্ষিত। সাধারণ গ্রাহক প্রোফাইল বা পয়েন্ট লেজার থেকে সম্পূর্ণ বিচ্ছিন্ন।
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleSavePayroll} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <Banknote className="w-4 h-4 text-[#0F766E]" /> কর্মী বেতন কাঠামো সংরক্ষণ / আপডেট
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <select
+                value={payUid}
+                onChange={(e) => setPayUid(e.target.value)}
+                className="rounded-xl border border-slate-300 px-3 py-2 bg-white"
+                required
+              >
+                {staffDir.map((s) => (
+                  <option key={s.uid} value={s.uid}>
+                    {s.displayName} ({s.companyUserId || s.email})
+                  </option>
+                ))}
+              </select>
+              <input
+                value={payDesig}
+                onChange={(e) => setPayDesig(e.target.value)}
+                placeholder="পদবি (যেমন: Divisional Manager)"
+                className="rounded-xl border border-slate-300 px-3 py-2"
+                required
+              />
+              <input
+                value={payDept}
+                onChange={(e) => setPayDept(e.target.value)}
+                placeholder="বিভাগ (যেমন: Operations)"
+                className="rounded-xl border border-slate-300 px-3 py-2"
+              />
+              <input
+                type="number"
+                min={0}
+                value={paySalary}
+                onChange={(e) => setPaySalary(e.target.value)}
+                placeholder="মাসিক বেতন (BDT)"
+                className="rounded-xl border border-slate-300 px-3 py-2 font-mono"
+                required
+              />
+              <select
+                value={payCycle}
+                onChange={(e) =>
+                  setPayCycle(
+                    e.target.value === 'biweekly' ? 'biweekly' : e.target.value === 'weekly' ? 'weekly' : 'monthly',
+                  )
+                }
+                className="rounded-xl border border-slate-300 px-3 py-2 bg-white"
+              >
+                <option value="monthly">মাসিক (Monthly)</option>
+                <option value="biweekly">পাক্ষিক (Biweekly)</option>
+                <option value="weekly">সাপ্তাহিক (Weekly)</option>
+              </select>
+              <select
+                value={payMethod}
+                onChange={(e) =>
+                  setPayMethod(e.target.value === 'bkash' ? 'bkash' : e.target.value === 'nagad' ? 'nagad' : 'bank')
+                }
+                className="rounded-xl border border-slate-300 px-3 py-2 bg-white"
+              >
+                <option value="bank">Bank Transfer</option>
+                <option value="bkash">bKash</option>
+                <option value="nagad">Nagad</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <input
+                value={payAcc}
+                onChange={(e) => setPayAcc(e.target.value)}
+                placeholder="ব্যাংক / MFS অ্যাকাউন্ট নম্বর"
+                className="rounded-xl border border-slate-300 px-3 py-2 font-mono"
+              />
+              <input
+                value={payNote}
+                onChange={(e) => setPayNote(e.target.value)}
+                placeholder="কমিশন বা বেতন নীতিমালা নোট"
+                className="rounded-xl border border-slate-300 px-3 py-2"
+              />
+            </div>
+            <button type="submit" disabled={busy} className="px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">
+              বেতন তথ্য সেভ করুন
+            </button>
+          </form>
+
+          {/* Confidential Payroll Schedules */}
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+            <div className="px-4 py-3 border-b border-slate-100 text-xs font-bold text-slate-900">
+              সক্রিয় কর্মী বেতন তালিকা ({payrollSchedules.length})
+            </div>
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                <tr>
+                  <th className="p-3">কর্মী ও পদবি</th>
+                  <th className="p-3">বেতন (BDT)</th>
+                  <th className="p-3">মাধ্যম / অ্যাকাউন্ট</th>
+                  <th className="p-3">পরিশোধ TrxID</th>
+                  <th className="p-3 text-right">বেতন পরিশোধ</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {payrollSchedules.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="p-6 text-center text-slate-400">
+                      এখনো কোনো কর্মী বেতন তালিকা যুক্ত করা হয়নি।
+                    </td>
+                  </tr>
+                ) : (
+                  payrollSchedules.map((s) => (
+                    <tr key={s.id}>
+                      <td className="p-3">
+                        <div className="font-bold text-slate-900">{s.displayName}</div>
+                        <div className="text-[10px] text-slate-500">
+                          {s.designation} · {s.department} ({s.companyUserId})
+                        </div>
+                      </td>
+                      <td className="p-3 font-mono font-bold text-slate-900">
+                        ৳{s.salaryMonthlyBdt.toLocaleString('en-US')}
+                        <span className="text-[10px] font-normal text-slate-400 ml-1">/{s.payrollCycle}</span>
+                      </td>
+                      <td className="p-3 font-mono text-[11px] uppercase">
+                        {s.payoutMethod} {s.bankOrMfsAccount ? `· ${s.bankOrMfsAccount}` : ''}
+                      </td>
+                      <td className="p-3">
+                        <input
+                          value={payTrxMap[s.id] || ''}
+                          onChange={(e) => setPayTrxMap((p) => ({ ...p, [s.id]: e.target.value }))}
+                          placeholder="Bank/MFS TrxID"
+                          className="rounded-lg border border-slate-300 px-2 py-1 text-[11px] font-mono w-36"
+                        />
+                      </td>
+                      <td className="p-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => void handlePaySalary(s)}
+                          className="px-3 py-1.5 rounded-lg bg-[#0F766E] text-white text-[11px] font-bold"
+                        >
+                          Pay রেকর্ড করুন
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {payrollEntries.length > 0 && (
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
+              <h4 className="text-xs font-bold text-slate-900">গোপনীয় পেরোল লেজার ইতিহাস ({payrollEntries.length})</h4>
+              <div className="divide-y divide-slate-100 text-xs">
+                {payrollEntries.map((e) => (
+                  <div key={e.id} className="py-2 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-slate-900">{e.reason}</div>
+                      <div className="text-[10px] font-mono text-slate-400">
+                        {e.entryRef} · Trx: {e.paymentGatewayRef}
+                      </div>
+                    </div>
+                    <span className="font-mono font-bold text-rose-700">-৳{e.amount.toLocaleString('en-US')}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -263,13 +1019,13 @@ export function FinanceLedgerPanel({
         </form>
       )}
 
-      {/* Withdrawal & Payout Queue */}
+      {/* Withdrawal & Point Settlement Queue */}
       {mode === 'withdrawals' && (
         <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
-                <th className="p-3">কোড / তারিখ</th>
+                <th className="p-3">কোড / উৎস</th>
                 <th className="p-3">ব্যবহারকারী ও মাধ্যম</th>
                 <th className="p-3">পরিমাণ</th>
                 <th className="p-3">স্ট্যাটাস</th>
@@ -283,7 +1039,14 @@ export function FinanceLedgerPanel({
               ) : (
                 withdrawals.map((w) => (
                   <tr key={w.id}>
-                    <td className="p-3 font-mono">{w.requestCode}</td>
+                    <td className="p-3">
+                      <div className="font-mono font-bold">{w.requestCode}</div>
+                      {w.sourceType === 'point_settlement' && (
+                        <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-bold">
+                          পয়েন্ট সেটেলমেন্ট · Treasury Hold
+                        </span>
+                      )}
+                    </td>
                     <td className="p-3">
                       <div className="font-bold text-slate-900">{w.userName}</div>
                       <div className="text-[11px] text-slate-500 uppercase">{w.method} · {w.accountNumber}</div>
@@ -306,16 +1069,16 @@ export function FinanceLedgerPanel({
                     </td>
                     <td className="p-3 text-right space-x-1 whitespace-nowrap">
                       {w.status === 'requested' && (
-                        <button type="button" onClick={() => handleUpdateWithdrawal(w.id, 'under_review')} className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 font-bold text-[10px]">Review</button>
+                        <button type="button" onClick={() => void handleUpdateWithdrawal(w.id, 'under_review')} className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 font-bold text-[10px]">Review</button>
                       )}
                       {(w.status === 'requested' || w.status === 'under_review') && (
-                        <button type="button" onClick={() => handleUpdateWithdrawal(w.id, 'approved')} className="px-2.5 py-1 rounded-lg bg-blue-100 text-blue-900 font-bold text-[10px]">Approve</button>
+                        <button type="button" onClick={() => void handleUpdateWithdrawal(w.id, 'approved')} className="px-2.5 py-1 rounded-lg bg-blue-100 text-blue-900 font-bold text-[10px]">Approve</button>
                       )}
                       {(w.status === 'approved' || w.status === 'processing') && (
-                        <button type="button" onClick={() => handleUpdateWithdrawal(w.id, 'paid')} className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[10px]">Mark Paid</button>
+                        <button type="button" onClick={() => void handleUpdateWithdrawal(w.id, 'paid')} className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[10px]">Mark Paid</button>
                       )}
                       {w.status !== 'paid' && w.status !== 'rejected' && (
-                        <button type="button" onClick={() => handleUpdateWithdrawal(w.id, 'rejected')} className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800 font-bold text-[10px]">Reject</button>
+                        <button type="button" onClick={() => void handleUpdateWithdrawal(w.id, 'rejected')} className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800 font-bold text-[10px]">Reject</button>
                       )}
                     </td>
                   </tr>
@@ -331,7 +1094,7 @@ export function FinanceLedgerPanel({
         <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
           <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
             <h3 className="text-xs font-bold text-slate-900">
-              {ledgerType === 'all' ? 'সকল ইমিউটেবল লেজার এন্ট্রি' : LEDGER_LABELS[ledgerType]}
+              {ledgerType === 'all' ? 'সকল ১১টি ইমিউটেবল লেজার এন্ট্রি' : LEDGER_LABELS[ledgerType]}
             </h3>
             {ledgerType !== 'all' && (
               <button type="button" onClick={() => setLedgerType('all')} className="text-[11px] font-semibold text-[#8E1B31]">সব দেখান</button>
@@ -365,7 +1128,7 @@ export function FinanceLedgerPanel({
                     <td className={`p-3 font-mono font-bold ${e.direction === 'credit' ? 'text-emerald-700' : 'text-rose-700'}`}>
                       <span className="inline-flex items-center gap-0.5">
                         {e.direction === 'credit' ? <ArrowDownLeft className="w-3.5 h-3.5" /> : <ArrowUpRight className="w-3.5 h-3.5" />}
-                        ৳{e.amount}
+                        {e.ledgerType.startsWith('point_') ? `${e.amount} Pts` : `৳${e.amount}`}
                       </span>
                     </td>
                     <td className="p-3 font-mono text-[11px] text-slate-600">৳{e.previousBalance} → ৳{e.newBalance}</td>
@@ -374,7 +1137,7 @@ export function FinanceLedgerPanel({
                       {!e.reversalOfId && (
                         <button
                           type="button"
-                          onClick={() => handleReverseEntry(e.id)}
+                          onClick={() => void handleReverseEntry(e.id)}
                           className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold"
                         >
                           <RotateCcw className="w-3 h-3" /> রিভার্স
@@ -391,3 +1154,4 @@ export function FinanceLedgerPanel({
     </div>
   );
 }
+

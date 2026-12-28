@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { MessageCircle, Plus, Store, X } from 'lucide-react';
+import { MessageCircle, Plus, Store, X, ZoomIn } from 'lucide-react';
 import type { ProductDTO, VendorDTO } from '../data/services.ts';
 import { ProductVisual } from './ProductVisual.tsx';
+import { ProductDetailModal } from './ProductDetailModal.tsx';
 import { optionalAuthFetch } from '../lib/firebase.ts';
 
 interface MarketplaceViewProps {
@@ -11,6 +12,7 @@ interface MarketplaceViewProps {
   guestId: string;
   onOrderProduct: (product: ProductDTO) => void;
   onMessageVendor: (vendorName: string) => void;
+  onLiveChat?: (message: string) => void;
   initialFocus?: 'products' | 'vendors';
 }
 
@@ -21,10 +23,12 @@ export function MarketplaceView({
   guestId,
   onOrderProduct,
   onMessageVendor,
+  onLiveChat,
   initialFocus = 'products',
 }: MarketplaceViewProps) {
   const [tab, setTab] = useState<'products' | 'vendors'>(initialFocus);
   const [categoryFilter, setCategoryFilter] = useState('সব');
+  const [detailProduct, setDetailProduct] = useState<ProductDTO | null>(null);
   const [showCreateVendor, setShowCreateVendor] = useState(false);
   const [shopNameBn, setShopNameBn] = useState('');
   const [shopNameEn, setShopNameEn] = useState('');
@@ -141,51 +145,79 @@ export function MarketplaceView({
             ))}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filteredProducts.map((p) => (
-              <article
-                key={p.id}
-                className="bg-white rounded-2xl border border-slate-200 overflow-hidden flex flex-col transition-transform duration-200 hover:-translate-y-0.5"
-              >
-                <div className="p-3 pb-0">
-                  <ProductVisual
-                    name={p.name}
-                    accentTone={p.accentTone}
-                    giftNote={p.giftNote}
-                    discountPercent={p.discountPercent}
-                    className="h-44"
-                  />
-                </div>
-                <div className="p-5 flex-1 flex flex-col justify-between">
-                  <div>
-                    <p className="text-xs text-slate-500">
-                      {p.category} · {p.vendorName || 'PRACHIN 360'}
-                    </p>
-                    <h3 className="text-base font-bold text-slate-900 mt-1">{p.name}</h3>
-                    <p className="text-sm text-slate-600 mt-1.5 line-clamp-2">{p.shortDesc}</p>
-                  </div>
-                  <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-lg font-bold font-mono tabular-nums text-[#8E1B31]">
-                        ৳{p.price.toLocaleString('en-US')}
-                      </span>
-                      {p.oldPrice > p.price && (
-                        <span className="text-xs font-mono tabular-nums text-slate-400 line-through">
-                          ৳{p.oldPrice.toLocaleString('en-US')}
-                        </span>
-                      )}
-                    </div>
+          <div className="product-grid">
+            {filteredProducts.map((p) => {
+              const firstImg = p.imageUrls?.find((u) => typeof u === 'string' && u.trim().length > 0);
+              return (
+                <article
+                  key={p.id}
+                  className="product-card bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs"
+                >
+                  <div className="p-2.5 sm:p-3 pb-0">
                     <button
                       type="button"
-                      onClick={() => onOrderProduct(p)}
-                      className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-[#8E1B31] text-white text-xs font-semibold whitespace-nowrap transition-colors"
+                      onClick={() => setDetailProduct(p)}
+                      className="product-image relative w-full rounded-xl bg-slate-50 border border-slate-100 group text-left"
+                      aria-label={`${p.name} বিস্তারিত দেখুন`}
                     >
-                      অর্ডার করুন
+                      {firstImg ? (
+                        <img src={firstImg} alt={p.name} referrerPolicy="no-referrer" />
+                      ) : (
+                        <ProductVisual
+                          name={p.name}
+                          accentTone={p.accentTone}
+                          giftNote={p.giftNote}
+                          discountPercent={p.discountPercent}
+                          className="w-full h-full"
+                        />
+                      )}
+                      {p.discountPercent > 0 && (
+                        <span className="absolute top-2 left-2 bg-[#8E1B31] text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
+                          {p.discountPercent}% ছাড়
+                        </span>
+                      )}
+                      <span className="absolute bottom-2 right-2 p-1.5 rounded-lg bg-white/90 text-slate-700 border border-slate-200 shadow-xs opacity-90 group-hover:opacity-100 transition-opacity">
+                        <ZoomIn className="w-3.5 h-3.5" />
+                      </span>
                     </button>
                   </div>
-                </div>
-              </article>
-            ))}
+                  <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between">
+                    <div>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        {p.category} · {p.vendorName || 'PRACHIN 360'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setDetailProduct(p)}
+                        className="text-left text-sm sm:text-base font-bold text-slate-900 hover:text-[#8E1B31] mt-1 line-clamp-2 transition-colors"
+                      >
+                        {p.name}
+                      </button>
+                      <p className="text-xs text-slate-600 mt-1 line-clamp-2">{p.shortDesc}</p>
+                    </div>
+                    <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                      <div className="flex items-baseline gap-1.5 min-w-0">
+                        <span className="text-base sm:text-lg font-bold font-mono tabular-nums text-[#8E1B31]">
+                          ৳{p.price.toLocaleString('en-US')}
+                        </span>
+                        {p.oldPrice > p.price && (
+                          <span className="text-[11px] font-mono tabular-nums text-slate-400 line-through">
+                            ৳{p.oldPrice.toLocaleString('en-US')}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onOrderProduct(p)}
+                        className="px-3 sm:px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-[#8E1B31] text-white text-xs font-semibold whitespace-nowrap transition-colors shrink-0"
+                      >
+                        অর্ডার
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </div>
       ) : (
@@ -309,6 +341,18 @@ export function MarketplaceView({
             </button>
           </form>
         </div>
+      )}
+
+      {detailProduct && (
+        <ProductDetailModal
+          product={detailProduct}
+          onClose={() => setDetailProduct(null)}
+          onOrderProduct={onOrderProduct}
+          onLiveChat={(msg) => {
+            if (onLiveChat) onLiveChat(msg);
+            else onMessageVendor(detailProduct.vendorName || detailProduct.name);
+          }}
+        />
       )}
     </div>
   );

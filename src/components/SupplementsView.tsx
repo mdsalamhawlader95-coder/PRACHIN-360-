@@ -13,8 +13,10 @@ import {
   Settings2,
   ShoppingBag,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import type { ProductDTO } from '../data/services.ts';
+import { ProductDetailModal } from './ProductDetailModal.tsx';
 import { SUPPLEMENT_CAUTION } from '../data/supplements.ts';
 import {
   BRAND_COMPANY_BN,
@@ -75,11 +77,13 @@ function SupplementCard({
   langOverride,
   onOrderProduct,
   onLiveChat,
+  onInspectProduct,
 }: {
   product: ProductDTO;
   langOverride: LanguageMode | 'product_default';
   onOrderProduct: (p: ProductDTO) => void;
   onLiveChat: (msg: string) => void;
+  onInspectProduct: (p: ProductDTO) => void;
 }) {
   const [angleIdx, setAngleIdx] = useState(0);
   const [imgFailed, setImgFailed] = useState<Record<number, boolean>>({});
@@ -113,11 +117,11 @@ function SupplementCard({
   const toneClass = TONE_BG[product.accentTone] || TONE_BG.emerald;
 
   return (
-    <article className="bg-white rounded-2xl border border-slate-200 overflow-hidden flex flex-col justify-between transition-shadow hover:shadow-md">
+    <article className="product-card bg-white rounded-2xl border border-slate-200 overflow-hidden transition-shadow hover:shadow-md">
       {/* Visual / 3-Angle Gallery OR Direct Link Showcase */}
       <div>
         {product.useDirectLinkOnly && externalLinks.length > 0 ? (
-          <div className="bg-gradient-to-br from-[#0F766E] to-[#115E59] text-white p-5 min-h-[210px] flex flex-col justify-between">
+          <div className="bg-gradient-to-br from-[#0F766E] to-[#115E59] text-white p-4 sm:p-5 min-h-[200px] flex flex-col justify-between">
             <div className="flex items-start justify-between gap-2">
               <span className="font-mono text-[11px] font-bold bg-white/15 px-2 py-0.5 rounded">
                 #{String(product.serialNumber || product.id).padStart(2, '0')}
@@ -127,7 +131,7 @@ function SupplementCard({
               </span>
             </div>
             <div className="space-y-1.5 my-3">
-              <h3 className="text-lg font-bold leading-snug">{copy.titlePrimary}</h3>
+              <h3 className="text-base sm:text-lg font-bold leading-snug">{copy.titlePrimary}</h3>
               {copy.titleSecondary && (
                 <p className="text-xs text-teal-100/90 font-medium">{copy.titleSecondary}</p>
               )}
@@ -157,13 +161,15 @@ function SupplementCard({
         ) : (
           <div className="relative">
             {activeUrl ? (
-              <div className="h-52 bg-slate-50 border-b border-slate-100 relative overflow-hidden">
+              <div
+                onClick={() => onInspectProduct(product)}
+                className="product-image bg-slate-50 border-b border-slate-100 relative cursor-zoom-in group"
+              >
                 <img
                   src={activeUrl}
                   alt={`${copy.titlePrimary} - ছবি ${angleIdx + 1}`}
                   referrerPolicy="no-referrer"
                   onError={() => setImgFailed((prev) => ({ ...prev, [angleIdx]: true }))}
-                  className="w-full h-full object-cover"
                 />
                 {product.discountPercent > 0 && (
                   <span className="absolute top-2.5 right-2.5 bg-[#8E1B31] text-white text-[11px] font-bold px-2 py-0.5 rounded-md">
@@ -173,10 +179,22 @@ function SupplementCard({
                 <span className="absolute top-2.5 left-2.5 bg-slate-900/80 text-white font-mono text-[11px] font-bold px-2 py-0.5 rounded-md">
                   #{String(product.serialNumber || product.id).padStart(2, '0')}
                 </span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onInspectProduct(product);
+                  }}
+                  className="absolute bottom-2.5 right-2.5 p-1.5 rounded-lg bg-white/90 text-slate-800 border border-slate-200 shadow-xs opacity-90 group-hover:opacity-100"
+                  aria-label="জুম ও বিস্তারিত দেখুন"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
               </div>
             ) : (
               <div
-                className={`h-52 bg-gradient-to-br ${toneClass} border-b p-4 flex flex-col justify-between`}
+                onClick={() => onInspectProduct(product)}
+                className={`product-image bg-gradient-to-br ${toneClass} border-b p-3 sm:p-4 flex flex-col justify-between cursor-pointer`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[11px] font-bold bg-white/80 text-slate-900 px-2 py-0.5 rounded border border-black/5">
@@ -453,6 +471,7 @@ export function SupplementsView({
   const [formFilter, setFormFilter] = useState<string>('সব');
   const [langOverride, setLangOverride] = useState<LanguageMode | 'product_default'>('product_default');
   const [visibleCount, setVisibleCount] = useState(24);
+  const [detailProduct, setDetailProduct] = useState<ProductDTO | null>(null);
 
   const activeSupplements = useMemo(() => {
     return products
@@ -643,7 +662,7 @@ export function SupplementsView({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+          <div className="product-grid">
             {visibleItems.map((p) => (
               <SupplementCard
                 key={p.id}
@@ -651,6 +670,7 @@ export function SupplementsView({
                 langOverride={langOverride}
                 onOrderProduct={onOrderProduct}
                 onLiveChat={onLiveChat}
+                onInspectProduct={(prod) => setDetailProduct(prod)}
               />
             ))}
           </div>
@@ -667,6 +687,15 @@ export function SupplementsView({
             </div>
           )}
         </>
+      )}
+
+      {detailProduct && (
+        <ProductDetailModal
+          product={detailProduct}
+          onClose={() => setDetailProduct(null)}
+          onOrderProduct={onOrderProduct}
+          onLiveChat={onLiveChat}
+        />
       )}
     </div>
   );

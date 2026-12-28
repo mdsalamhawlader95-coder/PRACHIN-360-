@@ -5,6 +5,8 @@ import {
   brandingVersions,
   contentSliders,
   doctorSpecialties,
+  dynamicContentItems,
+  dynamicContentVersions,
   featureFlags,
   healthCategories,
   healthConditions,
@@ -25,9 +27,35 @@ export const DEFAULT_BRANDING_CONFIG = {
   companyNameEn: 'M/S Prachin Care Limited',
   appName: 'PRACHIN 360 • প্রাচীন ৩৬০',
   slogan: 'টাকা নয়, সেবাই আমাদের প্রধান লক্ষ্য',
+  companyDescription:
+    'প্রাচীন ৩৬০° ওমনিকেয়ার — সমন্বিত মাল্টিভেন্ডর মার্কেটপ্লেস, ডিজিটাল পয়েন্ট ব্যাংকিং, স্বাস্থ্য তথ্য ও উদ্যোক্তা সেবা প্ল্যাটফর্ম।',
+  contactEmail: 'support@prachin360.com',
+  contactAddress: 'মেসার্স প্রাচীন কেয়ার লিমিটেড, ঢাকা, বাংলাদেশ',
   logoUrl: '',
+  lightLogoUrl: '',
+  darkLogoUrl: '',
+  altLogoUrl: '',
   appLogoUrl: '',
+  appIconUrl: '',
   faviconUrl: '',
+  loginTitle: 'PRACHIN 360° অ্যাকাউন্ট লগইন',
+  loginSubtitle: 'এক ব্যক্তি, এক যাচাইকৃত স্থায়ী অ্যাকাউন্ট — আপনার নিজস্ব ডিজিটাল আইডি ও পয়েন্ট ওয়ালেট।',
+  loginLogoUrl: '',
+  loginBannerUrl: '',
+  splashTitle: 'PRACHIN 360° OMNICARE',
+  splashSubtitle: 'টাকা নয়, সেবাই আমাদের প্রধান লক্ষ্য · ১১২+ ডিজিটাল ও স্বাস্থ্য সেবা',
+  splashLogoUrl: '',
+  splashBgColor: '#FFFFFF',
+  fontFamily: 'Hind Siliguri',
+  languageMode: 'bn_en',
+  dateDisplayFormat: 'bn-BD',
+  faqText:
+    'প্রশ্ন: কীভাবে পয়েন্ট অর্ডার বা উত্তোলন করবেন?\nউত্তর: আপনার ড্যাশবোর্ড ও পয়েন্ট ওয়ালেট থেকে অনুমোদিত সেটেলমেন্ট ও উইথড্রয়াল অনুরোধ জমা দিতে পারবেন।',
+  termsText:
+    'প্রাচীন ৩৬০° ব্যবহারের শর্তাবলি: প্রতিটি ব্যক্তির জন্য একটি যাচাইকৃত স্থায়ী অ্যাকাউন্ট প্রযোজ্য। সকল পয়েন্ট ও আর্থিক লেনদেন সার্ভার লেজারের মাধ্যমে সংরক্ষিত হয়।',
+  privacyText:
+    'গোপনীয়তা নীতি: ব্যবহারকারীর ব্যক্তিগত মোবাইল নম্বর ও NID তথ্য এনক্রিপ্টেড এবং অনুমোদন ছাড়া কখনো প্রকাশ করা হয় না।',
+  promoBannerText: 'স্বাগতম PRACHIN 360°! নতুন উদ্যোক্তা কিট ও ফুড সাপ্লিমেন্টে বিশেষ সেবা চালু রয়েছে।',
   primaryColor: '#8E1B31',
   secondaryColor: '#0F766E',
   accentColor: '#D99B26',
@@ -50,6 +78,44 @@ export const DEFAULT_BRANDING_CONFIG = {
   showNotificationTicker: true,
   showAiSpeaker: true,
 };
+
+export const DEFAULT_DYNAMIC_CONTENT_ITEMS: Array<{
+  contentKey: string;
+  category: string;
+  label: string;
+  locale: string;
+  valueText: string;
+  valueType: string;
+}> = [
+  { contentKey: 'brand.app_name', category: 'hero', label: 'অ্যাপ/ওয়েবসাইট নাম', locale: 'bn_en', valueText: 'PRACHIN 360 • প্রাচীন ৩৬০', valueType: 'text' },
+  { contentKey: 'brand.slogan', category: 'hero', label: 'মূল স্লোগান', locale: 'bn', valueText: 'টাকা নয়, সেবাই আমাদের প্রধান লক্ষ্য', valueType: 'text' },
+  { contentKey: 'hero.headline', category: 'hero', label: 'হিরো শিরোনাম', locale: 'bn_en', valueText: 'PRACHIN 360 • প্রাচীন ৩৬০', valueType: 'text' },
+  { contentKey: 'hero.subheadline', category: 'hero', label: 'হিরো উপ-শিরোনাম', locale: 'bn', valueText: 'সমন্বিত মাল্টিভেন্ডর, ডিজিটাল সেবা, স্বাস্থ্য তথ্য ও উদ্যোক্তা প্ল্যাটফর্ম।', valueType: 'textarea' },
+  { contentKey: 'hero.primary_cta', category: 'buttons', label: 'প্রধান বাটন টেক্সট', locale: 'bn', valueText: 'চ্যাট খুলুন', valueType: 'text' },
+  { contentKey: 'hero.secondary_cta', category: 'buttons', label: 'ওয়ালেট বাটন টেক্সট', locale: 'bn', valueText: 'ব্যালেন্স দেখুন', valueType: 'text' },
+  { contentKey: 'nav.services_tab', category: 'nav', label: 'নেভ ট্যাব: সার্ভিস', locale: 'bn', valueText: 'সব সেবা', valueType: 'text' },
+  { contentKey: 'nav.supplements_tab', category: 'nav', label: 'নেভ ট্যাব: সাপ্লিমেন্ট', locale: 'bn', valueText: 'সাপ্লিমেন্ট', valueType: 'text' },
+  { contentKey: 'nav.marketplace_tab', category: 'nav', label: 'নেভ ট্যাব: শপ', locale: 'bn', valueText: 'মাল্টিভেন্ডর শপ', valueType: 'text' },
+  { contentKey: 'nav.doctors_tab', category: 'nav', label: 'নেভ ট্যাব: ডাক্তার', locale: 'bn', valueText: 'ডাক্তার ডিরেক্টরি', valueType: 'text' },
+  { contentKey: 'nav.health_tab', category: 'nav', label: 'নেভ ট্যাব: স্বাস্থ্য লাইব্রেরি', locale: 'bn', valueText: 'স্বাস্থ্য তথ্য', valueType: 'text' },
+  { contentKey: 'nav.wallet_tab', category: 'nav', label: 'নেভ ট্যাব: ওয়ালেট', locale: 'bn', valueText: 'ওয়ালেট ও অ্যাকাউন্ট', valueType: 'text' },
+  { contentKey: 'placeholder.search_catalog', category: 'placeholders', label: 'সার্চ বক্স প্লেসহোল্ডার', locale: 'bn_en', valueText: 'পণ্য, সেবা বা ক্যাটাগরি খুঁজুন (যেমন: কালোজিরা, ল্যাব, ডিলার)...', valueType: 'text' },
+  { contentKey: 'placeholder.order_note', category: 'placeholders', label: 'অর্ডার নোট প্লেসহোল্ডার', locale: 'bn', valueText: 'আপনার ঠিকানা বা ডেলিভারি নির্দেশনা লিখুন', valueType: 'text' },
+  { contentKey: 'login.title', category: 'login', label: 'লগইন স্ক্রিন শিরোনাম', locale: 'bn_en', valueText: 'PRACHIN 360° অ্যাকাউন্ট লগইন', valueType: 'text' },
+  { contentKey: 'login.subtitle', category: 'login', label: 'লগইন স্ক্রিন বিবরণ', locale: 'bn', valueText: 'এক ব্যক্তি, এক যাচাইকৃত স্থায়ী অ্যাকাউন্ট — আপনার নিজস্ব ডিজিটাল আইডি ও পয়েন্ট ওয়ালেট।', valueType: 'textarea' },
+  { contentKey: 'splash.title', category: 'splash', label: 'স্প্ল্যাশ স্ক্রিন শিরোনাম', locale: 'en', valueText: 'PRACHIN 360° OMNICARE', valueType: 'text' },
+  { contentKey: 'splash.subtitle', category: 'splash', label: 'স্প্ল্যাশ স্ক্রিন উপ-শিরোনাম', locale: 'bn', valueText: 'টাকা নয়, সেবাই আমাদের প্রধান লক্ষ্য · ১১২+ ডিজিটাল ও স্বাস্থ্য সেবা', valueType: 'text' },
+  { contentKey: 'alert.announcement_bar', category: 'notifications', label: 'শীর্ষ ঘোষণা বার্তা', locale: 'bn', valueText: 'জরুরি সহায়তা ও পেমেন্ট নম্বর: 01758401861 · হটলাইন: 01719397864 · ২৪–৭২ ঘণ্টায় অর্ডার ডেলিভারি।', valueType: 'textarea' },
+  { contentKey: 'promo.banner_text', category: 'promo', label: 'প্রোমোশনাল ব্যানার টেক্সট', locale: 'bn', valueText: 'নতুন উদ্যোক্তা কিট ও ভেষজ ফুড সাপ্লিমেন্টে বিশেষ সুবিধা চালু রয়েছে।', valueType: 'text' },
+  { contentKey: 'contact.company_desc', category: 'contact', label: 'কোম্পানি পরিচিতি', locale: 'bn', valueText: 'প্রাচীন ৩৬০° ওমনিকেয়ার — সমন্বিত মাল্টিভেন্ডর মার্কেটপ্লেস, ডিজিটাল পয়েন্ট ব্যাংকিং, স্বাস্থ্য তথ্য ও উদ্যোক্তা সেবা প্ল্যাটফর্ম।', valueType: 'textarea' },
+  { contentKey: 'contact.hotline', category: 'contact', label: 'হটলাইন নম্বর', locale: 'en', valueText: '01719397864', valueType: 'text' },
+  { contentKey: 'contact.email', category: 'contact', label: 'সাপোর্ট ইমেইল', locale: 'en', valueText: 'support@prachin360.com', valueType: 'text' },
+  { contentKey: 'contact.address', category: 'contact', label: 'অফিস ঠিকানা', locale: 'bn', valueText: 'মেসার্স প্রাচীন কেয়ার লিমিটেড, ঢাকা, বাংলাদেশ', valueType: 'text' },
+  { contentKey: 'legal.faq_text', category: 'faq', label: 'সচরাচর জিজ্ঞাসা (FAQ)', locale: 'bn', valueText: 'প্রশ্ন: কীভাবে পয়েন্ট উত্তোলন বা অর্ডার করবেন?\nউত্তর: আপনার ওয়ালেট থেকে অনুমোদিত সেটেলমেন্ট ও উইথড্রয়াল অনুরোধ জমা দিতে পারবেন।', valueType: 'textarea' },
+  { contentKey: 'legal.terms_text', category: 'terms', label: 'শর্তাবলি (Terms)', locale: 'bn', valueText: 'প্রাচীন ৩৬০° ব্যবহারের শর্তাবলি: প্রতিটি ব্যক্তির জন্য একটি যাচাইকৃত স্থায়ী অ্যাকাউন্ট প্রযোজ্য।', valueType: 'textarea' },
+  { contentKey: 'legal.privacy_text', category: 'privacy', label: 'গোপনীয়তা নীতি (Privacy)', locale: 'bn', valueText: 'ব্যবহারকারীর ব্যক্তিগত মোবাইল নম্বর ও NID তথ্য এনক্রিপ্টেড এবং অনুমোদন ছাড়া প্রকাশ করা হয় না।', valueType: 'textarea' },
+  { contentKey: 'footer.copyright', category: 'contact', label: 'ফুটার কপিরাইট', locale: 'bn', valueText: '© ২০২৬ PRACHIN 360 • মেসার্স প্রাচীন কেয়ার লিমিটেড। সর্বস্বত্ব সংরক্ষিত।', valueType: 'text' },
+];
 
 export const DEFAULT_FEATURE_FLAGS = [
   { featureKey: 'ai_chatbot', label: 'AI Chatbot Assistant', labelBn: 'AI চ্যাটবট সহকারী', category: 'ai', description: 'Floating AI helper across product, service, doctor, and health pages.' },
@@ -300,6 +366,39 @@ export async function ensurePlatformSeed(): Promise<void> {
             published: true,
           })
           .onConflictDoNothing({ target: lifestyleArticles.slug });
+      }
+
+      // 9. Seed Universal Dynamic Content Registry (Idempotent)
+      for (const item of DEFAULT_DYNAMIC_CONTENT_ITEMS) {
+        const [inserted] = await db
+          .insert(dynamicContentItems)
+          .values({
+            tenantId: 1,
+            contentKey: item.contentKey,
+            category: item.category,
+            label: item.label,
+            locale: item.locale,
+            valueText: item.valueText,
+            valueType: item.valueType,
+            editable: true,
+            updatedByUid: 'system',
+          })
+          .onConflictDoNothing({ target: dynamicContentItems.contentKey })
+          .returning();
+
+        if (inserted) {
+          await db
+            .insert(dynamicContentVersions)
+            .values({
+              itemId: inserted.id,
+              contentKey: inserted.contentKey,
+              versionNumber: 1,
+              valueText: inserted.valueText,
+              changeNote: 'Initial seed version',
+              createdByUid: 'system',
+            })
+            .onConflictDoNothing();
+        }
       }
 
       platformSeeded = true;

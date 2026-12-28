@@ -283,12 +283,18 @@ export function PrachinHeroDial({
           </svg>
 
           <div className="p360-dial-mid">
-            <b className="p360-display text-5xl sm:text-6xl font-bold text-[#E8B23A] leading-none">
-              ৩৬০
-            </b>
-            <span className="text-xs sm:text-sm text-white/90 font-semibold mt-1">
-              {toBnDigits(totalServiceCount)}টি সেবা
-            </span>
+            <div className="p360-logo-3d-wrap">
+              <div className="p360-logo-3d relative w-[124px] h-[124px] sm:w-[144px] sm:h-[144px] bg-[#0B1F3A] border-2 border-[#E8B23A]/80 flex flex-col items-center justify-center p-1.5">
+                <img
+                  src="/assets/aistudio/WhatsApp_Image_2026-11-11_at_9.57.31_AM_a605ca95.jpeg"
+                  alt="Prachin 360 Degree"
+                  className="w-full h-full object-cover rounded-[16px]"
+                />
+                <span className="absolute bottom-1.5 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-[#1B0B3B]/90 border border-[#E8B23A]/80 text-[10px] sm:text-[11px] font-bold text-[#FFD84D] whitespace-nowrap shadow-md">
+                  {toBnDigits(Math.max(112, totalServiceCount))}টি সেবা
+                </span>
+              </div>
+            </div>
           </div>
 
           {/* 4 Floating 3D Orbs around the dial */}

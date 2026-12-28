@@ -247,17 +247,29 @@ export const adminSecuritySettings = pgTable('admin_security_settings', {
   processingTargetText: text('processing_target_text').notNull().default('24–72 hours'),
   maintenanceBanner: text('maintenance_banner').notNull().default(''),
   walletIconVisible: boolean('wallet_icon_visible').notNull().default(true),
+  allowMultiRoleGlobal: boolean('allow_multi_role_global').notNull().default(false),
+  restrictPublicContactSearch: boolean('restrict_public_contact_search').notNull().default(false),
+  globalEditMode: boolean('global_edit_mode').notNull().default(false),
+  pointConversionRateBdt: real('point_conversion_rate_bdt').notNull().default(1),
   updatedByUid: text('updated_by_uid').notNull().default('system'),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
-// 11. Product Landing Pages & Commission Management System
+// 11. Product Landing Pages & Commission Management System + Analytics
 export const landingPages = pgTable('landing_pages', {
   id: serial('id').primaryKey(),
   tenantId: integer('tenant_id').notNull().default(1),
+  vendorId: integer('vendor_id'),
+  vendorSlug: text('vendor_slug').notNull().default(''),
+  routeType: text('route_type').notNull().default('product'), // product | offer | vendor
+  templateKey: text('template_key').notNull().default('single_product_cod'), // single_product_cod | combo_offer | vendor_campaign | health_supplement | service_promotion | seasonal_discount
+  status: text('status').notNull().default('published'), // draft | pending_approval | published | suspended
   slug: text('slug').notNull().unique(),
   title: text('title').notNull(),
   subtitle: text('subtitle').notNull().default(''),
+  metaTitle: text('meta_title').notNull().default(''),
+  metaDescription: text('meta_description').notNull().default(''),
+  seoImageUrl: text('seo_image_url').notNull().default(''),
   bannerImageUrl: text('banner_image_url').notNull().default(''),
   themeTone: text('theme_tone').notNull().default('clean'), // clean | bold | soft
   productIds: jsonb('product_ids').$type<number[]>().default([]).notNull(), // 1 to 7 products
@@ -270,10 +282,55 @@ export const landingPages = pgTable('landing_pages', {
   publishedToApp: boolean('published_to_app').notNull().default(true),
   publishedToSlider: boolean('published_to_slider').notNull().default(false),
   speakerEnabled: boolean('speaker_enabled').notNull().default(true),
+  pixelId: text('pixel_id').notNull().default(''),
+  analyticsConsentRequired: boolean('analytics_consent_required').notNull().default(true),
+  deliveryInsideDhaka: integer('delivery_inside_dhaka').notNull().default(60),
+  deliveryOutsideDhaka: integer('delivery_outside_dhaka').notNull().default(120),
+  freeDeliveryMinAmount: integer('free_delivery_min_amount').notNull().default(0),
+  offerEndsAt: text('offer_ends_at').notNull().default(''),
+  guaranteeText: text('guarantee_text').notNull().default('৭ দিনের রিটার্ন ও মান যাচাই সুবিধা'),
+  variantsJson: jsonb('variants_json').$type<string[]>().default([]).notNull(),
+  sectionsJson: jsonb('sections_json')
+    .$type<
+      Array<{
+        id: string;
+        key: string;
+        title: string;
+        enabled: boolean;
+        order: number;
+        content: string;
+        bgTone?: string;
+        spacing?: 'compact' | 'normal' | 'spacious';
+        items?: string[];
+        ctaText?: string;
+      }>
+    >()
+    .default([])
+    .notNull(),
+  reviewsJson: jsonb('reviews_json')
+    .$type<Array<{ name: string; location: string; rating: number; comment: string; verified?: boolean }>>()
+    .default([])
+    .notNull(),
   faqs: jsonb('faqs').$type<Array<{ q: string; a: string }>>().default([]).notNull(),
   authorUid: text('author_uid').notNull().default('system'),
+  deletedAt: timestamp('deleted_at'),
+  deletedByUid: text('deleted_by_uid').notNull().default(''),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const landingPageEvents = pgTable('landing_page_events', {
+  id: serial('id').primaryKey(),
+  landingPageId: integer('landing_page_id')
+    .references(() => landingPages.id, { onDelete: 'cascade' })
+    .notNull(),
+  visitorHash: text('visitor_hash').notNull(),
+  eventType: text('event_type').notNull().default('view'), // view | product_view | add_to_cart | order
+  deviceType: text('device_type').notNull().default('desktop'), // desktop | tablet | mobile
+  campaignSource: text('campaign_source').notNull().default('direct'),
+  orderCode: text('order_code').notNull().default(''),
+  orderAmount: integer('order_amount').notNull().default(0),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
 // 12. Dynamic AI Training Hub & Strict Medical Guardrails
@@ -390,4 +447,198 @@ export const aiKnowledgeBases = pgTable('ai_knowledge_bases', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
+
+// 20. Work Attendance & Verified Point Earning / Daily Distribution Control
+export const workAttendanceLogs = pgTable('work_attendance_logs', {
+  id: serial('id').primaryKey(),
+  tenantId: integer('tenant_id').notNull().default(1),
+  userUid: text('user_uid').notNull(),
+  workDate: text('work_date').notNull(), // YYYY-MM-DD
+  checkInAt: timestamp('check_in_at'),
+  checkOutAt: timestamp('check_out_at'),
+  breakStartedAt: timestamp('break_started_at'),
+  breakMinutes: integer('break_minutes').notNull().default(0),
+  actualMinutes: integer('actual_minutes').notNull().default(0),
+  dailyActivityNote: text('daily_activity_note').notNull().default(''),
+  status: text('status').notNull().default('checked_in'), // checked_in | on_break | submitted | supervisor_verified | approved | rejected
+  supervisorUid: text('supervisor_uid').notNull().default(''),
+  supervisorNote: text('supervisor_note').notNull().default(''),
+  approvedByUid: text('approved_by_uid').notNull().default(''),
+  requestedPoints: integer('requested_points').notNull().default(0),
+  grantedPoints: integer('granted_points').notNull().default(0),
+  txId: text('tx_id').notNull().default(''), // TX-... point ledger reference
+  sourceType: text('source_type').notNull().default('attendance'), // attendance | manual_distribution
+  reason: text('reason').notNull().default(''),
+  metaJson: jsonb('meta_json').$type<Record<string, unknown>>().default({}).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 21. Role Upgrade & Unlimited Ownership Applications (Preserves original User ID, KYC, Points & History)
+export const roleUpgradeApplications = pgTable('role_upgrade_applications', {
+  id: serial('id').primaryKey(),
+  tenantId: integer('tenant_id').notNull().default(1),
+  applicationCode: text('application_code').notNull().unique(),
+  userUid: text('user_uid').notNull(),
+  currentRole: text('current_role').notNull().default('customer'),
+  currentTier: text('current_tier').notNull().default('customer'),
+  requestedRole: text('requested_role').notNull(),
+  requestedTier: text('requested_tier').notNull(),
+  targetGeoJson: jsonb('target_geo_json')
+    .$type<{
+      division?: string;
+      depotCode?: string;
+      district?: string;
+      thana?: string;
+      village?: string;
+      supervisorUid?: string;
+      dealerUid?: string;
+    }>()
+    .default({})
+    .notNull(),
+  justification: text('justification').notNull().default(''),
+  supportingDocsJson: jsonb('supporting_docs_json').$type<string[]>().default([]).notNull(),
+  isOwnershipRequest: boolean('is_ownership_request').notNull().default(false),
+  status: text('status').notNull().default('pending'), // pending | under_review | approved | rejected
+  reviewedByUid: text('reviewed_by_uid').notNull().default(''),
+  reviewNote: text('review_note').notNull().default(''),
+  appliedAt: timestamp('applied_at').defaultNow().notNull(),
+  decidedAt: timestamp('decided_at'),
+});
+
+// 22. Confidential Employee Compensation & Payroll Schedule (Restricted strictly to Super Admin & Finance Authority)
+export const employeeCompensations = pgTable('employee_compensations', {
+  id: serial('id').primaryKey(),
+  tenantId: integer('tenant_id').notNull().default(1),
+  userUid: text('user_uid').notNull().unique(),
+  designation: text('designation').notNull().default('Staff'),
+  department: text('department').notNull().default('Operations'),
+  salaryMonthlyBdt: integer('salary_monthly_bdt').notNull().default(0),
+  commissionRuleNote: text('commission_rule_note').notNull().default(''),
+  payrollCycle: text('payroll_cycle').notNull().default('monthly'), // monthly | biweekly | weekly
+  payoutMethod: text('payout_method').notNull().default('bank'), // bank | bkash | nagad
+  bankOrMfsAccount: text('bank_or_mfs_account').notNull().default(''),
+  financeNotes: text('finance_notes').notNull().default(''),
+  status: text('status').notNull().default('active'), // active | paused
+  createdByUid: text('created_by_uid').notNull().default('system'),
+  updatedByUid: text('updated_by_uid').notNull().default('system'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 23. Universal Dynamic Content Registry (Text, Labels, FAQ, Terms, Privacy, Alerts, Contact, Splash/Login Copy)
+export const dynamicContentItems = pgTable('dynamic_content_items', {
+  id: serial('id').primaryKey(),
+  tenantId: integer('tenant_id').notNull().default(1),
+  contentKey: text('content_key').notNull().unique(),
+  category: text('category').notNull().default('general'),
+  label: text('label').notNull(),
+  locale: text('locale').notNull().default('bn'),
+  valueText: text('value_text').notNull().default(''),
+  valueType: text('value_type').notNull().default('text'),
+  editable: boolean('editable').notNull().default(true),
+  updatedByUid: text('updated_by_uid').notNull().default('system'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 24. Dynamic Content Version History (Save, Preview, Audit, Restore Previous Version)
+export const dynamicContentVersions = pgTable(
+  'dynamic_content_versions',
+  {
+    id: serial('id').primaryKey(),
+    itemId: integer('item_id')
+      .references(() => dynamicContentItems.id, { onDelete: 'cascade' })
+      .notNull(),
+    contentKey: text('content_key').notNull(),
+    versionNumber: integer('version_number').notNull(),
+    valueText: text('value_text').notNull(),
+    changeNote: text('change_note').notNull().default(''),
+    createdByUid: text('created_by_uid').notNull().default('system'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('dynamic_content_ver_item_num_idx').on(table.itemId, table.versionNumber)],
+);
+
+// 25. Individual Organizational Units (Excludes Customer; 9 operational hierarchy tiers)
+export const orgUnits = pgTable('org_units', {
+  id: serial('id').primaryKey(),
+  tenantId: integer('tenant_id').notNull().default(1),
+  unitCode: text('unit_code').notNull().unique(),
+  unitName: text('unit_name').notNull(),
+  unitType: text('unit_type').notNull(),
+  parentUnitId: integer('parent_unit_id'),
+  division: text('division').notNull().default(''),
+  depotCode: text('depot_code').notNull().default(''),
+  district: text('district').notNull().default(''),
+  thana: text('thana').notNull().default(''),
+  village: text('village').notNull().default(''),
+  status: text('status').notNull().default('active'),
+  createdByUid: text('created_by_uid').notNull().default('system'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 26. Multiple Unit Admins / Assistant Admins per Organizational Unit
+export const orgUnitAdmins = pgTable(
+  'org_unit_admins',
+  {
+    id: serial('id').primaryKey(),
+    tenantId: integer('tenant_id').notNull().default(1),
+    orgUnitId: integer('org_unit_id')
+      .references(() => orgUnits.id, { onDelete: 'cascade' })
+      .notNull(),
+    userUid: text('user_uid').notNull(),
+    adminRole: text('admin_role').notNull().default('admin'),
+    assignedByUid: text('assigned_by_uid').notNull().default('system'),
+    status: text('status').notNull().default('active'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('org_unit_admins_unit_user_idx').on(table.orgUnitId, table.userUid)],
+);
+
+// 27. Dedicated 1:1 Individual AI Agent per Unit & Unit Admin (Strictly Isolated, Advisory Only)
+export const orgUnitAiAgents = pgTable(
+  'org_unit_ai_agents',
+  {
+    id: serial('id').primaryKey(),
+    tenantId: integer('tenant_id').notNull().default(1),
+    orgUnitId: integer('org_unit_id')
+      .references(() => orgUnits.id, { onDelete: 'cascade' })
+      .notNull(),
+    adminUid: text('admin_uid').notNull(),
+    agentCode: text('agent_code').notNull().unique(),
+    agentName: text('agent_name').notNull(),
+    modelName: text('model_name').notNull().default('gemini-helium'),
+    instructions: text('instructions').notNull().default(''),
+    status: text('status').notNull().default('active'),
+    lastReportText: text('last_report_text').notNull().default(''),
+    lastMetricsJson: jsonb('last_metrics_json').$type<Record<string, unknown>>().default({}).notNull(),
+    lastAnalyzedAt: timestamp('last_analyzed_at'),
+    createdByUid: text('created_by_uid').notNull().default('system'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('org_unit_ai_agents_unit_admin_idx').on(table.orgUnitId, table.adminUid)],
+);
+
+// 28. Account Recovery Requests (Duplicate NID/Email Protection Without Duplicate Accounts)
+export const accountRecoveryRequests = pgTable('account_recovery_requests', {
+  id: serial('id').primaryKey(),
+  tenantId: integer('tenant_id').notNull().default(1),
+  recoveryCode: text('recovery_code').notNull().unique(),
+  matchedUserUid: text('matched_user_uid').notNull().default(''),
+  matchedCompanyUserId: text('matched_company_user_id').notNull().default(''),
+  requestedEmail: text('requested_email').notNull().default(''),
+  requestedPhone: text('requested_phone').notNull().default(''),
+  nidHash: text('nid_hash').notNull().default(''),
+  reason: text('reason').notNull().default(''),
+  status: text('status').notNull().default('pending'),
+  reviewedByUid: text('reviewed_by_uid').notNull().default(''),
+  reviewNote: text('review_note').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  decidedAt: timestamp('decided_at'),
+});
+
 

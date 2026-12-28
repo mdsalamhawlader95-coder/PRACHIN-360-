@@ -75,9 +75,123 @@
     scroll-behavior: smooth;
   }
 
+  :root {
+    --container-max: 1440px;
+    --font-h1: clamp(1.75rem, 1.3rem + 1.8vw, 3.125rem);
+    --font-h2: clamp(1.25rem, 1.05rem + 0.9vw, 1.875rem);
+    --font-h3: clamp(1rem, 0.95rem + 0.35vw, 1.25rem);
+    --font-body: clamp(0.875rem, 0.84rem + 0.15vw, 1rem);
+    --font-button: clamp(0.75rem, 0.72rem + 0.15vw, 0.875rem);
+    --product-image-ratio: 4 / 3;
+  }
+
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #4a1780;
+    outline-offset: 2px;
+  }
+}
+
+/* ==================== GLOBAL PRODUCT GRID (4 DESKTOP / 3 TABLET / 2 MOBILE) ==================== */
+.product-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+}
+@media (min-width: 768px) {
+  .product-grid {
+    gap: 16px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1024px) {
+  .product-grid {
+    gap: 20px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.product-card {
+  height: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: transform 0.22s ease, box-shadow 0.22s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .product-card:hover {
+    transform: translateY(-3px);
+  }
+}
+
+.product-image {
+  width: 100%;
+  aspect-ratio: var(--product-image-ratio, 4 / 3);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.product-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* ==================== 3D ANIMATED COMPANY LOGO ==================== */
+.p360-logo-3d-wrap {
+  perspective: 900px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@keyframes p360LogoFloatTilt {
+  0%, 100% {
+    transform: translateY(0px) rotateX(4deg) rotateY(-6deg) scale(1);
+    box-shadow:
+      0 14px 30px -8px rgba(8, 28, 72, 0.55),
+      0 0 0 2px rgba(232, 178, 58, 0.55),
+      0 0 24px rgba(56, 189, 248, 0.35);
+  }
+  50% {
+    transform: translateY(-5px) rotateX(-3deg) rotateY(7deg) scale(1.03);
+    box-shadow:
+      0 22px 36px -10px rgba(8, 28, 72, 0.65),
+      0 0 0 3px rgba(255, 216, 77, 0.8),
+      0 0 32px rgba(232, 178, 58, 0.45);
+  }
+}
+
+@keyframes p360LogoHeaderPulse {
+  0%, 100% {
+    transform: rotateY(-5deg) scale(1);
+  }
+  50% {
+    transform: rotateY(5deg) scale(1.03);
+  }
+}
+
+.p360-logo-3d {
+  transform-style: preserve-3d;
+  animation: p360LogoFloatTilt 4.8s ease-in-out infinite;
+  border-radius: 22px;
+  overflow: hidden;
+}
+
+.p360-logo-3d-header {
+  transform-style: preserve-3d;
+  animation: p360LogoHeaderPulse 5s ease-in-out infinite;
 }
 
 /* যেকোনো গ্রিড বা ফ্লেক্সে আইটেম যেন কেটে না যায় বা সিরিয়াল না ভাঙে */
@@ -462,14 +576,29 @@
   transform: translateY(2px);
 }
 
-/* ==================== FLOATING BOTTOM 5-TAB PILL BAR ==================== */
+/* ==================== FLOATING BOTTOM 5-TAB PILL BAR (MOBILE/TABLET ONLY) ==================== */
+.mobile-nav {
+  display: grid;
+}
+.desktop-nav {
+  display: none;
+}
+@media (min-width: 1024px) {
+  .mobile-nav,
+  .p360-tabs {
+    display: none !important;
+  }
+  .desktop-nav {
+    display: flex;
+  }
+}
+
 .p360-tabs {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
   bottom: calc(10px + env(safe-area-inset-bottom));
   width: min(520px, calc(100% - 16px));
-  display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   background: #fff;
   border: 1px solid #e5ddf5;
@@ -683,7 +812,9 @@
     scroll-behavior: auto !important;
   }
   .p360-orb,
-  .p360-aibtn {
+  .p360-aibtn,
+  .p360-logo-3d,
+  .p360-logo-3d-header {
     animation: none;
   }
 }
@@ -730,7 +861,7 @@
   background: transparent;
 }
 .p360-sidebar-scroll::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: #cbd5e1;
   border-radius: 9999px;
 }
 

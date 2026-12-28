@@ -11,6 +11,7 @@ import {
   ClipboardList,
   Cpu,
   Crown,
+  Edit3,
   FolderTree,
   History,
   Info,
@@ -55,6 +56,9 @@ import { MasterCategoryPanel } from './MasterCategoryPanel.tsx';
 import { MasterServicePanel } from './MasterServicePanel.tsx';
 import { ServiceApplicationsPanel } from './ServiceApplicationsPanel.tsx';
 import { RecycleBinAuditPanel } from './RecycleBinAuditPanel.tsx';
+import { OrgHierarchyAdminPanel } from './OrgHierarchyAdminPanel.tsx';
+import { GlobalContentEditorPanel } from './GlobalContentEditorPanel.tsx';
+import { UnitAdminHubPanel } from './UnitAdminHubPanel.tsx';
 import { SaasHub } from '../saas/SaasHub.tsx';
 
 type SectionId =
@@ -84,6 +88,8 @@ type SectionId =
   | 'categories'
   | 'services'
   | 'applications'
+  | 'content_editor'
+  | 'unit_hub'
   | 'recycle_bin'
   | 'audit_logs';
 
@@ -99,13 +105,14 @@ type MainTabId =
   | 'finance'
   | 'rentals'
   | 'health'
+  | 'content_editor'
   | 'security'
   | 'recycle_bin'
   | 'audit_logs';
 
 type InventorySubTab = 'inventory' | 'media' | 'landing_pages' | 'sliders';
-type FinanceSubTab = 'ledgers' | 'wallet' | 'referrals' | 'withdrawals';
-type RentalsSubTab = 'saas' | 'crm' | 'unified';
+type FinanceSubTab = 'ledgers' | 'points_treasury' | 'wallet' | 'referrals' | 'withdrawals' | 'payroll';
+type RentalsSubTab = 'saas' | 'hierarchy' | 'unit_hub' | 'crm' | 'unified';
 type HealthSubTab = 'doctors' | 'health' | 'lifestyle';
 type SecuritySubTab = 'features' | 'branding' | 'security';
 type AiSubTab = 'inbox_post' | 'unified_control';
@@ -174,6 +181,7 @@ const NAV_GROUPS: Array<{
   {
     title: 'সিস্টেম ও নিরাপত্তা',
     items: [
+      { id: 'content_editor', label: 'ইউনিভার্সাল এডিট মোড ও কন্টেন্ট', icon: Edit3, iconClass: 'text-emerald-400' },
       { id: 'security', label: 'ব্র্যান্ডিং, লোগো ও নিরাপত্তা', icon: ShieldCheck, iconClass: 'text-slate-300' },
       { id: 'recycle_bin', label: 'রিসাইকেল বিন (৩০ দিন)', icon: RotateCcw, iconClass: 'text-rose-300' },
       { id: 'audit_logs', label: 'অডিট লগ', icon: History, iconClass: 'text-slate-400' },
@@ -191,8 +199,9 @@ const TAB_TITLES: Record<MainTabId, string> = {
   orders: 'অর্ডার ও কুরিয়ার',
   inventory: 'পণ্য ও ইনভেন্টরি ম্যানেজমেন্ট',
   finance: 'ফাইন্যান্স ও লেজার',
-  rentals: 'উদ্যোক্তা ও মাল্টি-টেন্যান্ট',
+  rentals: 'উদ্যোক্তা ও সাংগঠনিক ইউনিট',
   health: 'স্বাস্থ্য ও ডাক্তার ডিরেক্টরি',
+  content_editor: 'গ্লোবাল এডিট মোড ও ইউনিভার্সাল কন্টেন্ট এডিটর',
   security: 'ব্র্যান্ডিং ও সিকিউরিটি',
   recycle_bin: 'রিসাইকেল বিন (৩০ দিন রিকভারি)',
   audit_logs: 'সিকিউরিটি অডিট লগ',
@@ -235,6 +244,8 @@ function mapInitialSection(section: SectionId): {
     case 'ledgers':
     case 'finance':
       return { tab: 'finance', finSub: 'ledgers' };
+    case 'unit_hub':
+      return { tab: 'rentals', rentSub: 'unit_hub' };
     case 'crm':
       return { tab: 'rentals', rentSub: 'crm' };
     case 'saas':
@@ -246,6 +257,8 @@ function mapInitialSection(section: SectionId): {
       return { tab: 'health', hlthSub: 'lifestyle' };
     case 'doctors':
       return { tab: 'health', hlthSub: 'doctors' };
+    case 'content_editor':
+      return { tab: 'content_editor' };
     case 'features':
       return { tab: 'security', secSub: 'features' };
     case 'branding':
@@ -276,7 +289,16 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
   const [accessError, setAccessError] = useState('');
 
   const [overview, setOverview] = useState<Record<string, number> | null>(null);
+  const [lowStockProducts, setLowStockProducts] = useState<
+    Array<{ id: number; name: string; stock: number; category: string }>
+  >([]);
+  const [categoryBreakdown, setCategoryBreakdown] = useState<
+    Array<{ category: string; productCount: number; revenue: number }>
+  >([]);
+  const [aiCommandInput, setAiCommandInput] = useState('');
   const [branding, setBranding] = useState<BrandingConfigDTO | null>(null);
+  const [globalEditMode, setGlobalEditMode] = useState(false);
+  const [togglingEditMode, setTogglingEditMode] = useState(false);
   const [ordersList, setOrdersList] = useState<OrderDTO[]>([]);
   const [threads, setThreads] = useState<InboxThreadPreview[]>([]);
   const [syncing, setSyncing] = useState(false);
@@ -329,12 +351,15 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
       const ovData = await ovRes.json();
       if (!ovRes.ok) throw new Error(ovData.error || 'অ্যাক্সেস অনুমোদিত নয়।');
       setOverview(ovData.kpis || null);
+      setLowStockProducts(Array.isArray(ovData.lowStockProducts) ? ovData.lowStockProducts : []);
+      setCategoryBreakdown(Array.isArray(ovData.categoryBreakdown) ? ovData.categoryBreakdown : []);
 
-      const [ordRes, ctrlRes, thRes, catStatRes] = await Promise.allSettled([
+      const [ordRes, ctrlRes, thRes, catStatRes, editModeRes] = await Promise.allSettled([
         optionalAuthFetch('/api/orders'),
         optionalAuthFetch('/api/prachin360/services/control'),
         optionalAuthFetch('/api/prachin360/inbox/threads?tenant_id=1'),
         optionalAuthFetch('/api/master-catalog/admin/stats'),
+        optionalAuthFetch('/api/platform/admin/edit-mode'),
       ]);
 
       if (ordRes.status === 'fulfilled' && ordRes.value.ok) {
@@ -370,6 +395,11 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
           applicationsTotal: Number(cs.applicationsTotal || 0),
           recycleBinTotal: Number(cs.recycleBinTotal || 0),
         });
+      }
+
+      if (editModeRes.status === 'fulfilled' && editModeRes.value.ok) {
+        const em = await editModeRes.value.json();
+        setGlobalEditMode(Boolean(em.globalEditMode));
       }
     } catch (e) {
       setAccessError(e instanceof Error ? e.message : 'অ্যাক্সেস যাচাই ব্যর্থ');
@@ -478,11 +508,14 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
   }, [headerSearch]);
 
   const themeColors = useMemo(() => resolveBrandingColors(branding), [branding]);
-  const activeLogoUrl = branding?.logoUrl || branding?.appLogoUrl || '';
+  const activeLogoUrl =
+    branding?.logoUrl ||
+    branding?.appLogoUrl ||
+    '/assets/aistudio/WhatsApp_Image_2026-11-11_at_9.57.31_AM_a605ca95.jpeg';
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#020617] text-white flex items-center justify-center text-sm">
+      <div className="min-h-screen bg-[#F8FAFC] text-slate-800 flex items-center justify-center text-sm font-medium">
         নিরাপদ সুপার অ্যাডমিন পোর্টাল লোড হচ্ছে...
       </div>
     );
@@ -490,27 +523,26 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
 
   if (!fbUser || accessError) {
     return (
-      <div className="min-h-screen bg-[#020617] text-white flex items-center justify-center p-6">
-        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-8 max-w-md w-full text-center space-y-5 shadow-2xl">
-          <div
-            className="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center shadow-lg overflow-hidden bg-white/10"
-            style={!activeLogoUrl ? { background: `linear-gradient(135deg, ${themeColors.primary}, ${themeColors.secondary})` } : undefined}
-          >
+      <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex items-center justify-center p-6">
+        <div className="bg-white border border-slate-200 rounded-3xl p-8 max-w-md w-full text-center space-y-5 shadow-xl">
+          <div className="w-20 h-20 rounded-2xl mx-auto flex items-center justify-center shadow-sm overflow-hidden bg-slate-50 border border-slate-200 p-1">
             {activeLogoUrl ? (
-              <img src={activeLogoUrl} alt="Prachin Logo" className="w-full h-full object-contain bg-white p-1.5" />
+              <img src={activeLogoUrl} alt="Prachin Logo" className="w-full h-full object-contain rounded-xl" />
             ) : (
-              <Crown className="w-7 h-7 text-white" />
+              <Crown className="w-8 h-8" style={{ color: themeColors.primary }} />
             )}
           </div>
           <div className="space-y-1">
-            <h1 className="text-xl font-bold">প্রাচীন ৩৬০ • আমার বাজার কন্ট্রোল</h1>
-            <p className="text-[11px] font-semibold text-rose-300">অমিনিকেয়ার এআই • Super Admin</p>
-            <p className="text-xs text-slate-400">
+            <h1 className="text-xl font-bold text-slate-900">প্রাচীন ৩৬০ • আমার বাজার কন্ট্রোল</h1>
+            <p className="text-[11px] font-bold" style={{ color: themeColors.primary }}>
+              অমিনিকেয়ার এআই • Super Admin
+            </p>
+            <p className="text-xs text-slate-600">
               পৃথক ও সুরক্ষিত প্রশাসনিক ওয়েব পোর্টাল। প্রাচীন বাজার (কাস্টমার সাইটে) কোনো অ্যাডমিন অ্যাক্সেস নেই।
             </p>
           </div>
           {accessError && (
-            <div className="rounded-xl bg-rose-950/60 border border-rose-700 p-3 text-xs text-rose-200">
+            <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800 font-medium">
               {accessError}
             </div>
           )}
@@ -528,12 +560,12 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
               <button
                 type="button"
                 onClick={() => void logOut()}
-                className="w-full py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-sm font-bold transition"
+                className="w-full py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold transition"
               >
                 সাইন আউট করে অন্য অ্যাকাউন্টে প্রবেশ করুন
               </button>
             )}
-            <a href="/" className="text-xs text-slate-400 hover:text-white pt-2">
+            <a href="/" className="text-xs text-slate-500 hover:text-slate-900 pt-2 font-medium">
               কাস্টমার অ্যাপে ফিরে যান
             </a>
           </div>
@@ -549,42 +581,65 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
     .map((p) => p[0]?.toUpperCase() || '')
     .join('') || 'MS';
 
+  const donutColors = [
+    themeColors.primary || '#8E1B31',
+    '#0B7A62',
+    '#1668E3',
+    '#D97706',
+    '#7C3AED',
+    '#0EA5E9',
+  ];
+  const totalCatValue = categoryBreakdown.reduce(
+    (sum, c) => sum + (c.revenue > 0 ? c.revenue : c.productCount),
+    0,
+  );
+  const donutSegments = (() => {
+    let offset = 0;
+    return categoryBreakdown.map((item, idx) => {
+      const val = item.revenue > 0 ? item.revenue : item.productCount;
+      const pct = totalCatValue > 0 ? Math.round((val / totalCatValue) * 100) : 0;
+      const strokeDasharray = `${totalCatValue > 0 ? (val / totalCatValue) * 100 : 0} 100`;
+      const seg = {
+        ...item,
+        pct,
+        color: donutColors[idx % donutColors.length],
+        strokeDasharray,
+        strokeDashoffset: -offset,
+      };
+      offset += totalCatValue > 0 ? (val / totalCatValue) * 100 : 0;
+      return seg;
+    });
+  })();
+
   return (
-    <div className="min-h-screen bg-[#F4F5F7] text-slate-900 antialiased overflow-x-clip">
+    <div className="min-h-screen bg-[#F8FAFC] text-slate-900 antialiased overflow-x-clip">
       {/* Mobile Sidebar Overlay */}
       {sidebarOpen && (
         <div
           onClick={() => setSidebarOpen(false)}
-          className="fixed inset-0 bg-black/60 z-40 lg:hidden backdrop-blur-xs"
+          className="fixed inset-0 bg-slate-900/35 z-40 lg:hidden backdrop-blur-xs"
         />
       )}
 
-      {/* Fixed Dark Navy Sidebar */}
+      {/* Fixed Clean ALL-WHITE Sidebar */}
       <aside
-        className={`fixed top-0 left-0 z-50 h-screen w-72 bg-[#08163A] text-slate-200 flex flex-col transform transition-transform duration-300 ease-in-out shadow-2xl ${
+        className={`fixed top-0 left-0 z-50 h-screen w-72 bg-white border-r border-slate-200 text-slate-800 flex flex-col transform transition-transform duration-300 ease-in-out shadow-sm ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
         {/* Brand Header (Editable Logo from Super Admin Branding) */}
-        <div className="px-5 py-5 border-b border-slate-800/80 flex items-center justify-between">
+        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-white">
           <div className="flex items-center gap-3 min-w-0">
-            <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center shadow-lg shrink-0 overflow-hidden"
-              style={
-                activeLogoUrl
-                  ? { backgroundColor: '#ffffff' }
-                  : { background: `linear-gradient(135deg, ${themeColors.primary}, ${themeColors.secondary})` }
-              }
-            >
+            <div className="w-11 h-11 rounded-xl flex items-center justify-center shadow-xs shrink-0 overflow-hidden bg-slate-50 border border-slate-200">
               {activeLogoUrl ? (
-                <img src={activeLogoUrl} alt="Prachin Logo" className="w-full h-full object-contain p-1" />
+                <img src={activeLogoUrl} alt="Prachin Logo" className="w-full h-full object-cover" />
               ) : (
-                <Crown className="w-5 h-5 text-white" />
+                <Crown className="w-5 h-5" style={{ color: themeColors.primary }} />
               )}
             </div>
             <div className="leading-tight min-w-0">
-              <h1 className="font-bold text-white text-[15px] tracking-tight truncate">প্রাচীন ৩৬০</h1>
-              <p className="text-[11px] font-medium truncate" style={{ color: '#FDA4AF' }}>
+              <h1 className="font-bold text-slate-900 text-[15px] tracking-tight truncate">প্রাচীন ৩৬০</h1>
+              <p className="text-[11px] font-semibold truncate" style={{ color: themeColors.primary }}>
                 অমিনিকেয়ার এআই • Super Admin
               </p>
             </div>
@@ -592,17 +647,17 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
           <button
             type="button"
             onClick={() => setSidebarOpen(false)}
-            className="lg:hidden text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800"
+            className="lg:hidden text-slate-500 hover:text-slate-900 p-1.5 rounded-lg hover:bg-slate-100"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Navigation Menu (6 Categories, 9 Items) */}
-        <nav className="flex-1 overflow-y-auto p360-sidebar-scroll px-3 py-4 space-y-5 text-sm">
+        {/* Navigation Menu */}
+        <nav className="flex-1 overflow-y-auto p360-sidebar-scroll px-3 py-4 space-y-5 text-sm bg-white">
           {NAV_GROUPS.map((group) => (
             <div key={group.title}>
-              <p className="px-3 mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <p className="px-3 mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                 {group.title}
               </p>
               <div className="space-y-1">
@@ -614,35 +669,39 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
                       key={item.id}
                       type="button"
                       onClick={() => switchTab(item.id)}
-                      className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl font-medium text-[13px] transition-all text-left ${
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl font-semibold text-[13px] transition-all text-left ${
                         isActive
-                          ? 'text-white shadow-md'
-                          : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                          ? 'text-white shadow-sm'
+                          : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
                       }`}
                       style={isActive ? { backgroundColor: themeColors.primary } : undefined}
                     >
                       <span className="flex items-center gap-3 min-w-0">
-                        <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : item.iconClass}`} />
+                        <Icon
+                          className={`w-4 h-4 shrink-0 ${
+                            isActive ? 'text-white' : 'text-slate-500'
+                          }`}
+                        />
                         <span className="truncate">{item.label}</span>
                       </span>
                       {item.id === 'killswitch' && (
                         <span
                           className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold shrink-0 ${
                             serviceStatus.masterActive
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : 'bg-rose-500/30 text-rose-200'
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-rose-50 text-rose-700 border border-rose-200'
                           }`}
                         >
                           {serviceStatus.masterActive ? 'ON' : 'OFF'}
                         </span>
                       )}
                       {item.id === 'ai' && threads.length > 0 && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-rose-500 text-white font-bold shrink-0">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold shrink-0">
                           {threads.length}
                         </span>
                       )}
                       {item.id === 'orders' && pendingOrdersCount > 0 && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500 text-[#020617] font-bold shrink-0">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold shrink-0">
                           {pendingOrdersCount}
                         </span>
                       )}
@@ -655,27 +714,27 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
         </nav>
 
         {/* Bottom Store Link + Sign Out + AI Router Status Pill */}
-        <div className="p-4 border-t border-slate-800/80 space-y-3">
+        <div className="p-4 border-t border-slate-200 space-y-3 bg-slate-50/70">
           <div className="grid grid-cols-2 gap-2">
             <a
               href="/"
-              className="text-center py-2 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-[11px] font-semibold text-slate-300 transition border border-slate-800"
+              className="text-center py-2 px-2 rounded-xl bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 transition border border-slate-200"
             >
               কাস্টমার সাইট
             </a>
             <button
               type="button"
               onClick={() => void logOut()}
-              className="py-2 px-2 rounded-xl bg-slate-800 hover:bg-rose-900 text-[11px] font-semibold text-white flex items-center justify-center gap-1 transition"
+              className="py-2 px-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-[11px] font-bold text-rose-700 border border-rose-200 flex items-center justify-center gap-1 transition"
             >
               <LogOut className="w-3 h-3" /> সাইন আউট
             </button>
           </div>
-          <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-3 flex items-center gap-3">
-            <div className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+          <div className="bg-white border border-slate-200 rounded-xl p-3 flex items-center gap-3">
+            <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
             <div className="text-[11px] leading-snug min-w-0">
-              <p className="text-slate-200 font-semibold">এআই রাউটার: সক্রিয়</p>
-              <p className="text-slate-400 font-mono truncate">gemini-helium → 3.5-flash-lite</p>
+              <p className="text-slate-800 font-bold">এআই রাউটার: সক্রিয়</p>
+              <p className="text-slate-500 font-mono truncate">gemini-helium → 3.5-flash-lite</p>
             </div>
           </div>
         </div>
@@ -711,8 +770,41 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
               </div>
             </div>
 
-            {/* Right: Search, Bell, Profile */}
-            <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+            {/* Right: Edit Mode Pill, Search, Bell, Profile */}
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+              <button
+                type="button"
+                disabled={togglingEditMode}
+                onClick={() => {
+                  setTogglingEditMode(true);
+                  void optionalAuthFetch('/api/platform/admin/edit-mode', {
+                    method: 'PUT',
+                    body: JSON.stringify({ enabled: !globalEditMode }),
+                  })
+                    .then((r) => r.json())
+                    .then((d) => {
+                      setGlobalEditMode(Boolean(d.globalEditMode));
+                      showToast(
+                        d.globalEditMode
+                          ? 'Global Edit Mode: ON — কেবল সুপার অ্যাডমিনে ইনলাইন এডিট সক্রিয়।'
+                          : 'Global Edit Mode: OFF — এডিট লক করা হয়েছে।',
+                        'success',
+                      );
+                    })
+                    .catch(() => showToast('এডিট মোড পরিবর্তন ব্যর্থ', 'error'))
+                    .finally(() => setTogglingEditMode(false));
+                }}
+                className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border inline-flex items-center gap-1.5 transition ${
+                  globalEditMode
+                    ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
+                    : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+                }`}
+                title="সুপার অ্যাডমিন গ্লোবাল এডিট মোড"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>Edit Mode: {globalEditMode ? 'ON' : 'OFF'}</span>
+              </button>
+
               <div className="hidden md:block relative">
                 <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
@@ -759,7 +851,10 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
               </button>
 
               <div className="flex items-center gap-2.5 pl-2 border-l border-slate-200">
-                <div className="w-9 h-9 rounded-xl bg-[#020617] text-white flex items-center justify-center font-bold text-xs shadow-sm shrink-0">
+                <div
+                  className="w-9 h-9 rounded-xl text-white flex items-center justify-center font-bold text-xs shadow-sm shrink-0"
+                  style={{ backgroundColor: themeColors.primary }}
+                >
                   {adminInitials}
                 </div>
                 <div className="hidden sm:block leading-tight">
@@ -773,23 +868,23 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
 
         {/* Main Content Area */}
         <main className="flex-1 p-4 sm:p-6 space-y-6 max-w-[1440px] w-full mx-auto min-w-0">
-          {/* ==================== TAB 1: OVERVIEW ==================== */}
+          {/* ==================== TAB 1: OVERVIEW (CRISP ALL-WHITE COMMAND CENTER) ==================== */}
           {activeTab === 'overview' && (
             <section className="space-y-6 p360-admin-fade">
-              {/* Welcome Banner */}
-              <div
-                className="rounded-2xl p-5 sm:p-6 text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4"
-                style={{
-                  background: `linear-gradient(110deg, #020617 0%, ${themeColors.secondary} 62%, ${themeColors.primary} 100%)`,
-                }}
-              >
+              {/* Top Bright White Control Header Strip */}
+              <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                  <span className="inline-block text-[11px] font-semibold bg-white/15 px-2.5 py-0.5 rounded-full mb-2">
-                    লাইভ কমান্ড সেন্টার • {todayDateBn}
-                  </span>
-                  <h2 className="text-xl sm:text-2xl font-bold">স্বাগতম, প্রাচীন ৩৬০ অমিনিকেয়ার এআই</h2>
-                  <p className="text-xs sm:text-sm text-slate-200 mt-1">
-                    সকল কাস্টমার অ্যাপ সার্ভিস, লোগো, থিম কালার, অটো চ্যাটবট, কুরিয়ার এবং রেন্টাল সিস্টেম এখান থেকে নিয়ন্ত্রণ করুন।
+                  <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> লাইভ কমান্ড সেন্টার • {todayDateBn}
+                    </span>
+                    <span className="text-[11px] font-semibold text-slate-500">
+                      মোট {catalogStats.servicesPublished}টি প্রকাশিত সার্ভিস
+                    </span>
+                  </div>
+                  <h2 className="text-xl sm:text-2xl font-bold text-slate-900">স্বাগতম, প্রাচীন ৩৬০ অমিনিকেয়ার এআই</h2>
+                  <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                    সকল কাস্টমার অ্যাপ সার্ভিস, ক্যাটাগরি, ল্যান্ডিং পেজ, অর্ডার ও ব্র্যান্ডিং এখান থেকে রিয়েল ডাটাবেসে পরিচালনা করুন।
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2 shrink-0">
@@ -799,253 +894,546 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
                       setSecSub('branding');
                       switchTab('security');
                     }}
-                    className="px-4 py-2 rounded-xl bg-white text-[#020617] text-xs font-bold hover:bg-slate-100 transition shadow-sm flex items-center gap-2"
+                    className="px-4 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-xs font-bold hover:bg-slate-100 transition flex items-center gap-2"
                   >
-                    <Palette className="w-3.5 h-3.5" style={{ color: themeColors.primary }} /> লোগো ও কালার
+                    <Palette className="w-3.5 h-3.5" style={{ color: themeColors.primary }} /> লোগো ও ৭+ কালার
                   </button>
                   <button
                     type="button"
                     onClick={() => switchTab('killswitch')}
-                    className="px-4 py-2 rounded-xl bg-white/15 border border-white/25 text-white text-xs font-bold hover:bg-white/25 transition shadow-sm flex items-center gap-2"
+                    className="px-4 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold hover:bg-rose-100 transition flex items-center gap-2"
                   >
                     <Power className="w-3.5 h-3.5" /> কিল সুইচ
                   </button>
                   <button
                     type="button"
-                    onClick={() => switchTab('ai')}
-                    className="px-4 py-2 rounded-xl text-white text-xs font-bold hover:opacity-90 transition shadow-sm flex items-center gap-2"
-                    style={{ backgroundColor: themeColors.accent }}
+                    onClick={() =>
+                      void loadDashboardData().then(() =>
+                        showToast('সকল ড্যাশবোর্ড পরিসংখ্যান ডাটাবেস থেকে সিঙ্ক হয়েছে।', 'success'),
+                      )
+                    }
+                    disabled={syncing}
+                    className="px-4 py-2 rounded-xl text-white text-xs font-bold hover:opacity-90 transition shadow-xs flex items-center gap-2 disabled:opacity-60"
+                    style={{ backgroundColor: themeColors.primary }}
                   >
-                    <Sparkles className="w-3.5 h-3.5" /> এআই ইনবক্স ও পোস্ট
+                    <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} /> লাইভ সিঙ্ক
                   </button>
                 </div>
               </div>
 
-              {/* 4 Real KPI Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-                <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-100 flex items-center justify-between gap-3">
+              {/* 5 Real DB KPI Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3.5">
+                <div className="bg-white rounded-2xl p-4 shadow-xs border border-slate-200 flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-xs font-medium text-slate-500">মোট অর্ডার ও বিক্রি</p>
+                    <p className="text-[11px] font-semibold text-slate-500">মোট ব্যবহারকারী</p>
                     <h3 className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">
-                      {overview?.ordersTotal ?? ordersList.length}টি
-                    </h3>
-                    <p className="text-[11px] text-emerald-600 font-semibold mt-1 truncate">
-                      ৳{(overview?.ordersRevenue ?? 0).toLocaleString('en-US')} • আজ {todayOrdersCount}টি
-                    </p>
-                  </div>
-                  <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-                    <ShoppingBag className="w-6 h-6" />
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-100 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-xs font-medium text-slate-500">লাইভ চ্যাটবট থ্রেড</p>
-                    <h3 className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">
-                      {threads.length}টি
-                    </h3>
-                    <p className="text-[11px] text-sky-600 font-semibold mt-1 truncate">
-                      মোট {totalMessagesCount}টি মেসেজ সংরক্ষিত
-                    </p>
-                  </div>
-                  <div className="w-12 h-12 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
-                    <MessageSquare className="w-6 h-6" />
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-100 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-xs font-medium text-slate-500">ইউজার ও ভেন্ডর</p>
-                    <h3 className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">
-                      {overview?.usersTotal ?? 0} জন
+                      {(overview?.usersTotal ?? 0).toLocaleString('en-US')}
                     </h3>
                     <p className="text-[11px] text-purple-600 font-semibold mt-1 truncate">
-                      {overview?.vendorsTotal ?? 0} ভেন্ডর • {overview?.pendingWithdrawalsCount ?? 0} পেআউট পেন্ডিং
+                      {overview?.vendorsTotal ?? 0} ভেন্ডর শপ
                     </p>
                   </div>
-                  <div className="w-12 h-12 rounded-2xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
-                    <Users className="w-6 h-6" />
+                  <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
+                    <Users className="w-5 h-5" />
                   </div>
                 </div>
 
-                <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-100 flex items-center justify-between gap-3">
+                <div className="bg-white rounded-2xl p-4 shadow-xs border border-slate-200 flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-xs font-medium text-slate-500">এআই রাউটার স্ট্যাটাস</p>
-                    <h3 className="text-lg font-extrabold text-emerald-600 mt-1">
-                      {serviceStatus.chatbotActive ? 'Router Active' : 'Chatbot Paused'}
+                    <p className="text-[11px] font-semibold text-slate-500">মোট অর্ডার</p>
+                    <h3 className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">
+                      {(overview?.ordersTotal ?? ordersList.length).toLocaleString('en-US')}
                     </h3>
-                    <p className="text-[11px] text-slate-500 font-mono mt-1 truncate">
-                      gemini-helium (Primary)
+                    <p className="text-[11px] text-emerald-600 font-semibold mt-1 truncate">
+                      আজ {todayOrdersCount}টি • পেন্ডিং {pendingOrdersCount}টি
                     </p>
                   </div>
-                  <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                    <Cpu className="w-6 h-6" />
+                  <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                    <ShoppingBag className="w-5 h-5" />
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-2xl p-4 shadow-xs border border-slate-200 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold text-slate-500">প্রকাশিত পণ্য ও সেবা</p>
+                    <h3 className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">
+                      {overview?.productsPublished ?? 0} / {catalogStats.servicesPublished}
+                    </h3>
+                    <p className="text-[11px] text-amber-600 font-semibold mt-1 truncate">
+                      মোট {overview?.productsTotal ?? 0} পণ্য • {catalogStats.categoriesTotal} বিভাগ
+                    </p>
+                  </div>
+                  <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                    <Boxes className="w-5 h-5" />
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-2xl p-4 shadow-xs border border-slate-200 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold text-slate-500">ডাক্তার ও স্বাস্থ্য</p>
+                    <h3 className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">
+                      {overview?.doctorsTotal ?? 0} জন
+                    </h3>
+                    <p className="text-[11px] text-sky-600 font-semibold mt-1 truncate">
+                      {overview?.healthConditionsTotal ?? 200}টি রোগের গাইড
+                    </p>
+                  </div>
+                  <div className="w-10 h-10 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+                    <Stethoscope className="w-5 h-5" />
+                  </div>
+                </div>
+
+                <div className="col-span-2 sm:col-span-1 bg-white rounded-2xl p-4 shadow-xs border border-slate-200 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold text-slate-500">মোট বিক্রয়</p>
+                    <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-1 tabular-nums font-mono">
+                      ৳{(overview?.ordersRevenue ?? 0).toLocaleString('en-US')}
+                    </h3>
+                    <p className="text-[11px] text-rose-600 font-semibold mt-1 truncate">
+                      উত্তোলন বাকি {overview?.pendingWithdrawalsCount ?? 0}টি
+                    </p>
+                  </div>
+                  <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                    <Wallet className="w-5 h-5" />
                   </div>
                 </div>
               </div>
 
-              {/* Mini Chart & Quick Action Panel */}
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-                <div className="lg:col-span-2 bg-white rounded-2xl p-5 shadow-sm border border-slate-100">
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
-                    <div>
-                      <h3 className="font-bold text-slate-800">দৈনিক অর্ডার ও চ্যাটবট মেসেজ ট্রেন্ড</h3>
-                      <p className="text-xs text-slate-500">গত ৭ দিনের রিয়েল ডাটাবেস পরিসংখ্যান</p>
-                    </div>
-                    <div className="flex items-center gap-4 text-xs">
-                      <span className="flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-sm bg-[#8E1B31]" /> অর্ডার ({ordersList.length})
-                      </span>
-                      <span className="flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-sm bg-sky-500" /> চ্যাটবট ({totalMessagesCount})
-                      </span>
-                    </div>
-                  </div>
-                  <div className="h-52 flex items-end justify-between gap-2 sm:gap-4 pt-4 px-2 border-b border-slate-200">
-                    {chartData.map((d, idx) => (
-                      <div key={`${d.label}-${idx}`} className="flex-1 flex items-end justify-center gap-1 h-full">
-                        <div
-                          className="w-3 sm:w-5 bg-[#8E1B31] rounded-t-md transition-all hover:opacity-80"
-                          style={{ height: `${Math.max(4, (d.orders / chartMax) * 100)}%` }}
-                          title={`${d.label} — অর্ডার: ${d.orders}`}
-                        />
-                        <div
-                          className="w-3 sm:w-5 bg-sky-500 rounded-t-md transition-all hover:opacity-80"
-                          style={{ height: `${Math.max(4, (d.msgs / chartMax) * 100)}%` }}
-                          title={`${d.label} — মেসেজ: ${d.msgs}`}
-                        />
+              {/* Center Command Grid: Left (AI Assistant + Bar Chart + Donut Breakdown) | Right (AI Agents + System Alerts + Recent Orders) */}
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+                {/* Left 8 Cols */}
+                <div className="xl:col-span-8 space-y-5 min-w-0">
+                  {/* Prachin AI Assistant White Card */}
+                  <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-xs space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-3.5">
+                        <div className="w-12 h-12 rounded-2xl bg-sky-50 border border-sky-200 text-sky-600 flex items-center justify-center shrink-0">
+                          <Bot className="w-6 h-6" />
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h3 className="text-base sm:text-lg font-bold text-slate-900">Prachin AI Assistant</h3>
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
+                              {serviceStatus.chatbotActive ? 'AI সক্রিয়' : 'বিরত'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-600 mt-0.5">
+                            আপনার সম্পূর্ণ ব্যবসা, প্রোডাক্ট, সার্ভিস ক্যাটালগ, মার্কেটিং ও ইনবক্স পরিচালনার স্মার্ট সহকারী
+                          </p>
+                        </div>
                       </div>
-                    ))}
-                  </div>
-                  <div className="flex justify-between px-2 pt-2 text-[11px] text-slate-500 font-medium">
-                    {chartData.map((d, idx) => (
-                      <span key={`${d.label}-lbl-${idx}`} className="flex-1 text-center">
-                        {d.label}
-                      </span>
-                    ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAiSub('inbox_post');
+                          switchTab('ai');
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold shrink-0 transition"
+                      >
+                        এআই চ্যাট ও পোস্ট বক্স →
+                      </button>
+                    </div>
+
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const q = aiCommandInput.trim().toLowerCase();
+                        if (!q) {
+                          setAiSub('inbox_post');
+                          switchTab('ai');
+                          return;
+                        }
+                        if (q.includes('অর্ডার') || q.includes('রিপোর্ট')) switchTab('orders');
+                        else if (q.includes('পণ্য') || q.includes('প্রোডাক্ট')) {
+                          setInvSub('inventory');
+                          switchTab('inventory');
+                        } else if (q.includes('ল্যান্ডিং')) {
+                          setInvSub('landing_pages');
+                          switchTab('inventory');
+                        } else {
+                          setAiSub('inbox_post');
+                          switchTab('ai');
+                        }
+                        setAiCommandInput('');
+                      }}
+                      className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl p-1.5"
+                    >
+                      <Sparkles className="w-4 h-4 text-sky-600 ml-2 shrink-0" />
+                      <input
+                        type="text"
+                        value={aiCommandInput}
+                        onChange={(e) => setAiCommandInput(e.target.value)}
+                        placeholder="লিখুন: নতুন প্রোডাক্ট যোগ, অর্ডার রিপোর্ট, বা ল্যান্ডিং পেজ তৈরি..."
+                        className="flex-1 min-w-0 bg-transparent px-2 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="px-4 py-1.5 rounded-lg text-white text-xs font-bold shrink-0"
+                        style={{ backgroundColor: themeColors.primary }}
+                      >
+                        চালান
+                      </button>
+                    </form>
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => switchTab('orders')}
+                        className="px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700"
+                      >
+                        রিপোর্ট দেখাও
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInvSub('inventory');
+                          switchTab('inventory');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700"
+                      >
+                        নতুন প্রোডাক্ট যোগ
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInvSub('landing_pages');
+                          switchTab('inventory');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700"
+                      >
+                        ল্যান্ডিং পেজ তৈরি
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAiSub('inbox_post');
+                          switchTab('ai');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700"
+                      >
+                        মার্কেটিং পরিকল্পনা
+                      </button>
+                    </div>
                   </div>
 
-                  {/* Secondary real platform snapshot strip */}
-                  <div className="mt-5 pt-4 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                    <div className="rounded-xl bg-slate-50 p-2.5">
-                      <p className="text-[11px] text-slate-500">পণ্য (Published)</p>
-                      <p className="font-bold text-slate-900 mt-0.5 tabular-nums">
-                        {overview?.productsPublished ?? 0} / {overview?.productsTotal ?? 0}
-                      </p>
+                  {/* Two Analytics Cards Side-by-Side (7-Day Bar Trend + Category Breakdown SVG Donut) */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    {/* 7-Day Real Bar Chart */}
+                    <div className="bg-white rounded-2xl p-5 shadow-xs border border-slate-200">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <div>
+                          <h3 className="font-bold text-slate-900 text-sm">বিক্রয় ও অর্ডার ট্রেন্ড (৭ দিন)</h3>
+                          <p className="text-[11px] text-slate-500">রিয়েল ডাটাবেস পরিসংখ্যান</p>
+                        </div>
+                        <div className="flex items-center gap-3 text-[11px]">
+                          <span className="flex items-center gap-1">
+                            <span className="w-2.5 h-2.5 rounded-sm bg-[#0B7A62]" /> অর্ডার ({ordersList.length})
+                          </span>
+                          <span className="flex items-center gap-1">
+                            <span className="w-2.5 h-2.5 rounded-sm bg-sky-500" /> মেসেজ ({totalMessagesCount})
+                          </span>
+                        </div>
+                      </div>
+                      <div className="h-44 flex items-end justify-between gap-2 pt-4 px-1 border-b border-slate-200">
+                        {chartData.map((d, idx) => (
+                          <div key={`${d.label}-${idx}`} className="flex-1 flex items-end justify-center gap-1 h-full">
+                            <div
+                              className="w-2.5 sm:w-3.5 bg-[#0B7A62] rounded-t-md transition-all hover:opacity-80"
+                              style={{ height: `${Math.max(5, (d.orders / chartMax) * 100)}%` }}
+                              title={`${d.label} — অর্ডার: ${d.orders}`}
+                            />
+                            <div
+                              className="w-2.5 sm:w-3.5 bg-sky-500 rounded-t-md transition-all hover:opacity-80"
+                              style={{ height: `${Math.max(5, (d.msgs / chartMax) * 100)}%` }}
+                              title={`${d.label} — মেসেজ: ${d.msgs}`}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex justify-between px-1 pt-2 text-[11px] text-slate-500 font-medium">
+                        {chartData.map((d, idx) => (
+                          <span key={`${d.label}-lbl-${idx}`} className="flex-1 text-center">
+                            {d.label}
+                          </span>
+                        ))}
+                      </div>
                     </div>
-                    <div className="rounded-xl bg-slate-50 p-2.5">
-                      <p className="text-[11px] text-slate-500">স্বাস্থ্য লাইব্রেরি</p>
-                      <p className="font-bold text-slate-900 mt-0.5 tabular-nums">
-                        {overview?.healthConditionsTotal ?? 200} টি
-                      </p>
-                    </div>
-                    <div className="rounded-xl bg-slate-50 p-2.5">
-                      <p className="text-[11px] text-slate-500">ডাক্তার ডিরেক্টরি</p>
-                      <p className="font-bold text-slate-900 mt-0.5 tabular-nums">
-                        {overview?.doctorsTotal ?? 0} জন
-                      </p>
-                    </div>
-                    <div className="rounded-xl bg-slate-50 p-2.5">
-                      <p className="text-[11px] text-slate-500">ফিচার ফ্ল্যাগ চালু</p>
-                      <p className="font-bold text-slate-900 mt-0.5 tabular-nums">
-                        {overview?.featuresEnabled ?? 0} / {overview?.featuresTotal ?? 0}
-                      </p>
+
+                    {/* Real Category Breakdown SVG Donut Chart */}
+                    <div className="bg-white rounded-2xl p-5 shadow-xs border border-slate-200 flex flex-col justify-between">
+                      <div>
+                        <h3 className="font-bold text-slate-900 text-sm">বিক্রয় ও পণ্য বিভাগ</h3>
+                        <p className="text-[11px] text-slate-500">ডাটাবেস ক্যাটাগরি অনুযায়ী বিভাজন</p>
+                      </div>
+
+                      {donutSegments.length === 0 ? (
+                        <div className="py-10 text-center text-xs text-slate-400">
+                          এখনও কোনো ক্যাটাগরি ডাটা যুক্ত হয়নি
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-4 my-3">
+                          <div className="relative w-32 h-32 shrink-0">
+                            <svg viewBox="0 0 42 42" className="w-full h-full -rotate-90">
+                              <circle cx="21" cy="21" r="15.9155" fill="transparent" stroke="#F1F5F9" strokeWidth="6" />
+                              {donutSegments.map((seg) => (
+                                <circle
+                                  key={seg.category}
+                                  cx="21"
+                                  cy="21"
+                                  r="15.9155"
+                                  fill="transparent"
+                                  stroke={seg.color}
+                                  strokeWidth="6"
+                                  strokeDasharray={seg.strokeDasharray}
+                                  strokeDashoffset={seg.strokeDashoffset}
+                                />
+                              ))}
+                            </svg>
+                            <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+                              <span className="text-xs font-extrabold font-mono text-slate-900">
+                                ৳{(overview?.ordersRevenue ?? 0).toLocaleString('en-US')}
+                              </span>
+                              <span className="text-[10px] text-slate-500">মোট বিক্রয়</span>
+                            </div>
+                          </div>
+
+                          <div className="flex-1 min-w-0 space-y-1.5 text-xs">
+                            {donutSegments.map((seg) => (
+                              <div key={seg.category} className="flex items-center justify-between gap-2">
+                                <span className="flex items-center gap-1.5 min-w-0">
+                                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: seg.color }} />
+                                  <span className="truncate text-slate-700 font-medium">{seg.category}</span>
+                                </span>
+                                <span className="font-mono font-bold text-slate-900 shrink-0">{seg.pct}%</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
 
-                {/* Quick Action Panel */}
-                <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-100 flex flex-col">
-                  <h3 className="font-bold text-slate-800 mb-1">কুইক অ্যাকশন প্যানেল</h3>
-                  <p className="text-xs text-slate-500 mb-4">এক ক্লিকে জরুরি কমান্ড পরিচালনা করুন</p>
-                  <div className="space-y-2.5 flex-1">
-                    <button
-                      type="button"
-                      onClick={() => switchTab('killswitch')}
-                      className="w-full flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:border-[#8E1B31]/40 hover:bg-rose-50/40 transition text-left"
-                    >
-                      <span className="flex items-center gap-3 text-sm font-semibold text-slate-800">
-                        <span className="w-8 h-8 rounded-lg bg-rose-100 text-[#8E1B31] flex items-center justify-center shrink-0">
-                          <Power className="w-4 h-4" />
-                        </span>
-                        মাস্টার কিল সুইচ
-                      </span>
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                          serviceStatus.masterActive
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : 'bg-rose-100 text-rose-700'
-                        }`}
+                {/* Right 4 Cols: AI Agents, Real System Alerts, Recent Orders */}
+                <div className="xl:col-span-4 space-y-5 min-w-0">
+                  {/* AI Agents Status */}
+                  <div className="bg-white rounded-2xl p-5 shadow-xs border border-slate-200 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-bold text-slate-900 text-sm">AI এজেন্টসমূহ</h3>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAiSub('inbox_post');
+                          switchTab('ai');
+                        }}
+                        className="text-xs font-bold hover:underline"
+                        style={{ color: themeColors.primary }}
                       >
-                        {serviceStatus.masterActive ? 'সক্রিয়' : 'কিল সুইচ'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAiSub('inbox_post');
-                        switchTab('ai');
-                      }}
-                      className="w-full flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:border-sky-300 hover:bg-sky-50/40 transition text-left"
-                    >
-                      <span className="flex items-center gap-3 text-sm font-semibold text-slate-800">
-                        <span className="w-8 h-8 rounded-lg bg-sky-100 text-sky-600 flex items-center justify-center shrink-0">
-                          <MessageCircle className="w-4 h-4" />
-                        </span>
-                        হোয়াটসঅ্যাপ এআই কমান্ড
-                      </span>
-                      <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => switchTab('orders')}
-                      className="w-full flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:border-amber-300 hover:bg-amber-50/40 transition text-left"
-                    >
-                      <span className="flex items-center gap-3 text-sm font-semibold text-slate-800">
-                        <span className="w-8 h-8 rounded-lg bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
-                          <Truck className="w-4 h-4" />
-                        </span>
-                        কুরিয়ার পার্সেল বুকিং
-                      </span>
-                      <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={syncing}
-                      onClick={() =>
-                        void loadDashboardData().then(() =>
-                          showToast('ড্যাশবোর্ড, অর্ডার ও সার্ভিস স্ট্যাটাস সফলভাবে সিঙ্ক হয়েছে।', 'success'),
-                        )
-                      }
-                      className="w-full flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/40 transition text-left disabled:opacity-60"
-                    >
-                      <span className="flex items-center gap-3 text-sm font-semibold text-slate-800">
-                        <span className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
-                          <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
-                        </span>
-                        ডোমেইন ও লেজার সিঙ্ক
-                      </span>
-                      <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    </button>
+                        সব দেখুন →
+                      </button>
+                    </div>
+                    <div className="space-y-2">
+                      {[
+                        { title: 'Doctor AI', sub: 'স্বাস্থ্য তথ্য ও নির্দেশিকা', tone: 'bg-sky-50 text-sky-600' },
+                        { title: 'Formula AI', sub: 'ভেষজ ও সাপ্লিমেন্ট তথ্য', tone: 'bg-emerald-50 text-emerald-600' },
+                        { title: 'Marketing AI', sub: 'ল্যান্ডিং পেজ ও পোস্ট তৈরি', tone: 'bg-rose-50 text-rose-600' },
+                        { title: 'Support AI', sub: 'লাইভ কাস্টমার ইনবক্স', tone: 'bg-indigo-50 text-indigo-600' },
+                      ].map((ag) => (
+                        <button
+                          key={ag.title}
+                          type="button"
+                          onClick={() => {
+                            setAiSub('inbox_post');
+                            switchTab('ai');
+                          }}
+                          className="w-full flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/70 text-left transition"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${ag.tone}`}>
+                              <Cpu className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-slate-900 truncate">{ag.title}</p>
+                              <p className="text-[11px] text-slate-500 truncate">{ag.sub}</p>
+                            </div>
+                          </div>
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${serviceStatus.chatbotActive ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+                        </button>
+                      ))}
+                    </div>
                   </div>
+
+                  {/* 100% Real DB System Alerts */}
+                  <div className="bg-white rounded-2xl p-5 shadow-xs border border-slate-200 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
+                        <AlertTriangle className="w-4 h-4 text-amber-500" /> সিস্টেম অ্যালার্ট
+                      </h3>
+                      <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold font-mono">
+                        {lowStockProducts.length + (pendingOrdersCount > 0 ? 1 : 0) + ((overview?.pendingAppointmentsCount ?? 0) > 0 ? 1 : 0)}টি
+                      </span>
+                    </div>
+                    <div className="space-y-2 text-xs">
+                      {lowStockProducts.slice(0, 3).map((lp) => (
+                        <button
+                          key={lp.id}
+                          type="button"
+                          onClick={() => {
+                            setInvSub('inventory');
+                            switchTab('inventory');
+                          }}
+                          className="w-full text-left p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 text-amber-900 hover:bg-amber-50 flex items-center justify-between gap-2"
+                        >
+                          <span className="truncate font-semibold">স্টক কম: {lp.name}</span>
+                          <span className="font-mono font-bold shrink-0">{lp.stock} পিস</span>
+                        </button>
+                      ))}
+                      {pendingOrdersCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => switchTab('orders')}
+                          className="w-full text-left p-2.5 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 hover:bg-sky-100/60 flex items-center justify-between gap-2"
+                        >
+                          <span className="font-semibold">নতুন অর্ডার প্রক্রিয়াধীন</span>
+                          <span className="font-mono font-bold">{pendingOrdersCount}টি</span>
+                        </button>
+                      )}
+                      {(overview?.pendingAppointmentsCount ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => switchTab('health')}
+                          className="w-full text-left p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-center justify-between gap-2"
+                        >
+                          <span className="font-semibold">টেলিমেডিসিন অ্যাপয়েন্টমেন্ট অপেক্ষমাণ</span>
+                          <span className="font-mono font-bold">{overview?.pendingAppointmentsCount}টি</span>
+                        </button>
+                      )}
+                      {lowStockProducts.length === 0 && pendingOrdersCount === 0 && (overview?.pendingAppointmentsCount ?? 0) === 0 && (
+                        <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-emerald-800 text-center font-medium">
+                          সব স্টক ও অর্ডার স্বাভাবিক অবস্থায় আছে।
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Real Recent Orders */}
+                  <div className="bg-white rounded-2xl p-5 shadow-xs border border-slate-200 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-bold text-slate-900 text-sm">সাম্প্রতিক অর্ডার</h3>
+                      <button
+                        type="button"
+                        onClick={() => switchTab('orders')}
+                        className="text-xs font-bold hover:underline"
+                        style={{ color: themeColors.primary }}
+                      >
+                        সব দেখুন →
+                      </button>
+                    </div>
+                    {ordersList.length === 0 ? (
+                      <p className="text-xs text-slate-400 text-center py-4">এখনো কোনো অর্ডার আসেনি</p>
+                    ) : (
+                      <div className="space-y-2 text-xs">
+                        {ordersList.slice(0, 4).map((o) => (
+                          <button
+                            key={o.id}
+                            type="button"
+                            onClick={() => switchTab('orders')}
+                            className="w-full flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/80 text-left"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-mono font-bold text-slate-900 truncate">#{o.orderCode}</p>
+                              <p className="text-[11px] text-slate-500 truncate">{o.customerName || o.productName}</p>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <p className="font-mono font-bold text-slate-900">৳{o.totalPrice}</p>
+                              <span className="inline-block text-[10px] px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 font-bold">
+                                {o.status}
+                              </span>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Bottom Quick Actions Bar */}
+              <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs space-y-3">
+                <h3 className="text-sm font-bold text-slate-900">দ্রুত কার্যক্রম (Quick Actions)</h3>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInvSub('inventory');
+                      switchTab('inventory');
+                    }}
+                    className="p-3.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 flex flex-col items-center gap-1.5 transition"
+                  >
+                    <ShoppingBag className="w-5 h-5 text-emerald-600" />
+                    <span>নতুন প্রোডাক্ট যোগ</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchTab('services')}
+                    className="p-3.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 flex flex-col items-center gap-1.5 transition"
+                  >
+                    <Layers className="w-5 h-5 text-sky-600" />
+                    <span>নতুন সার্ভিস যোগ</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInvSub('landing_pages');
+                      switchTab('inventory');
+                    }}
+                    className="p-3.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 flex flex-col items-center gap-1.5 transition"
+                  >
+                    <Link2 className="w-5 h-5 text-indigo-600" />
+                    <span>ল্যান্ডিং পেজ বিল্ডার</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchTab('orders')}
+                    className="p-3.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 flex flex-col items-center gap-1.5 transition"
+                  >
+                    <Truck className="w-5 h-5 text-amber-600" />
+                    <span>অর্ডার ও কুরিয়ার</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchTab('killswitch')}
+                    className="p-3.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-900 flex flex-col items-center gap-1.5 transition"
+                  >
+                    <Power className="w-5 h-5 text-rose-600" />
+                    <span>কিল সুইচ ও আইকন</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSecSub('branding');
+                      switchTab('security');
+                    }}
+                    className="p-3.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-900 flex flex-col items-center gap-1.5 transition"
+                  >
+                    <Palette className="w-5 h-5 text-slate-700" />
+                    <span>সিস্টেম ও ব্র্যান্ডিং</span>
+                  </button>
                 </div>
               </div>
 
               {/* Live Master Catalog Summary Strip (Categories, Services, Applications, Recycle Bin) */}
-              <div className="bg-white border border-slate-200 rounded-xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
+              <div className="bg-white border border-slate-200 rounded-2xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 shadow-xs overflow-hidden">
                 <button
                   type="button"
                   onClick={() => switchTab('categories')}
                   className="p-4 text-left hover:bg-slate-50 transition-colors"
                 >
-                  <p className="text-xs text-slate-500">মাস্টার ক্যাটাগরি</p>
+                  <p className="text-xs text-slate-500 font-medium">মাস্টার ক্যাটাগরি</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
                     {catalogStats.categoriesTotal}
                   </p>
-                  <p className="text-[11px] text-[#1668E3] font-medium mt-0.5 tabular-nums">
+                  <p className="text-[11px] text-[#1668E3] font-semibold mt-0.5 tabular-nums">
                     {catalogStats.subcategoriesTotal} সাবক্যাটাগরি →
                   </p>
                 </button>
@@ -1058,11 +1446,11 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
                   }}
                   className="p-4 text-left hover:bg-slate-50 transition-colors"
                 >
-                  <p className="text-xs text-slate-500">সার্ভিস (প্রকাশিত / মোট)</p>
+                  <p className="text-xs text-slate-500 font-medium">সার্ভিস (প্রকাশিত / মোট)</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
                     {catalogStats.servicesPublished} / {catalogStats.servicesTotal}
                   </p>
-                  <p className="text-[11px] text-[#1668E3] font-medium mt-0.5">
+                  <p className="text-[11px] text-[#1668E3] font-semibold mt-0.5">
                     মিডিয়া ও AI সিঙ্ক পরিচালনা →
                   </p>
                 </button>
@@ -1071,11 +1459,11 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
                   onClick={() => switchTab('applications')}
                   className="p-4 text-left hover:bg-slate-50 transition-colors"
                 >
-                  <p className="text-xs text-slate-500">সার্ভিস আবেদন</p>
+                  <p className="text-xs text-slate-500 font-medium">সার্ভিস আবেদন</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
                     {catalogStats.applicationsTotal}
                   </p>
-                  <p className="text-[11px] text-[#1668E3] font-medium mt-0.5">
+                  <p className="text-[11px] text-[#1668E3] font-semibold mt-0.5">
                     ট্র্যাকিং ও অনুমোদন →
                   </p>
                 </button>
@@ -1084,11 +1472,11 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
                   onClick={() => switchTab('recycle_bin')}
                   className="p-4 text-left hover:bg-slate-50 transition-colors"
                 >
-                  <p className="text-xs text-slate-500">রিসাইকেল বিন (৩০ দিন)</p>
+                  <p className="text-xs text-slate-500 font-medium">রিসাইকেল বিন (৩০ দিন)</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
                     {catalogStats.recycleBinTotal}
                   </p>
-                  <p className="text-[11px] text-rose-600 font-medium mt-0.5">
+                  <p className="text-[11px] text-rose-600 font-semibold mt-0.5">
                     পুনরুদ্ধার বা স্থায়ী মোছা →
                   </p>
                 </button>
@@ -1232,7 +1620,7 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
                             className="w-full text-left border border-slate-100 hover:border-[#8E1B31]/30 rounded-2xl p-3.5 bg-slate-50/50 hover:bg-rose-50/20 transition"
                           >
                             <div className="flex items-center justify-between gap-2 mb-1.5">
-                              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#020617]">
+                              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900">
                                 <Bot className="w-3.5 h-3.5 text-[#8E1B31]" />
                                 {t.customer_label || 'কাস্টমার'}
                               </span>
@@ -1314,10 +1702,12 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
               <div className="flex flex-wrap gap-2">
                 {(
                   [
-                    ['ledgers', '৬টি ইমিউটেবল লেজার'],
+                    ['ledgers', '১১টি ইমিউটেবল লেজার'],
+                    ['points_treasury', 'পয়েন্ট, উপস্থিতি ও ট্রেজারি'],
                     ['wallet', 'ডিজিটাল ওয়ালেট সমন্বয়'],
                     ['referrals', 'রেফারেল ও কমিশন'],
-                    ['withdrawals', 'উত্তোলন ও পেআউট'],
+                    ['withdrawals', 'উত্তোলন ও সেটেলমেন্ট'],
+                    ['payroll', 'গোপনীয় বেতন (Payroll)'],
                   ] as Array<[FinanceSubTab, string]>
                 ).map(([id, label]) => (
                   <button
@@ -1345,6 +1735,8 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
                 {(
                   [
                     ['saas', 'মাল্টি-টেন্যান্ট SaaS হাব'],
+                    ['hierarchy', 'মালিকানা, পদবি ও হায়ারার্কি'],
+                    ['unit_hub', 'ইউনিট অ্যাডমিন ও ১:১ AI'],
                     ['crm', 'কাস্টমার ও ভেন্ডর CRM'],
                     ['unified', 'টেন্যান্ট ও আর্কাইভ কন্ট্রোল'],
                   ] as Array<[RentalsSubTab, string]>
@@ -1366,6 +1758,8 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
               {rentSub === 'saas' && (
                 <SaasHub guestId="admin" isSignedIn={Boolean(fbUser)} onRequireSignIn={() => signInWithGoogle()} />
               )}
+              {rentSub === 'hierarchy' && <OrgHierarchyAdminPanel onToast={showToast} />}
+              {rentSub === 'unit_hub' && <UnitAdminHubPanel mode="super_admin" onToast={showToast} />}
               {rentSub === 'crm' && (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                   <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto shadow-sm">
@@ -1468,6 +1862,17 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
             </section>
           )}
 
+          {/* ==================== UNIVERSAL GLOBAL CONTENT EDITOR ==================== */}
+          {activeTab === 'content_editor' && (
+            <section className="p360-admin-fade">
+              <GlobalContentEditorPanel
+                globalEditMode={globalEditMode}
+                onEditModeChanged={setGlobalEditMode}
+                onToast={showToast}
+              />
+            </section>
+          )}
+
           {/* ==================== TAB 9: BRANDING & SECURITY ==================== */}
           {activeTab === 'security' && (
             <section className="space-y-5 p360-admin-fade">
@@ -1561,7 +1966,7 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
                 ? 'bg-emerald-600'
                 : t.type === 'error'
                   ? 'bg-rose-600'
-                  : 'bg-[#020617]'
+                  : 'bg-slate-800'
             }`}
           >
             {t.type === 'success' ? (

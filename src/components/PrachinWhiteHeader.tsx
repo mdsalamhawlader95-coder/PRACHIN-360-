@@ -13,17 +13,20 @@ import {
   LayoutGrid,
   LogOut,
   MapPin,
+  Menu,
   Search,
   ShoppingCart,
   Stethoscope,
   Store,
   User as UserIcon,
   Wallet,
+  X,
   Zap,
 } from 'lucide-react';
 import type { ServiceCategory } from '../data/services.ts';
 import type { BrandingConfigDTO } from './admin/adminTypes.ts';
 import { resolveBrandingColors } from '../lib/themePresets.ts';
+import { getDynText } from '../lib/dynamicContent.ts';
 
 type HeaderViewId =
   | 'home'
@@ -41,6 +44,7 @@ type HeaderViewId =
 
 interface PrachinWhiteHeaderProps {
   branding?: Partial<BrandingConfigDTO> | null;
+  dynamicContent?: Record<string, string> | null;
   activeView: HeaderViewId;
   activeCatFilter: string;
   categories: ServiceCategory[];
@@ -78,6 +82,7 @@ const DELIVERY_AREAS = [
 
 export function PrachinWhiteHeader({
   branding,
+  dynamicContent,
   activeView,
   activeCatFilter,
   categories,
@@ -103,11 +108,16 @@ export function PrachinWhiteHeader({
   const [deliveryArea, setDeliveryArea] = useState('সমগ্র বাংলাদেশ');
   const [showAreaMenu, setShowAreaMenu] = useState(false);
   const [showOrderMenu, setShowOrderMenu] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
   const catScrollRef = useRef<HTMLDivElement | null>(null);
 
   const colors = resolveBrandingColors(branding);
-  const rawLogoSrc = branding?.logoUrl || branding?.appLogoUrl || '';
+  const rawLogoSrc =
+    branding?.lightLogoUrl ||
+    branding?.logoUrl ||
+    branding?.appLogoUrl ||
+    '/assets/aistudio/WhatsApp_Image_2026-11-11_at_9.57.31_AM_a605ca95.jpeg';
   React.useEffect(() => {
     setLogoFailed(false);
   }, [rawLogoSrc]);
@@ -133,35 +143,35 @@ export function PrachinWhiteHeader({
   }> = [
     {
       id: 'all',
-      label: 'সব',
+      label: getDynText(dynamicContent, 'nav.all_tab', 'সব'),
       icon: LayoutGrid,
       isActive: activeView === 'home' || activeView === 'services',
       onClick: () => onNavigate('home'),
     },
     {
       id: 'store',
-      label: 'স্টোর',
+      label: getDynText(dynamicContent, 'nav.store_tab', 'স্টোর'),
       icon: Store,
       isActive: activeView === 'market',
       onClick: () => onNavigate('market'),
     },
     {
       id: 'supplements',
-      label: 'সাপ্লিমেন্ট',
+      label: getDynText(dynamicContent, 'nav.supplements_tab', 'সাপ্লিমেন্ট'),
       icon: FlaskConical,
       isActive: activeView === 'supplements',
       onClick: () => onNavigate('supplements'),
     },
     {
       id: 'doctors',
-      label: 'ডাক্তার',
+      label: getDynText(dynamicContent, 'nav.doctors_tab', 'ডাক্তার'),
       icon: Stethoscope,
       isActive: activeView === 'doctors',
       onClick: () => onNavigate('doctors'),
     },
     {
       id: 'entrepreneur',
-      label: 'উদ্যোক্তা কিট',
+      label: getDynText(dynamicContent, 'nav.entrepreneur_tab', 'উদ্যোক্তা কিট'),
       icon: Briefcase,
       isActive: activeView === 'entrepreneur_kit',
       onClick: () => onNavigate('entrepreneur_kit'),
@@ -172,21 +182,45 @@ export function PrachinWhiteHeader({
     <header className="sticky top-0 z-30 w-full bg-white text-slate-900 border-b border-slate-200 shadow-xs">
       {/* Row 1: Main White Bar (Logo, Delivery Location, Search, Account, Orders, Cart, Balance) */}
       <div className="max-w-7xl mx-auto px-3 sm:px-5 lg:px-8 py-2.5 flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 md:gap-4 min-w-0">
-        {/* Left: Editable Prachin Logo + Delivery Location */}
-        <div className="flex items-center gap-2.5 sm:gap-4 shrink-0 min-w-0">
+        {/* Left: Hamburger (Mobile/Tablet) + Animated 3D Prachin Logo + Delivery Location */}
+        <div className="flex items-center gap-2 sm:gap-3.5 shrink-0 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            className="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 shrink-0"
+            aria-label="নেভিগেশন মেনু খুলুন"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+
           <button
             type="button"
             onClick={() => onNavigate('home')}
-            className="flex items-center gap-2 shrink-0 focus:outline-none group"
+            className="flex items-center gap-2.5 shrink-0 focus:outline-none group"
             aria-label="প্রাচীন ৩৬০ হোম"
           >
             {logoSrc ? (
-              <img
-                src={logoSrc}
-                alt={branding?.appName || 'প্রাচীন ৩৬০ ডিগ্রি'}
-                onError={() => setLogoFailed(true)}
-                className="h-9 sm:h-10 w-auto max-w-[140px] object-contain"
-              />
+              <div className="flex items-center gap-2.5">
+                <div className="p360-logo-3d-wrap">
+                  <img
+                    src={logoSrc}
+                    alt={branding?.appName || 'প্রাচীন ৩৬০ ডিগ্রি'}
+                    onError={() => setLogoFailed(true)}
+                    className="p360-logo-3d-header h-10 w-10 sm:h-11 sm:w-11 rounded-xl object-cover border border-amber-300/80 shadow-sm bg-[#0B1F3A]"
+                  />
+                </div>
+                <div className="leading-none text-left hidden sm:block">
+                  <span
+                    className="p360-display block text-base sm:text-lg font-bold tracking-tight"
+                    style={{ color: colors.primary }}
+                  >
+                    {branding?.appName?.split('(')[0]?.trim() || 'প্রাচীন ৩৬০'}
+                  </span>
+                  <span className="block text-[10px] font-bold tracking-tight mt-0.5 text-slate-500">
+                    ১১২+ সেবা • ডিজিটাল সুপার অ্যাপ
+                  </span>
+                </div>
+              </div>
             ) : (
               <div className="flex items-center gap-2">
                 <div
@@ -266,7 +300,7 @@ export function PrachinWhiteHeader({
             value={searchValue}
             onChange={(e) => onSearchChange(e.target.value)}
             onKeyDown={handleSearchKeyDown}
-            placeholder="সাপ্লিমেন্ট, হারবাল, ডাক্তার, স্বাস্থ্যসেবা খুঁজুন..."
+            placeholder={getDynText(dynamicContent, 'placeholder.search', 'সাপ্লিমেন্ট, হারবাল, ডাক্তার, স্বাস্থ্যসেবা খুঁজুন...')}
             className="flex-1 min-w-0 bg-transparent px-2.5 py-2 text-xs sm:text-[13px] text-slate-800 placeholder-slate-400 focus:outline-none"
           />
           <button
@@ -275,7 +309,7 @@ export function PrachinWhiteHeader({
             className="px-4 sm:px-5 py-2 text-xs sm:text-[13px] font-bold text-white whitespace-nowrap shrink-0 transition hover:opacity-90"
             style={{ backgroundColor: colors.primary }}
           >
-            খুঁজুন
+            {getDynText(dynamicContent, 'button.search', 'খুঁজুন')}
           </button>
         </div>
 
@@ -537,6 +571,135 @@ export function PrachinWhiteHeader({
           </button>
         </div>
       </div>
+
+      {/* Mobile & Tablet Slide-Over Navigation Drawer */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs lg:hidden flex"
+          onClick={() => setMobileMenuOpen(false)}
+        >
+          <div
+            className="w-72 max-w-[85vw] bg-white h-full shadow-2xl flex flex-col overflow-y-auto p-4 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src="/assets/aistudio/WhatsApp_Image_2026-11-11_at_9.57.31_AM_a605ca95.jpeg"
+                  alt="প্রাচীন ৩৬০"
+                  className="w-9 h-9 rounded-xl object-cover border border-amber-300"
+                />
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-slate-900 truncate">প্রাচীন ৩৬০</p>
+                  <p className="text-[11px] text-slate-500">মেনু ও ক্যাটাগরি</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600"
+                aria-label="মেনু বন্ধ করুন"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-1">
+              {quickTabs.map((tab) => {
+                const Icon = tab.icon;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      tab.onClick();
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold transition ${
+                      tab.isActive ? 'bg-slate-100 text-slate-900' : 'text-slate-600 hover:bg-slate-50'
+                    }`}
+                    style={tab.isActive ? { color: colors.primary } : undefined}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigate('health');
+                  setMobileMenuOpen(false);
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                <BookOpen className="w-4 h-4 shrink-0" />
+                <span>স্বাস্থ্য লাইব্রেরি</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenOrders();
+                  setMobileMenuOpen(false);
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                <ClipboardList className="w-4 h-4 shrink-0" />
+                <span>আমার অর্ডার ({ordersCount})</span>
+              </button>
+            </div>
+
+            <div className="border-t border-slate-100 pt-3">
+              <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-2 mb-2">
+                সেবা বিভাগসমূহ
+              </p>
+              <div className="space-y-1">
+                {categories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectCategory(cat.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center justify-between"
+                  >
+                    <span>{cat.titleBn}</span>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-slate-100">
+              {isSignedIn ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSignOut();
+                    setMobileMenuOpen(false);
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold flex items-center justify-center gap-1.5"
+                >
+                  <LogOut className="w-4 h-4" /> সাইন আউট ({userName})
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSignIn();
+                    setMobileMenuOpen(false);
+                  }}
+                  className="w-full py-2.5 rounded-xl text-white text-xs font-bold"
+                  style={{ backgroundColor: colors.primary }}
+                >
+                  সাইন ইন করুন
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 }

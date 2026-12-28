@@ -48,11 +48,14 @@ export function ControlBrandingPanel({
   const [security, setSecurity] = useState<SecurityState | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [tests, setTests] = useState<TestResult | null>(null);
-  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [uploadingField, setUploadingField] = useState<string>('');
   const [savingBranding, setSavingBranding] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const activeUploadTargetRef = useRef<
+    'logo' | 'lightLogoUrl' | 'darkLogoUrl' | 'altLogoUrl' | 'appIconUrl' | 'faviconUrl' | 'loginLogoUrl' | 'loginBannerUrl' | 'splashLogoUrl'
+  >('logo');
 
   const loadData = async () => {
     setErr('');
@@ -93,19 +96,36 @@ export function ControlBrandingPanel({
     setMsg(`“${f.labelBn}” আপডেট হয়েছে (কোনো ডেটা মোছা হয়নি)।`);
   };
 
+  const triggerAssetUpload = (
+    target:
+      | 'logo'
+      | 'lightLogoUrl'
+      | 'darkLogoUrl'
+      | 'altLogoUrl'
+      | 'appIconUrl'
+      | 'faviconUrl'
+      | 'loginLogoUrl'
+      | 'loginBannerUrl'
+      | 'splashLogoUrl',
+  ) => {
+    activeUploadTargetRef.current = target;
+    logoInputRef.current?.click();
+  };
+
   const handleLogoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || !branding) return;
-    if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) {
-      setErr('শুধুমাত্র PNG, JPG, WEBP অথবা GIF লোগো আপলোড করুন।');
+    const target = activeUploadTargetRef.current;
+    if (!/^image\/(png|jpeg|webp|gif|x-icon|vnd\.microsoft\.icon)$/.test(file.type)) {
+      setErr('শুধুমাত্র PNG, JPG, WEBP, ICO অথবা GIF ইমেজ আপলোড করুন।');
       return;
     }
     if (file.size > 4 * 1024 * 1024) {
-      setErr('লোগোর ফাইল সাইজ সর্বোচ্চ ৪ MB হতে পারবে।');
+      setErr('ফাইল সাইজ সর্বোচ্চ ৪ MB হতে পারবে।');
       return;
     }
-    setUploadingLogo(true);
+    setUploadingField(target);
     setErr('');
     setMsg('');
     try {
@@ -121,21 +141,29 @@ export function ControlBrandingPanel({
           dataUrl,
           originalName: file.name,
           category: 'other_media',
-          altText: 'Prachin Logo',
+          altText: `Prachin ${target}`,
         }),
       });
       const d = await res.json();
-      if (!res.ok || !d.asset?.url) throw new Error(d.error || 'লোগো আপলোড ব্যর্থ হয়েছে।');
-      setBranding({
-        ...branding,
-        logoUrl: d.asset.url,
-        appLogoUrl: d.asset.url,
-      });
-      setMsg('লোগো আপলোড হয়েছে! কার্যকর করতে “নতুন ভার্সন পাবলিশ করুন” বাটনে ক্লিক করুন।');
+      if (!res.ok || !d.asset?.url) throw new Error(d.error || 'ইমেজ আপলোড ব্যর্থ হয়েছে।');
+      if (target === 'logo') {
+        setBranding({
+          ...branding,
+          logoUrl: d.asset.url,
+          appLogoUrl: d.asset.url,
+          lightLogoUrl: d.asset.url,
+        });
+      } else {
+        setBranding({
+          ...branding,
+          [target]: d.asset.url,
+        });
+      }
+      setMsg('ব্র্যান্ডিং অ্যাসেট আপলোড হয়েছে! কার্যকর করতে “নতুন ভার্সন পাবলিশ করুন” বাটনে ক্লিক করুন।');
     } catch (uploadErr) {
-      setErr(uploadErr instanceof Error ? uploadErr.message : 'লোগো আপলোড ব্যর্থ হয়েছে।');
+      setErr(uploadErr instanceof Error ? uploadErr.message : 'আপলোড ব্যর্থ হয়েছে।');
     } finally {
-      setUploadingLogo(false);
+      setUploadingField('');
     }
   };
 
@@ -283,19 +311,19 @@ export function ControlBrandingPanel({
                 <input
                   ref={logoInputRef}
                   type="file"
-                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  accept="image/png,image/jpeg,image/webp,image/gif,image/x-icon"
                   onChange={(e) => void handleLogoFileChange(e)}
                   className="hidden"
                 />
                 <button
                   type="button"
-                  disabled={uploadingLogo}
-                  onClick={() => logoInputRef.current?.click()}
+                  disabled={Boolean(uploadingField)}
+                  onClick={() => triggerAssetUpload('logo')}
                   className="px-3.5 py-2 rounded-xl text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs disabled:opacity-60"
                   style={{ backgroundColor: previewColors.primary }}
                 >
                   <ImagePlus className="w-3.5 h-3.5" />
-                  {uploadingLogo ? 'আপলোড হচ্ছে...' : 'লোগো আপলোড করুন'}
+                  {uploadingField === 'logo' ? 'আপলোড হচ্ছে...' : 'লোগো আপলোড করুন'}
                 </button>
                 {(branding.logoUrl || branding.appLogoUrl) && (
                   <button
@@ -306,6 +334,46 @@ export function ControlBrandingPanel({
                     <Trash2 className="w-3.5 h-3.5" /> রিসেট
                   </button>
                 )}
+              </div>
+            </div>
+
+            {/* Extended Logos & App Icons Grid */}
+            <div className="rounded-2xl border border-slate-200 p-4 space-y-3 bg-slate-50/40">
+              <div className="text-xs font-extrabold text-slate-800">
+                সম্পূর্ণ ব্র্যান্ড অ্যাসেট সুইট (Light / Dark / Alternative Logo, App Icon, Login & Splash Branding)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                {(
+                  [
+                    ['lightLogoUrl', 'Light Logo URL (সাদা ব্যাকগ্রাউন্ড)'],
+                    ['darkLogoUrl', 'Dark Logo URL (ডার্ক ব্যাকগ্রাউন্ড)'],
+                    ['altLogoUrl', 'Alternative Logo URL (বিকল্প লোগো)'],
+                    ['appIconUrl', 'App Icon URL (মোবাইল/PWA আইকন)'],
+                    ['loginLogoUrl', 'Login Screen Logo URL'],
+                    ['loginBannerUrl', 'Login Banner URL'],
+                    ['splashLogoUrl', 'Splash Screen Logo URL'],
+                  ] as const
+                ).map(([field, label]) => (
+                  <div key={field} className="space-y-1">
+                    <span className="font-semibold text-slate-600 block">{label}</span>
+                    <div className="flex gap-1.5">
+                      <input
+                        value={(branding[field] as string) || ''}
+                        onChange={(e) => setBranding({ ...branding, [field]: e.target.value })}
+                        placeholder="/uploads/... অথবা https://..."
+                        className="flex-1 rounded-xl border border-slate-300 px-3 py-1.5 font-mono text-[11px] bg-white"
+                      />
+                      <button
+                        type="button"
+                        disabled={Boolean(uploadingField)}
+                        onClick={() => triggerAssetUpload(field)}
+                        className="px-2.5 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-[10px] shrink-0"
+                      >
+                        {uploadingField === field ? '...' : 'Upload'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 
@@ -429,6 +497,83 @@ export function ControlBrandingPanel({
                 <span className="font-semibold text-slate-600">ফুটার টেক্সট</span>
                 <input value={branding.footerText} onChange={(e) => setBranding({ ...branding, footerText: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
               </label>
+
+              {/* Extended Company, Locale, Login/Splash, Legal & Promo Settings */}
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">যোগাযোগ ইমেইল (Contact Email)</span>
+                <input value={branding.contactEmail || ''} onChange={(e) => setBranding({ ...branding, contactEmail: e.target.value })} placeholder="care@prachin360.com" className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">যোগাযোগ ঠিকানা (Address)</span>
+                <input value={branding.contactAddress || ''} onChange={(e) => setBranding({ ...branding, contactAddress: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
+              </label>
+              <label className="space-y-1 sm:col-span-2">
+                <span className="font-semibold text-slate-600">কোম্পানির বিবরণ (Company Description)</span>
+                <textarea rows={2} value={branding.companyDescription || ''} onChange={(e) => setBranding({ ...branding, companyDescription: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">লগইন শিরোনাম (Login Title)</span>
+                <input value={branding.loginTitle || ''} onChange={(e) => setBranding({ ...branding, loginTitle: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">লগইন সাবটাইটেল (Login Subtitle)</span>
+                <input value={branding.loginSubtitle || ''} onChange={(e) => setBranding({ ...branding, loginSubtitle: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">স্প্ল্যাশ শিরোনাম (Splash Title)</span>
+                <input value={branding.splashTitle || ''} onChange={(e) => setBranding({ ...branding, splashTitle: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">স্প্ল্যাশ সাবটাইটেল ও ব্যাকগ্রাউন্ড</span>
+                <div className="flex gap-2">
+                  <input value={branding.splashSubtitle || ''} onChange={(e) => setBranding({ ...branding, splashSubtitle: e.target.value })} className="flex-1 rounded-xl border border-slate-300 px-3 py-2" />
+                  <input type="color" value={branding.splashBgColor || '#ffffff'} onChange={(e) => setBranding({ ...branding, splashBgColor: e.target.value })} className="w-12 h-9 rounded-xl border border-slate-300 cursor-pointer" />
+                </div>
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">ফন্ট ফ্যামিলি (Font Family)</span>
+                <select value={branding.fontFamily || 'Hind Siliguri'} onChange={(e) => setBranding({ ...branding, fontFamily: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white">
+                  <option value="Hind Siliguri">Hind Siliguri (বাংলা + ইংরেজি)</option>
+                  <option value="Noto Sans Bengali">Noto Sans Bengali</option>
+                  <option value="Inter">Inter (Modern Sans)</option>
+                  <option value="Plus Jakarta Sans">Plus Jakarta Sans</option>
+                </select>
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-600">ভাষা মোড</span>
+                  <select value={branding.languageMode || 'bn'} onChange={(e) => setBranding({ ...branding, languageMode: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white">
+                    <option value="bn">বাংলা (BN)</option>
+                    <option value="en">English (EN)</option>
+                    <option value="bilingual">দ্বিভাষিক (BN + EN)</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-600">তারিখ ফরম্যাট</span>
+                  <select value={branding.dateDisplayFormat || 'DD MMM YYYY'} onChange={(e) => setBranding({ ...branding, dateDisplayFormat: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white">
+                    <option value="DD MMM YYYY">DD MMM YYYY</option>
+                    <option value="YYYY-MM-DD">YYYY-MM-DD</option>
+                    <option value="DD/MM/YYYY">DD/MM/YYYY</option>
+                  </select>
+                </label>
+              </div>
+              <label className="space-y-1 sm:col-span-2">
+                <span className="font-semibold text-slate-600">প্রোমোশনাল ব্যানার (Promotional Banner)</span>
+                <input value={branding.promoBannerText || ''} onChange={(e) => setBranding({ ...branding, promoBannerText: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
+              </label>
+              <label className="space-y-1 sm:col-span-2">
+                <span className="font-semibold text-slate-600">সচরাচর জিজ্ঞাসা (FAQ)</span>
+                <textarea rows={2} value={branding.faqText || ''} onChange={(e) => setBranding({ ...branding, faqText: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">শর্তাবলি (Terms & Conditions)</span>
+                <textarea rows={2} value={branding.termsText || ''} onChange={(e) => setBranding({ ...branding, termsText: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">গোপনীয়তা নীতি (Privacy Policy)</span>
+                <textarea rows={2} value={branding.privacyText || ''} onChange={(e) => setBranding({ ...branding, privacyText: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
+              </label>
+
               <label className="space-y-1 sm:col-span-2">
                 <span className="font-semibold text-slate-600">পরিবর্তনের নোট (Version Note)</span>
                 <input value={changeNote} onChange={(e) => setChangeNote(e.target.value)} placeholder="যেমন: নতুন লোগো ও এমেরাল্ড টিল থিম" className="w-full rounded-xl border border-slate-300 px-3 py-2" />

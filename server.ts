@@ -27,6 +27,7 @@ import { ensureSeedData, seedAllSupplements } from './src/db/seed.ts';
 import { ensureSaasSeed } from './src/db/saasSeed.ts';
 import { ensurePlatformSeed } from './src/db/platformSeed.ts';
 import { saasRouter } from './src/routes/saasRoutes.ts';
+import { landingPageEvents, landingPages } from './src/db/platformSchema.ts';
 import {
   platformRouter,
   stripInternalProductFields,
@@ -36,6 +37,7 @@ import { aiAssistantRouter } from './src/routes/aiAssistantController.ts';
 import { prachin360Router } from './src/routes/prachin360Routes.ts';
 import { paymentRouter } from './src/routes/paymentRoutes.ts';
 import { masterCatalogRouter } from './src/routes/masterCatalogRoutes.ts';
+import { canUsersCommunicateByHierarchy } from './src/routes/orgOperationsRoutes.ts';
 import { routeAiRequest } from './src/lib/saas/aiRouter.ts';
 import {
   isSuperAdminUser,
@@ -79,10 +81,26 @@ function handleServerError(res: express.Response, err: unknown, fallbackMsg: str
   res.status(500).json({ error: fallbackMsg });
 }
 
-// Helper: ensure user row exists
+// Helper: ensure user row exists with permanent Company User ID, Digital Communication Number & safe QR Token
 async function upsertUser(uid: string, email: string, displayName?: string) {
   const safeName = (displayName || email.split('@')[0] || 'PRACHIN User').slice(0, 80);
-  const role = email.toLowerCase() === 'mdsalamhawlader95@gmail.com' ? 'admin' : 'customer';
+  const isSuperEmail = email.toLowerCase() === 'mdsalamhawlader95@gmail.com';
+  const role = isSuperEmail ? 'admin' : 'customer';
+  const hierarchyTier = isSuperEmail ? 'company_ownership' : 'customer';
+  const suffix = String(crypto.randomInt(100000, 999999));
+  const companyUserId = `PC-${new Date().getFullYear()}-${suffix}`;
+  const digitalCommNumber = `PCN-${suffix}`;
+  const qrToken = `PQR-${companyUserId}`;
+  const [existing] = await db.select().from(users).where(eq(users.uid, uid)).limit(1);
+  if (existing) {
+    const patch: Record<string, unknown> = { email, updatedAt: new Date() };
+    if (!existing.companyUserId) patch.companyUserId = companyUserId;
+    if (!existing.digitalCommNumber) patch.digitalCommNumber = digitalCommNumber;
+    if (!existing.qrToken) patch.qrToken = `PQR-${existing.companyUserId || companyUserId}`;
+    if (isSuperEmail && existing.hierarchyTier === 'customer') patch.hierarchyTier = 'company_ownership';
+    const [updated] = await db.update(users).set(patch).where(eq(users.uid, uid)).returning();
+    return updated;
+  }
   const result = await db
     .insert(users)
     .values({
@@ -90,13 +108,10 @@ async function upsertUser(uid: string, email: string, displayName?: string) {
       email,
       displayName: safeName,
       role,
-    })
-    .onConflictDoUpdate({
-      target: users.uid,
-      set: {
-        email,
-        updatedAt: new Date(),
-      },
+      hierarchyTier,
+      companyUserId,
+      digitalCommNumber,
+      qrToken,
     })
     .returning();
   return result[0];
@@ -382,13 +397,37 @@ app.put('/api/me', requireAuth, async (req: AuthRequest, res) => {
     const displayName = String(req.body.displayName || '').trim().slice(0, 80);
     const phone = String(req.body.phone || '').trim().slice(0, 30);
     const bio = String(req.body.bio || '').trim().slice(0, 200);
+    const nidRaw = String(req.body.nidNumber || '').replace(/[^0-9A-Za-z]/g, '').slice(0, 30);
     const requestKyc = Boolean(req.body.requestKyc);
+    const hidePersonalPhone =
+      typeof req.body.hidePersonalPhone === 'boolean' ? req.body.hidePersonalPhone : undefined;
 
     await upsertUser(uid, req.user!.email ?? '', displayName || req.user!.name);
     const updatePayload: Record<string, unknown> = { updatedAt: new Date() };
     if (displayName) updatePayload.displayName = displayName;
     if (phone) updatePayload.phone = phone;
     if (bio) updatePayload.bio = bio;
+    if (hidePersonalPhone !== undefined) updatePayload.hidePersonalPhone = hidePersonalPhone;
+
+    if (nidRaw && nidRaw.length >= 8) {
+      const secret = process.env.SESSION_SECRET || 'prachin-nid-hmac-v1';
+      const hashedNid = crypto.createHmac('sha256', secret).update(nidRaw).digest('hex');
+      const [dup] = await db
+        .select({ uid: users.uid, companyUserId: users.companyUserId })
+        .from(users)
+        .where(and(eq(users.nidHash, hashedNid), sql`${users.uid} <> ${uid}`))
+        .limit(1);
+      if (dup) {
+        res.status(409).json({
+          error:
+            'আপনার পরিচয়পত্র দিয়ে আগে একটি অ্যাকাউন্ট তৈরি করা হয়েছে। নতুন অ্যাকাউন্ট না খুলে আপনার পুরোনো অ্যাকাউন্ট যাচাই ও পুনরুদ্ধার করুন।',
+          existingAccountId: dup.companyUserId,
+        });
+        return;
+      }
+      updatePayload.nidHash = hashedNid;
+    }
+
     if (requestKyc) updatePayload.kycStatus = 'Pending';
 
     const updated = await db
@@ -399,6 +438,15 @@ app.put('/api/me', requireAuth, async (req: AuthRequest, res) => {
 
     res.json({ profile: updated[0] });
   } catch (err) {
+    const pgErr = err as { code?: string };
+    if (pgErr?.code === '23505') {
+      res.status(409).json({
+        error:
+          'আপনার পরিচয়পত্র দিয়ে আগে একটি অ্যাকাউন্ট তৈরি করা হয়েছে। নতুন অ্যাকাউন্ট না খুলে আপনার পুরোনো অ্যাকাউন্ট যাচাই ও পুনরুদ্ধার করুন।',
+        recoverySuggested: true,
+      });
+      return;
+    }
     handleServerError(res, err, 'প্রোফাইল আপডেট করা যায়নি।');
   }
 });
@@ -997,6 +1045,16 @@ app.post('/api/orders', optionalAuth, async (req: AuthRequest, res) => {
     const ageCheck = validateOptionalAge(req.body?.customerAge);
     const emailCheck = validateOptionalEmail(req.body?.customerEmail);
     const customerAddress = String(req.body?.customerAddress || '').trim().slice(0, 300);
+    const division = String(req.body?.division || '').trim().slice(0, 60);
+    const district = String(req.body?.district || '').trim().slice(0, 60);
+    const upazila = String(req.body?.upazila || '').trim().slice(0, 60);
+    const variantNote = String(req.body?.variantNote || '').trim().slice(0, 120);
+    const rawDelivery = Number(req.body?.deliveryCharge);
+    const deliveryCharge = Number.isFinite(rawDelivery) && rawDelivery >= 0 && rawDelivery <= 2000 ? Math.round(rawDelivery) : 0;
+    const idempotencyKey = String(req.body?.idempotencyKey || '').trim().slice(0, 80);
+    const landingPageIdRaw = req.body?.landingPageId ? Number(req.body.landingPageId) : null;
+    const landingPageId = landingPageIdRaw && Number.isInteger(landingPageIdRaw) && landingPageIdRaw > 0 ? landingPageIdRaw : null;
+    const landingSlug = String(req.body?.landingSlug || '').trim().slice(0, 80);
     const issueNote = String(req.body?.issueNote || '').trim().slice(0, 400);
     const paymentMethod = String(req.body?.paymentMethod || 'ক্যাশ অন ডেলিভারি').trim().slice(0, 120);
 
@@ -1013,12 +1071,42 @@ app.post('/api/orders', optionalAuth, async (req: AuthRequest, res) => {
       return;
     }
     if (!emailCheck.valid) {
-      res.status(400).json({ error: 'সঠিক ইমেইল ঠিকানা লিখুন অথবা খালি রাখুন।' });
+      res.status(400).json({ error: 'সঠিক ইমেইল ঠিকানা লিখুন অথবা ঘরটি খালি রাখুন।' });
       return;
     }
     if (!customerAddress || customerAddress.length < 5) {
       res.status(400).json({ error: 'সম্পূর্ণ ডেলিভারি ঠিকানা লিখুন।' });
       return;
+    }
+
+    // Duplicate submission protection (idempotencyKey or same phone+product within 25 seconds)
+    if (idempotencyKey) {
+      const [dup] = await db
+        .select()
+        .from(orders)
+        .where(eq(orders.idempotencyKey, idempotencyKey))
+        .limit(1);
+      if (dup) {
+        res.status(200).json({ order: dup, deduplicated: true });
+        return;
+      }
+    } else if (productId) {
+      const recentCutoff = new Date(Date.now() - 25_000);
+      const [recentDup] = await db
+        .select()
+        .from(orders)
+        .where(
+          and(
+            eq(orders.customerPhone, phoneCheck.normalized),
+            eq(orders.productId, productId),
+            sql`${orders.createdAt} >= ${recentCutoff}`,
+          ),
+        )
+        .limit(1);
+      if (recentDup) {
+        res.status(200).json({ order: recentDup, deduplicated: true });
+        return;
+      }
     }
 
     const initialStatus = getInitialOrderStatus(paymentMethod);
@@ -1052,7 +1140,8 @@ app.post('/api/orders', optionalAuth, async (req: AuthRequest, res) => {
       }
 
       const unitPrice = prod.price;
-      const totalPrice = unitPrice * quantity;
+      const totalPrice = unitPrice * quantity + deliveryCharge;
+      const composedAddress = [customerAddress, upazila, district, division].filter(Boolean).join(', ');
 
       const [created] = await tx
         .insert(orders)
@@ -1061,17 +1150,25 @@ app.post('/api/orders', optionalAuth, async (req: AuthRequest, res) => {
           userUid: actorUid,
           productId: prod.id,
           vendorId: prod.vendorId,
-          productName: prod.name,
+          productName: variantNote ? `${prod.name} (${variantNote})` : prod.name,
           quantity,
           unitPrice,
           totalPrice,
           customerName,
           customerPhone: phoneCheck.normalized,
           customerAge: ageCheck.normalized,
-          customerAddress,
+          customerAddress: composedAddress.slice(0, 350),
           issueNote,
           paymentMethod,
           status: initialStatus,
+          idempotencyKey,
+          division,
+          district,
+          upazila,
+          variantNote,
+          deliveryCharge,
+          landingPageId,
+          landingSlug,
         })
         .returning();
 
@@ -1084,6 +1181,30 @@ app.post('/api/orders', optionalAuth, async (req: AuthRequest, res) => {
     }
 
     const createdOrder = txResult.order;
+
+    // Record real landing page order conversion event if linked
+    if (landingPageId || landingSlug) {
+      try {
+        let lpId = landingPageId;
+        if (!lpId && landingSlug) {
+          const [lp] = await db.select({ id: landingPages.id }).from(landingPages).where(eq(landingPages.slug, landingSlug)).limit(1);
+          lpId = lp?.id ?? null;
+        }
+        if (lpId) {
+          await db.insert(landingPageEvents).values({
+            landingPageId: lpId,
+            visitorHash: crypto.createHash('sha256').update(actorUid).digest('hex').slice(0, 24),
+            eventType: 'order',
+            deviceType: String(req.body?.deviceType || 'web').slice(0, 20),
+            campaignSource: String(req.body?.campaignSource || 'landing').slice(0, 60),
+            orderCode: createdOrder.orderCode,
+            orderAmount: createdOrder.totalPrice,
+          });
+        }
+      } catch {
+        // Non-fatal analytics write
+      }
+    }
 
     // Non-blocking notification pipeline (Admin email + Customer email + Meta WhatsApp Cloud API)
     notifyNewOrder({
@@ -1476,6 +1597,103 @@ app.post('/api/chat/threads', optionalAuth, async (req: AuthRequest, res) => {
     res.status(201).json({ thread: created });
   } catch (err) {
     handleServerError(res, err, 'নতুন চ্যাট তৈরি করা যায়নি।');
+  }
+});
+
+// Hierarchy-based Member Direct Chat (Search by Digital Comm Number / Company User ID / QR Token / UID)
+app.post('/api/chat/direct', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const identifier = String(req.body?.identifier || '').trim().slice(0, 80);
+    if (!identifier) {
+      res.status(400).json({ error: 'সদস্যের ডিজিটাল নম্বর বা আইডি দিন।' });
+      return;
+    }
+
+    const sender = await upsertUser(req.user!.uid, req.user!.email ?? '', req.user!.name);
+    const [target] = await db
+      .select()
+      .from(users)
+      .where(
+        sql`${users.uid} = ${identifier} OR ${users.companyUserId} = ${identifier} OR ${users.digitalCommNumber} = ${identifier} OR ${users.qrToken} = ${identifier}`,
+      )
+      .limit(1);
+
+    if (!target) {
+      res.status(404).json({ error: 'নিবন্ধিত সদস্য খুঁজে পাওয়া যায়নি।' });
+      return;
+    }
+    if (target.uid === sender.uid) {
+      res.status(400).json({ error: 'নিজের সাথে সরাসরি চ্যাট শুরু করা যাবে না।' });
+      return;
+    }
+
+    const policy = canUsersCommunicateByHierarchy(
+      {
+        uid: sender.uid,
+        email: sender.email,
+        role: sender.role,
+        hierarchyTier: sender.hierarchyTier,
+        geoScopeJson: sender.geoScopeJson || {},
+      },
+      {
+        uid: target.uid,
+        email: target.email,
+        role: target.role,
+        hierarchyTier: target.hierarchyTier,
+        geoScopeJson: target.geoScopeJson || {},
+      },
+    );
+
+    if (!policy.allowed) {
+      res.status(403).json({ error: policy.reason || 'সাংগঠনিক যোগাযোগ নীতিমালা অনুযায়ী এই স্তরে সরাসরি চ্যাট অনুমোদিত নয়।' });
+      return;
+    }
+
+    const pairKey = [sender.uid, target.uid].sort().join(':');
+    const slug = `dm-${crypto.createHash('sha256').update(pairKey).digest('hex').slice(0, 16)}`;
+
+    const [existingThread] = await db.select().from(chatThreads).where(eq(chatThreads.slug, slug)).limit(1);
+    if (existingThread) {
+      res.json({ thread: existingThread, existed: true });
+      return;
+    }
+
+    const [created] = await db
+      .insert(chatThreads)
+      .values({
+        slug,
+        title: `${target.displayName} (${target.digitalCommNumber || target.companyUserId})`,
+        threadType: 'direct',
+        subtitle: `ডিজিটাল নম্বর: ${target.digitalCommNumber || target.companyUserId} · ${target.hierarchyTier}`,
+        avatarText: target.displayName.slice(0, 2),
+        avatarColor: target.avatarColor || '#0f766e',
+        createdByUid: sender.uid,
+        lastMessageText: `${sender.displayName} নিরাপদ অভ্যন্তরীণ চ্যাট শুরু করেছেন।`,
+      })
+      .returning();
+
+    await db
+      .insert(chatMembers)
+      .values([
+        { threadId: created.id, userUid: sender.uid, displayName: sender.displayName, role: 'owner' },
+        { threadId: created.id, userUid: target.uid, displayName: target.displayName, role: 'member' },
+      ])
+      .onConflictDoNothing();
+
+    await db.insert(chatMessages).values({
+      threadId: created.id,
+      clientMsgId: `sys-${crypto.randomUUID()}`,
+      senderUid: 'system',
+      senderName: 'সিস্টেম',
+      msgType: 'system',
+      body: `ডিজিটাল নম্বর ${target.digitalCommNumber || target.companyUserId}-এর সাথে অভ্যন্তরীণ যোগাযোগ শুরু হয়েছে (ব্যক্তিগত মোবাইল নম্বর গোপন)।`,
+      status: 'read',
+    });
+
+    broadcastEvent({ type: 'thread:created', thread: created });
+    res.status(201).json({ thread: created });
+  } catch (err) {
+    handleServerError(res, err, 'সদস্যের সাথে চ্যাট শুরু করা যায়নি।');
   }
 });
 

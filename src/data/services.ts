@@ -357,11 +357,16 @@ export interface OrderDTO {
   productName: string;
   quantity: number;
   unitPrice: number;
+  deliveryCharge?: number;
   totalPrice: number;
   customerName: string;
   customerPhone: string;
   customerAge: string;
   customerAddress: string;
+  division?: string;
+  district?: string;
+  upazila?: string;
+  variantNote?: string;
   issueNote: string;
   paymentMethod: string;
   status: string;

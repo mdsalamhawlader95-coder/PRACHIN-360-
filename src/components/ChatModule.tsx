@@ -5,7 +5,9 @@ import {
   CheckCheck,
   CreditCard,
   Eye,
+  EyeOff,
   Image as ImageIcon,
+  Lock,
   MapPin,
   MessageCircle,
   Mic,
@@ -15,12 +17,14 @@ import {
   PhoneCall,
   PhoneOff,
   Plus,
+  QrCode,
   Reply,
   Search,
   Send,
   ShoppingBag,
   Smile,
   Square,
+  UserSearch,
   Users,
   Video,
   VideoOff,
@@ -104,6 +108,28 @@ export function ChatModule({
   } | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [showDirectory, setShowDirectory] = useState(false);
+  const [dirQuery, setDirQuery] = useState('');
+  const [dirMembers, setDirMembers] = useState<
+    Array<{
+      uid: string;
+      displayName: string;
+      companyUserId: string;
+      digitalCommNumber: string;
+      qrToken: string;
+      kycStatus: string;
+      avatarColor: string;
+      hierarchyTier: string;
+      division: string;
+      district: string;
+      personalPhoneHidden: boolean;
+      canMessage: boolean;
+      blockReason: string;
+    }>
+  >([]);
+  const [dirLoading, setDirLoading] = useState(false);
+  const [dirError, setDirError] = useState('');
+  const [dirBusyUid, setDirBusyUid] = useState('');
 
   const wsRef = useRef<WebSocket | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -465,6 +491,54 @@ export function ChatModule({
     }
   };
 
+  const searchDirectory = async (qStr: string) => {
+    setDirLoading(true);
+    setDirError('');
+    try {
+      const resp = await optionalAuthFetch(
+        `/api/platform/directory/members${qStr.trim() ? `?q=${encodeURIComponent(qStr.trim())}` : ''}`,
+      );
+      const data = await resp.json();
+      if (!resp.ok) {
+        setDirError(data.error || 'সদস্য ডিরেক্টরি অনুসন্ধান করা যায়নি (সাইন ইন আবশ্যক)।');
+        setDirMembers([]);
+        return;
+      }
+      setDirMembers(Array.isArray(data.members) ? data.members : []);
+    } catch {
+      setDirError('নেটওয়ার্ক সমস্যা: ডিরেক্টরি লোড করা যায়নি।');
+    } finally {
+      setDirLoading(false);
+    }
+  };
+
+  const handleOpenDirectMemberChat = async (memberUid: string) => {
+    setDirBusyUid(memberUid);
+    setDirError('');
+    try {
+      const resp = await optionalAuthFetch('/api/chat/direct', {
+        method: 'POST',
+        body: JSON.stringify({ identifier: memberUid }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setDirError(data.error || 'সরাসরি চ্যাট শুরু করা যায়নি।');
+        return;
+      }
+      if (data.thread) {
+        setThreads((prev) => [data.thread, ...prev.filter((t) => t.id !== data.thread.id)]);
+        setSelectedId(data.thread.id);
+        setShowDirectory(false);
+        setSubTab('chats');
+        setMobileShowPane(true);
+      }
+    } catch {
+      setDirError('সরাসরি চ্যাট শুরু করা যায়নি।');
+    } finally {
+      setDirBusyUid('');
+    }
+  };
+
   const handlePostStatus = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newStatusText.trim()) return;
@@ -631,6 +705,17 @@ export function ChatModule({
                     className="w-full bg-slate-100 rounded-xl pl-9 pr-3 py-2 text-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0F766E]/30"
                   />
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDirectory(true);
+                    void searchDirectory(dirQuery);
+                  }}
+                  className="w-9 h-9 rounded-xl bg-slate-100 text-[#0F766E] border border-slate-200 flex items-center justify-center hover:bg-emerald-50 shrink-0"
+                  title="ডিজিটাল নম্বর ও QR দিয়ে সদস্য খুঁজুন"
+                >
+                  <UserSearch className="w-4 h-4" />
+                </button>
                 <button
                   type="button"
                   onClick={() => setShowNewThread(true)}
@@ -1123,6 +1208,125 @@ export function ChatModule({
           )}
         </section>
       </div>
+
+      {/* Registered Member Directory (Search by Name, Digital Comm Number, Account ID, QR Token) */}
+      {showDirectory && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/55 flex items-center justify-center p-4"
+          onClick={() => setShowDirectory(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg bg-white rounded-2xl p-5 space-y-4 shadow-2xl max-h-[82vh] flex flex-col"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <QrCode className="w-4 h-4 text-[#0F766E]" /> সদস্য ডিজিটাল যোগাযোগ ডিরেক্টরি
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  কেবল নিবন্ধিত সদস্য · ব্যক্তিগত মোবাইল নম্বর গোপন থাকে
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDirectory(false)}
+                className="p-1 text-slate-500 hover:text-slate-900"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void searchDirectory(dirQuery);
+              }}
+              className="flex gap-2"
+            >
+              <input
+                type="text"
+                value={dirQuery}
+                onChange={(e) => setDirQuery(e.target.value)}
+                placeholder="নাম, PCN-..., PC-... বা PQR-... দিয়ে খুঁজুন"
+                className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30"
+              />
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-[#0F766E] text-white text-xs font-bold"
+              >
+                খুঁজুন
+              </button>
+            </form>
+
+            {dirError && (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-800">
+                {dirError}
+              </div>
+            )}
+
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-100 min-h-[180px]">
+              {dirLoading ? (
+                <p className="p-6 text-center text-xs text-slate-500">ডিরেক্টরি অনুসন্ধান হচ্ছে...</p>
+              ) : dirMembers.length === 0 ? (
+                <p className="p-6 text-center text-xs text-slate-400">
+                  কোনো নিবন্ধিত সদস্য পাওয়া যায়নি।
+                </p>
+              ) : (
+                dirMembers.map((m) => (
+                  <div key={m.uid} className="py-3 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className="w-10 h-10 rounded-full text-white font-bold text-xs flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: m.avatarColor || '#0f766e' }}
+                      >
+                        {m.displayName.slice(0, 2)}
+                      </div>
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="text-sm font-bold text-slate-900 truncate">{m.displayName}</div>
+                        <div className="text-[11px] font-mono text-[#0F766E] truncate">
+                          {m.digitalCommNumber || 'PCN-—'} · {m.companyUserId || 'PC-—'}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 font-semibold">
+                            {m.hierarchyTier}
+                          </span>
+                          {(m.division || m.district) && (
+                            <span>
+                              {[m.district, m.division].filter(Boolean).join(', ')}
+                            </span>
+                          )}
+                          <span className="inline-flex items-center gap-0.5 text-slate-500">
+                            <EyeOff className="w-3 h-3" /> ফোন গোপন
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {m.canMessage ? (
+                      <button
+                        type="button"
+                        disabled={dirBusyUid === m.uid}
+                        onClick={() => void handleOpenDirectMemberChat(m.uid)}
+                        className="px-3 py-1.5 rounded-xl bg-[#0F766E] hover:bg-[#0D5C56] text-white text-xs font-bold shrink-0 disabled:opacity-50"
+                      >
+                        {dirBusyUid === m.uid ? 'খুলছে...' : 'চ্যাট শুরু করুন'}
+                      </button>
+                    ) : (
+                      <span
+                        title={m.blockReason}
+                        className="px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-500 text-[10px] font-semibold inline-flex items-center gap-1 shrink-0 max-w-[140px]"
+                      >
+                        <Lock className="w-3 h-3 shrink-0" /> স্তর সীমাবদ্ধ
+                      </span>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* New Chat / Group Modal */}
       {showNewThread && (

@@ -22,6 +22,7 @@ import {
   Building2,
   Wallet,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { auth, logOut, optionalAuthFetch, signInWithGoogle } from './lib/firebase.ts';
@@ -52,7 +53,10 @@ import { ProductServiceSlider } from './components/ProductServiceSlider.tsx';
 import { DoctorDirectoryView, HealthLibraryView } from './components/DoctorHealthViews.tsx';
 import { WalletReferralView } from './components/WalletReferralView.tsx';
 import { PublicLandingPageView } from './components/PublicLandingPageView.tsx';
+import { CustomerCatalogView } from './components/CustomerCatalogView.tsx';
+import { ProductDetailModal } from './components/ProductDetailModal.tsx';
 import type { AdminPublicConfigDTO } from './components/admin/adminTypes.ts';
+import { getDynText } from './lib/dynamicContent.ts';
 import {
   CATEGORY_ORB_META,
   PrachinOrb,
@@ -102,6 +106,33 @@ function getOrCreateGuestId(): string {
   }
 }
 
+function parseLandingRoute(): { slug: string | null; vendorSlug?: string } {
+  try {
+    const p = new URLSearchParams(window.location.search);
+    const qSlug = p.get('landing');
+    if (qSlug) return { slug: qSlug };
+
+    const path = window.location.pathname || '/';
+    if (path.startsWith('/super-admin') || path.startsWith('/admin')) {
+      return { slug: null };
+    }
+    const prodMatch = path.match(/^\/(?:product|offer)\/([^/]+)\/?$/i);
+    if (prodMatch?.[1]) {
+      return { slug: decodeURIComponent(prodMatch[1]) };
+    }
+    const vendorMatch = path.match(/^\/vendor\/([^/]+)\/([^/]+)\/?$/i);
+    if (vendorMatch?.[1] && vendorMatch?.[2]) {
+      return {
+        vendorSlug: decodeURIComponent(vendorMatch[1]),
+        slug: decodeURIComponent(vendorMatch[2]),
+      };
+    }
+    return { slug: null };
+  } catch {
+    return { slug: null };
+  }
+}
+
 export default function App() {
   const [guestId] = useState<string>(() => getOrCreateGuestId());
   const [fbUser, setFbUser] = useState<User | null>(null);
@@ -115,21 +146,16 @@ export default function App() {
   const [chatSubTab, setChatSubTab] = useState<'chats' | 'status' | 'calls' | 'groups'>('chats');
   const [pendingChatMsg, setPendingChatMsg] = useState<string | null>(null);
   const [pendingCallType, setPendingCallType] = useState<'audio' | 'video' | null>(null);
-  const [landingSlug, setLandingSlug] = useState<string | null>(() => {
-    try {
-      const p = new URLSearchParams(window.location.search);
-      return p.get('landing');
-    } catch {
-      return null;
-    }
-  });
+  const initialRoute = parseLandingRoute();
+  const [landingSlug, setLandingSlug] = useState<string | null>(() => initialRoute.slug);
+  const [landingVendorSlug, setLandingVendorSlug] = useState<string | undefined>(() => initialRoute.vendorSlug);
+  const [legalDoc, setLegalDoc] = useState<{ title: string; body: string } | null>(null);
 
   useEffect(() => {
     const handlePopState = () => {
-      try {
-        const p = new URLSearchParams(window.location.search);
-        setLandingSlug(p.get('landing'));
-      } catch {}
+      const next = parseLandingRoute();
+      setLandingSlug(next.slug);
+      setLandingVendorSlug(next.vendorSlug);
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -173,9 +199,9 @@ export default function App() {
     companyName: 'মেসার্স প্রাচীন কেয়ার লিমিটেড',
     hotline: '01719397864',
     broadcastEnabled: true,
-    broadcastTitle: 'মাল্টিভেন্ডর ও ১১১+ ডিজিটাল সেবা চালু রয়েছে',
+    broadcastTitle: 'মাল্টিভেন্ডর ও ১১২+ ডিজিটাল সেবা চালু রয়েছে',
     broadcastMessage:
-      'ডেমো মোড: আসল টাকা, কল বা মেসেজ যায় না। আপনার ব্যবসা, পণ্য, অর্ডার ও চ্যাট ওয়ার্কফ্লো এখানে পরীক্ষা করুন।',
+      'একই প্ল্যাটফর্মে স্বাস্থ্য, ফার্মেসি, মাল্টিভেন্ডর শপিং, ডিজিটাল পয়েন্ট ওলাইভ সেবা পরিচালনা করুন।',
     primaryColorHex: '#8e1b31',
     disabledServiceIds: [],
   });
@@ -204,6 +230,7 @@ export default function App() {
     null,
   );
   const [orderProduct, setOrderProduct] = useState<ProductDTO | null>(null);
+  const [detailProduct, setDetailProduct] = useState<ProductDTO | null>(null);
   const [showQr, setShowQr] = useState(false);
   const [showCalc, setShowCalc] = useState(false);
   const [showSplit, setShowSplit] = useState(false);
@@ -268,6 +295,35 @@ export default function App() {
       cancelled = true;
     };
   }, [fbUser?.uid, guestId]);
+
+  useEffect(() => {
+    const b = publicConfig?.branding;
+    if (!b) return;
+    if (b.appName) {
+      document.title = `${b.appName} — ${b.slogan || 'ডিজিটাল ও স্বাস্থ্য সেবা'}`;
+    }
+    if (b.faviconUrl) {
+      let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+      if (!link) {
+        link = document.createElement('link');
+        link.rel = 'icon';
+        document.head.appendChild(link);
+      }
+      link.href = b.faviconUrl;
+    }
+    if (b.appIconUrl) {
+      let appleLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
+      if (!appleLink) {
+        appleLink = document.createElement('link');
+        appleLink.rel = 'apple-touch-icon';
+        document.head.appendChild(appleLink);
+      }
+      appleLink.href = b.appIconUrl;
+    }
+    if (b.fontFamily) {
+      document.body.style.fontFamily = `'${b.fontFamily}', system-ui, -apple-system, sans-serif`;
+    }
+  }, [publicConfig?.branding]);
 
   // Android / browser hardware back button support
   useEffect(() => {
@@ -775,9 +831,21 @@ export default function App() {
     <div className="min-h-screen w-full max-w-full overflow-x-clip p360-body text-[#1D1A22] pb-28 md:pb-8">
       <PrachinSvgSprite />
 
+      {/* Announcement / Promo Ticker driven by Super Admin Dynamic Content & Branding */}
+      {(publicConfig?.branding?.promoBannerText || publicConfig?.dynamicContent?.['promo.banner_text']) && (
+        <div
+          className="text-white text-[11px] sm:text-xs font-semibold text-center py-1.5 px-3"
+          style={{ backgroundColor: publicConfig?.branding?.primaryColor || '#0B7A62' }}
+        >
+          {publicConfig?.branding?.promoBannerText ||
+            getDynText(publicConfig?.dynamicContent, 'promo.banner_text', '')}
+        </div>
+      )}
+
       {/* Crisp White 3-Row Prachin Header (Logo, Search, Account, Orders, Cart, Balance + Live Categories) */}
       <PrachinWhiteHeader
         branding={publicConfig?.branding}
+        dynamicContent={publicConfig?.dynamicContent}
         activeView={view}
         activeCatFilter={activeCatFilter}
         categories={SERVICE_CATEGORIES}
@@ -818,14 +886,18 @@ export default function App() {
       {/* Full-bleed Hero with 360° Dial on Home view */}
       {!landingSlug && !(loading && !products.length) && view === 'home' && (
         <PrachinHeroDial
-          headline={
-            publicConfig?.branding?.heroHeadline ||
-            'টাকা, স্বাস্থ্য, ব্যবসা আর যাতায়াত, সব এক জায়গায়'
-          }
-          leadText={
-            settings.broadcastMessage ||
-            'বিভাগ বেছে নিন বা নাম লিখে খুঁজুন। প্রতিটি সেবার পাশে লেখা আছে সেটি দিয়ে কী করা যায়।'
-          }
+          headline={getDynText(
+            publicConfig?.dynamicContent,
+            'hero.headline',
+            publicConfig?.branding?.heroHeadline || 'টাকা, স্বাস্থ্য, ব্যবসা আর যাতায়াত, সব এক জায়গায়',
+          )}
+          leadText={getDynText(
+            publicConfig?.dynamicContent,
+            'hero.subheadline',
+            publicConfig?.branding?.heroSubheadline ||
+              settings.broadcastMessage ||
+              'বিভাগ বেছে নিন বা নাম লিখে খুঁজুন। প্রতিটি সেবার পাশে লেখা আছে সেটি দিয়ে কী করা যায়।',
+          )}
           totalServiceCount={totalServiceCount}
           vendorCount={vendors.length}
           threadCount={threads.length}
@@ -882,14 +954,19 @@ export default function App() {
         {landingSlug ? (
           <PublicLandingPageView
             slug={landingSlug}
+            vendorSlug={landingVendorSlug}
+            guestId={guestId}
             onBack={() => {
               setLandingSlug(null);
-              window.history.replaceState({}, '', window.location.pathname);
+              setLandingVendorSlug(undefined);
+              window.history.replaceState({}, '', '/');
               setView('home');
             }}
             onOrderProduct={(p) => setOrderProduct(p)}
+            onOrderSuccess={(ord) => setOrders((prev) => [ord, ...prev])}
             onLiveChat={(msg) => {
               setLandingSlug(null);
+              setLandingVendorSlug(undefined);
               setChatSubTab('chats');
               setView('chat');
               setPendingChatMsg(msg);
@@ -908,10 +985,10 @@ export default function App() {
                   <div className="flex flex-wrap items-baseline justify-between gap-3">
                     <div>
                       <h2 className="p360-display text-2xl sm:text-3xl font-bold text-[#1D1A22]">
-                        পণ্য ও অফার
+                        {getDynText(publicConfig?.dynamicContent, 'section.products_title', 'পণ্য ও অফার')}
                       </h2>
                       <p className="text-xs sm:text-sm text-[#625C66] mt-0.5">
-                        {settings.companyName} · আপনার সংরক্ষিত আসল পণ্যসমূহ
+                        {publicConfig?.branding?.companyName || settings.companyName} · আপনার সংরক্ষিত আসল পণ্যসমূহ
                       </p>
                     </div>
                     <div className="flex items-center gap-3">
@@ -953,48 +1030,60 @@ export default function App() {
                     }}
                   />
 
-                  {/* Preserved Real Products Quick Grid (safe-grid: 1 col mobile / 2 col tablet / 3 col desktop) */}
+                  {/* Global 4/3/2 Product Grid with Image Zoom Lightbox */}
                   {products.length > 0 && (
-                    <div className="safe-grid gap-4 sm:gap-5 pt-2">
-                      {products.slice(0, 6).map((p) => {
+                    <div className="product-grid pt-2">
+                      {products.slice(0, 8).map((p) => {
                         const firstImg = p.imageUrls?.find((u) => typeof u === 'string' && u.trim().length > 0);
                         return (
                           <article
                             key={p.id}
-                            className="safe-item bg-white rounded-[22px] p-3 flex flex-col justify-between transition-transform duration-200 hover:-translate-y-1 shadow-[0_6px_0_#E5DDF5,0_20px_34px_-20px_#4A1780]"
+                            className="product-card bg-white rounded-[22px] p-2.5 sm:p-3 shadow-[0_6px_0_#E5DDF5,0_20px_34px_-20px_#4A1780]"
                           >
                             <div className="min-w-0">
-                              {firstImg ? (
-                                <div className="w-full aspect-[4/3] rounded-xl bg-[#0B3B36]/5 overflow-hidden flex items-center justify-center relative">
+                              <button
+                                type="button"
+                                onClick={() => setDetailProduct(p)}
+                                className="product-image w-full rounded-xl bg-[#0B3B36]/5 relative group"
+                                aria-label={`${p.name} বিস্তারিত দেখুন`}
+                              >
+                                {firstImg ? (
                                   <img
                                     src={firstImg}
                                     alt={p.name}
-                                    className="safe-thumb !object-contain"
+                                    referrerPolicy="no-referrer"
                                   />
-                                  {p.discountPercent > 0 && (
-                                    <span className="absolute top-2 right-2 bg-[#FF2E63] text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
-                                      {p.discountPercent}% ছাড়
-                                    </span>
-                                  )}
-                                </div>
-                              ) : (
-                                <ProductVisual
-                                  name={p.name}
-                                  accentTone={p.accentTone}
-                                  giftNote={p.giftNote}
-                                  discountPercent={p.discountPercent}
-                                  className="h-40"
-                                />
-                              )}
-                              <h3 className="text-sm font-bold text-[#1D1A22] mt-3 px-1 line-clamp-1">
+                                ) : (
+                                  <ProductVisual
+                                    name={p.name}
+                                    accentTone={p.accentTone}
+                                    giftNote={p.giftNote}
+                                    discountPercent={p.discountPercent}
+                                    className="w-full h-full"
+                                  />
+                                )}
+                                {p.discountPercent > 0 && (
+                                  <span className="absolute top-2 right-2 bg-[#FF2E63] text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
+                                    {p.discountPercent}% ছাড়
+                                  </span>
+                                )}
+                                <span className="absolute bottom-2 right-2 p-1.5 rounded-lg bg-white/90 text-slate-700 border border-slate-200 shadow-xs opacity-90 group-hover:opacity-100 transition-opacity">
+                                  <ZoomIn className="w-3.5 h-3.5" />
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDetailProduct(p)}
+                                className="text-left w-full text-sm font-bold text-[#1D1A22] hover:text-[#4A1780] mt-2.5 px-1 line-clamp-1 transition-colors"
+                              >
                                 {p.name}
-                              </h3>
+                              </button>
                               <p className="text-xs text-[#625C66] mt-0.5 px-1 line-clamp-1">
                                 {p.shortDesc}
                               </p>
                             </div>
-                            <div className="mt-3 pt-3 px-1 border-t border-[#E5DDF5] flex items-center justify-between gap-2">
-                              <div className="flex items-baseline gap-1.5">
+                            <div className="mt-3 pt-2.5 px-1 border-t border-[#E5DDF5] flex items-center justify-between gap-2">
+                              <div className="flex items-baseline gap-1.5 min-w-0">
                                 <span className="text-base font-bold font-mono tabular-nums text-[#4A1780]">
                                   ৳{p.price}
                                 </span>
@@ -1007,7 +1096,7 @@ export default function App() {
                               <button
                                 type="button"
                                 onClick={() => setOrderProduct(p)}
-                                className="px-3.5 py-1.5 rounded-full bg-[#4A1780] hover:bg-[#310D58] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                                className="px-3.5 py-1.5 rounded-full bg-[#4A1780] hover:bg-[#310D58] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
                               >
                                 অর্ডার
                               </button>
@@ -1074,13 +1163,33 @@ export default function App() {
                   </div>
                 </section>
 
-                {/* Complete 12 Categories + 111+ Digital Services & Business Setup Grid */}
+                {/* Live Super Admin Master Catalog Categories, Subcategories & Services */}
+                <CustomerCatalogView
+                  onLiveChat={(msg) => {
+                    setChatSubTab('chats');
+                    navigateTo('chat');
+                    setPendingChatMsg(msg);
+                  }}
+                />
+
+                {/* Complete 12 Categories + 112+ Digital Services & Business Setup Grid */}
                 {renderServicesSection(false)}
               </div>
             )}
 
             {/* ==================== SERVICES VIEW ==================== */}
-            {view === 'services' && renderServicesSection(false)}
+            {view === 'services' && (
+              <div className="space-y-8">
+                <CustomerCatalogView
+                  onLiveChat={(msg) => {
+                    setChatSubTab('chats');
+                    navigateTo('chat');
+                    setPendingChatMsg(msg);
+                  }}
+                />
+                {renderServicesSection(false)}
+              </div>
+            )}
 
             {/* ==================== MULTIVENDOR MARKETPLACE ==================== */}
             {view === 'market' && (
@@ -1092,6 +1201,11 @@ export default function App() {
                 initialFocus={marketFocus}
                 onOrderProduct={(p) => setOrderProduct(p)}
                 onMessageVendor={handleMessageVendor}
+                onLiveChat={(msg) => {
+                  setChatSubTab('chats');
+                  navigateTo('chat');
+                  setPendingChatMsg(msg);
+                }}
               />
             )}
 
@@ -1212,6 +1326,7 @@ export default function App() {
                 guestId={guestId}
                 isSignedIn={Boolean(fbUser)}
                 walletBalance={walletBalance}
+                pointConversionRateBdt={publicConfig?.pointConversionRateBdt ?? 1}
                 onRequireSignIn={handleSignIn}
               />
             )}
@@ -1220,18 +1335,84 @@ export default function App() {
 
       </main>
 
-      {/* Deep Indigo Footer with Payment & Courier Partner Rails */}
+      {/* Deep Indigo Footer with Payment, Contact, FAQ/Terms/Privacy & Courier Partner Rails */}
       <footer className="bg-[#1B0B3B] text-[#E6DCFA] mt-12 pt-10 pb-44 md:pb-32 w-full overflow-hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
           <PrachinPartnerRails />
-          <div className="pt-6 border-t border-white/15 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <p className="p360-display text-2xl font-bold text-white">প্রাচীন বাজার (Prachin Bazar)</p>
-              <p className="text-xs sm:text-sm text-[#E6DCFA]/85 mt-0.5">
-                {settings.companyName} · অর্ডার/হটলাইন: <span className="font-mono">{settings.hotline}</span>
+          <div className="pt-6 border-t border-white/15 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <p className="p360-display text-2xl font-bold text-white">
+                {publicConfig?.branding?.appName || 'প্রাচীন বাজার (Prachin Bazar)'}
               </p>
+              <p className="text-xs sm:text-sm text-[#E6DCFA]/85">
+                {publicConfig?.branding?.companyName || settings.companyName} · অর্ডার/হটলাইন:{' '}
+                <span className="font-mono">{publicConfig?.branding?.hotline || settings.hotline}</span>
+              </p>
+              {(publicConfig?.branding?.contactEmail || publicConfig?.branding?.contactAddress) && (
+                <p className="text-[11px] text-[#E6DCFA]/75">
+                  {publicConfig?.branding?.contactAddress}
+                  {publicConfig?.branding?.contactEmail ? ` · ${publicConfig.branding.contactEmail}` : ''}
+                </p>
+              )}
+              {publicConfig?.branding?.companyDescription && (
+                <p className="text-[11px] text-[#E6DCFA]/70 max-w-2xl">
+                  {publicConfig.branding.companyDescription}
+                </p>
+              )}
             </div>
-            <span className="text-xs text-[#E6DCFA]/70">© ২০২৬ {settings.appName}</span>
+            <div className="flex flex-col sm:items-end gap-2">
+              <div className="flex flex-wrap gap-3 text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLegalDoc({
+                      title: 'সচরাচর জিজ্ঞাসা (FAQ)',
+                      body:
+                        publicConfig?.branding?.faqText ||
+                        getDynText(publicConfig?.dynamicContent, 'faq.summary', '১. এক ব্যক্তির জন্য একটি অ্যাকাউন্ট। ২. পয়েন্ট হার সুপার অ্যাডমিন নিয়ন্ত্রিত।'),
+                    })
+                  }
+                  className="hover:text-white underline"
+                >
+                  FAQ
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLegalDoc({
+                      title: 'শর্তাবলি (Terms & Conditions)',
+                      body:
+                        publicConfig?.branding?.termsText ||
+                        getDynText(publicConfig?.dynamicContent, 'terms.summary', 'এক-ব্যক্তি এক-অ্যাকাউন্ট নীতিমালা ও ইমিউটেবল লেজার মেনে চলা বাধ্যতামূলক।'),
+                    })
+                  }
+                  className="hover:text-white underline"
+                >
+                  Terms
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLegalDoc({
+                      title: 'গোপনীয়তা নীতি (Privacy Policy)',
+                      body:
+                        publicConfig?.branding?.privacyText ||
+                        getDynText(publicConfig?.dynamicContent, 'privacy.summary', 'সকল ব্যক্তিগত মোবাইল নম্বর ও NID হ্যাশ সুরক্ষিতভাবে সংরক্ষিত হয়।'),
+                    })
+                  }
+                  className="hover:text-white underline"
+                >
+                  Privacy
+                </button>
+              </div>
+              <span className="text-xs text-[#E6DCFA]/70">
+                {getDynText(
+                  publicConfig?.dynamicContent,
+                  'footer.copyright',
+                  publicConfig?.branding?.footerText || `© ২০২৬ ${settings.appName}`,
+                )}
+              </span>
+            </div>
           </div>
         </div>
       </footer>
@@ -1249,8 +1430,8 @@ export default function App() {
         </button>
       )}
 
-      {/* Floating Bottom 5-Tab Pill Bar (matching prachin360-master.html; 5th tab "সেটিং" with Wallet + Sign In) */}
-      <nav className="p360-tabs" aria-label="মূল নেভিগেশন">
+      {/* Floating Bottom 5-Tab Pill Bar (Mobile & Tablet only; hidden on Desktop >= 1024px) */}
+      <nav className="p360-tabs mobile-nav" aria-label="মূল নেভিগেশন">
         <button
           type="button"
           onClick={() => {
@@ -1465,6 +1646,19 @@ export default function App() {
         />
       )}
 
+      {detailProduct && (
+        <ProductDetailModal
+          product={detailProduct}
+          onClose={() => setDetailProduct(null)}
+          onOrderProduct={(p) => setOrderProduct(p)}
+          onLiveChat={(msg) => {
+            setChatSubTab('chats');
+            navigateTo('chat');
+            setPendingChatMsg(msg);
+          }}
+        />
+      )}
+
       {orderProduct && (
         <OrderModal
           product={orderProduct}
@@ -1514,11 +1708,11 @@ export default function App() {
         >
           <div className="space-y-4">
             <p className="text-sm text-slate-700 leading-relaxed">
-              {infoModal.desc || 'Demo / Coming Soon — এটি প্রাচীন বাজারের একটি প্রস্তাবিত সার্ভিস মডিউল।'}
+              {infoModal.desc || 'প্রাচীন ৩৬০° ডিজিটাল ওয়েব ও সুপার অ্যাপ সেবা মডিউল।'}
             </p>
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs text-slate-600 space-y-1">
               <p>হটলাইন: {settings.hotline}</p>
-              <p>ডেমো মোড: আসল টাকা, কল বা মেসেজ যায় না।</p>
+              <p>সরাসরি সহায়তা ও অর্ডারের জন্য নিচের চ্যাট বাটনে ক্লিক করুন।</p>
             </div>
             <div className="flex gap-2">
               <button
@@ -1545,6 +1739,23 @@ export default function App() {
           </div>
         </ModalFrame>
       )}
+      {legalDoc && (
+        <ModalFrame title={legalDoc.title} subtitle="প্রাচীন ৩৬০° অফিসিয়াল তথ্য" onClose={() => setLegalDoc(null)}>
+          <div className="space-y-4">
+            <p className="text-sm text-slate-700 whitespace-pre-line leading-relaxed">{legalDoc.body}</p>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setLegalDoc(null)}
+                className="px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold"
+              >
+                বন্ধ করুন
+              </button>
+            </div>
+          </div>
+        </ModalFrame>
+      )}
+
       {/* Persistent Welcome AI Agent Popup */}
       <FloatingAiAgent
         onOpenSupplements={() => {

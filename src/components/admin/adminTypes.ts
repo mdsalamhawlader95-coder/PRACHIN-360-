@@ -176,9 +176,31 @@ export interface BrandingConfigDTO {
   companyNameEn: string;
   appName: string;
   slogan: string;
+  companyDescription?: string;
+  contactEmail?: string;
+  contactAddress?: string;
   logoUrl: string;
+  lightLogoUrl?: string;
+  darkLogoUrl?: string;
+  altLogoUrl?: string;
   appLogoUrl: string;
+  appIconUrl?: string;
   faviconUrl: string;
+  loginTitle?: string;
+  loginSubtitle?: string;
+  loginLogoUrl?: string;
+  loginBannerUrl?: string;
+  splashTitle?: string;
+  splashSubtitle?: string;
+  splashLogoUrl?: string;
+  splashBgColor?: string;
+  fontFamily?: string;
+  languageMode?: string;
+  dateDisplayFormat?: string;
+  faqText?: string;
+  termsText?: string;
+  privacyText?: string;
+  promoBannerText?: string;
   primaryColor: string;
   secondaryColor: string;
   accentColor: string;
@@ -224,9 +246,106 @@ export interface AdminPublicConfigDTO {
   sliders: ContentSliderDTO[];
   branding: BrandingConfigDTO;
   brandingVersion: number;
+  dynamicContent?: Record<string, string>;
+  pointConversionRateBdt?: number;
   display: {
     walletIconVisible: boolean;
     processingTargetText: string;
     maintenanceBanner: string;
   };
+}
+
+export interface DynamicContentItemDTO {
+  id: number;
+  contentKey: string;
+  category: string;
+  label: string;
+  locale: string;
+  valueText: string;
+  valueType: string;
+  editable: boolean;
+  updatedByUid: string;
+  updatedAt: string;
+}
+
+export interface DynamicContentVersionDTO {
+  id: number;
+  itemId: number;
+  contentKey: string;
+  versionNumber: number;
+  valueText: string;
+  changeNote: string;
+  createdByUid: string;
+  createdAt: string;
+}
+
+export interface OrgUnitAdminDTO {
+  id: number;
+  orgUnitId: number;
+  userUid: string;
+  adminRole: string;
+  status: string;
+  displayName: string;
+  email?: string;
+  companyUserId: string;
+  digitalCommNumber: string;
+}
+
+export interface OrgUnitAiAgentDTO {
+  id: number;
+  orgUnitId: number;
+  adminUid: string;
+  agentCode: string;
+  agentName: string;
+  modelName: string;
+  instructions: string;
+  status: string;
+  lastReportText: string;
+  lastMetricsJson: Record<string, unknown>;
+  lastAnalyzedAt: string | null;
+  canApproveFinances: boolean;
+  payrollIsolated: boolean;
+  unitName?: string;
+  unitType?: string;
+  unitCode?: string;
+  adminName?: string;
+  adminCompanyId?: string;
+}
+
+export interface OrgUnitDTO {
+  id: number;
+  unitCode: string;
+  unitName: string;
+  unitType: string;
+  parentUnitId: number | null;
+  division: string;
+  depotCode: string;
+  district: string;
+  thana: string;
+  village: string;
+  status: string;
+  admins?: OrgUnitAdminDTO[];
+  aiAgents?: OrgUnitAiAgentDTO[];
+}
+
+export interface UnitMetrics18DTO {
+  date: string;
+  totalMembers: number;
+  activeMembers: number;
+  inactiveMembers: number;
+  dailyAttendanceCount: number;
+  dailyWorkActivitiesCount: number;
+  newCustomerRegistrationsToday: number;
+  customerTransactionsToday: number;
+  dailySalesBdt: number;
+  dailyOrdersCount: number;
+  dailyPointsEarned: number;
+  dailyPointsReceived: number;
+  dailyPointsSent: number;
+  pendingPointApprovalsCount: number;
+  withdrawalRequestsCount: number;
+  settlementRequestsCount: number;
+  dailyTeamPerformanceScore: number;
+  monthlyTeamPerformanceScore: number;
+  cashbackTodayBdt: number;
 }

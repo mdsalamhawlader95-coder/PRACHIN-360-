@@ -122,7 +122,7 @@ export function WalletModal({
   return (
     <ModalFrame
       title={serviceName}
-      subtitle="Demo / Coming Soon — আসল টাকা লেনদেন হয় না"
+      subtitle="সার্ভার-সাইড ডিজিটাল ওয়ালেট ও পয়েন্ট লেজার (১ পয়েন্ট = ৳১)"
       onClose={onClose}
     >
       {doneTx ? (
@@ -131,7 +131,7 @@ export function WalletModal({
             <CheckCircle2 className="w-8 h-8" />
           </div>
           <div>
-            <h4 className="text-lg font-bold text-slate-900">লেনদেন সম্পন্ন (ডেমো)</h4>
+            <h4 className="text-lg font-bold text-slate-900">লেনদেন সম্পন্ন হয়েছে</h4>
             <p className="text-sm text-slate-600 mt-1">
               {doneTx.serviceName} · <span className="font-mono tabular-nums font-semibold">৳{doneTx.amount.toLocaleString('en-US')}</span>
             </p>
@@ -163,7 +163,7 @@ export function WalletModal({
         <div className="space-y-5">
           <div className="flex items-center justify-between pb-4 border-b border-slate-100">
             <div>
-              <p className="text-xs text-slate-500">বর্তমান ব্যালেন্স (ডেমো)</p>
+              <p className="text-xs text-slate-500">বর্তমান ওয়ালেট ব্যালেন্স</p>
               <p className="text-2xl font-bold font-mono tabular-nums text-slate-900">
                 ৳{balance.toLocaleString('en-US')}
               </p>
@@ -180,7 +180,7 @@ export function WalletModal({
                 type="text"
                 value={counterparty}
                 onChange={(e) => setCounterparty(e.target.value)}
-                placeholder="যেমন: 017XXXXXXXX (ডেমো)"
+                placeholder="যেমন: 017XXXXXXXX বা PC-2026-000001"
                 className="w-full border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4A1780]/30 focus:border-[#4A1780]"
               />
             </div>
@@ -228,7 +228,7 @@ export function WalletModal({
               className="w-full py-3 rounded-xl bg-[#4A1780] hover:bg-[#310D58] disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
             >
               <Send className="w-4 h-4" />
-              {saving ? 'প্রক্রিয়াধীন...' : 'নিশ্চিত করুন (ডেমো)'}
+              {saving ? 'প্রক্রিয়াধীন...' : 'লেনদেন নিশ্চিত করুন'}
             </button>
           </form>
 
@@ -521,7 +521,7 @@ export function OrderModal({
                 <option value="নগদ">নগদ (Nagad · Sandbox/Verify)</option>
                 <option value="রকেট">রকেট (Rocket · Sandbox/Verify)</option>
                 <option value="SSLCommerz">কার্ড / SSLCommerz (Sandbox/Verify)</option>
-                <option value="PRACHIN ওয়ালেট">PRACHIN ওয়ালেট (Demo / Coming Soon)</option>
+                <option value="PRACHIN ওয়ালেট">PRACHIN ওয়ালেট / ডিজিটাল পয়েন্ট</option>
               </select>
             </div>
           </div>
@@ -652,7 +652,7 @@ export function QrModal({ onClose, onQuickPay }: { onClose: () => void; onQuickP
           onClick={() => onQuickPay(code || 'PRACHIN-360-SHOP')}
           className="w-full py-3 rounded-xl bg-[#4A1780] hover:bg-[#310D58] text-white font-semibold text-sm transition-colors"
         >
-          এই মার্চেন্টে পেমেন্ট করুন (Demo / Coming Soon)
+          এই মার্চেন্টে পেমেন্ট করুন
         </button>
       </div>
     </ModalFrame>

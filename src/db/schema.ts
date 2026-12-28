@@ -20,6 +20,31 @@ export const users = pgTable('users', {
   walletBalance: integer('wallet_balance').notNull().default(12500),
   avatarColor: text('avatar_color').notNull().default('#0f766e'),
   bio: text('bio').notNull().default('PRACHIN 360 মেম্বার'),
+  companyUserId: text('company_user_id').notNull().default(''),
+  digitalCommNumber: text('digital_comm_number').notNull().default(''),
+  nidHash: text('nid_hash').notNull().default(''),
+  hidePersonalPhone: boolean('hide_personal_phone').notNull().default(true),
+  hierarchyTier: text('hierarchy_tier').notNull().default('customer'), // company_ownership | head_office | division | divisional_depot | district | dealer | thana | marketing_team | village | customer
+  geoScopeJson: jsonb('geo_scope_json')
+    .$type<{
+      division?: string;
+      depotCode?: string;
+      district?: string;
+      thana?: string;
+      village?: string;
+      supervisorUid?: string;
+      dealerUid?: string;
+    }>()
+    .default({})
+    .notNull(),
+  secondaryRoleKeys: jsonb('secondary_role_keys').$type<string[]>().default([]).notNull(),
+  allowMultiRole: boolean('allow_multi_role').notNull().default(false),
+  availablePoints: integer('available_points').notNull().default(0),
+  earnedPoints: integer('earned_points').notNull().default(0),
+  workPoints: integer('work_points').notNull().default(0),
+  frozenPoints: integer('frozen_points').notNull().default(0),
+  redeemedPoints: integer('redeemed_points').notNull().default(0),
+  qrToken: text('qr_token').notNull().default(''),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -124,6 +149,14 @@ export const orders = pgTable('orders', {
   status: text('status').notNull().default('Pending'), // Pending | Confirmed (24-72h) | Courier Booked | Delivered
   courier: text('courier').notNull().default(''),
   trackingId: text('tracking_id').notNull().default(''),
+  idempotencyKey: text('idempotency_key').notNull().default(''),
+  division: text('division').notNull().default(''),
+  district: text('district').notNull().default(''),
+  upazila: text('upazila').notNull().default(''),
+  variantNote: text('variant_note').notNull().default(''),
+  deliveryCharge: integer('delivery_charge').notNull().default(0),
+  landingPageId: integer('landing_page_id'),
+  landingSlug: text('landing_slug').notNull().default(''),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -255,7 +288,7 @@ export const appSettings = pgTable('app_settings', {
   broadcastTitle: text('broadcast_title').notNull().default('প্রাচীন ৩৬০ উদ্যোক্তা ও মাল্টিভেন্ডর হাব'),
   broadcastMessage: text('broadcast_message')
     .notNull()
-    .default('ডেমো মোড: আসল টাকা, কল বা মেসেজ যায় না। আপনার ব্যবসা ও চ্যাট ওয়ার্কফ্লো এখানে পরীক্ষা করুন।'),
+    .default('বিভাগ বেছে নিন বা নাম লিখে খুঁজুন। প্রতিটি সেবার পাশে লেখা আছে সেটি দিয়ে কী করা যায়।'),
   primaryColorHex: text('primary_color_hex').notNull().default('#8e1b31'),
   disabledServiceIds: jsonb('disabled_service_ids').$type<string[]>().default([]),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),

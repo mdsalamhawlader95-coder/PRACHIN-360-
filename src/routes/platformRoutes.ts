@@ -2,7 +2,7 @@ import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { products, users, vendors, orders } from '../db/schema.ts';
 import {
@@ -21,11 +21,14 @@ import {
   referralRules,
   withdrawalRequests,
   landingPages,
+  landingPageEvents,
   aiTrainingConfigs,
   dealerCourses,
   dealerProgress,
   appointments,
   doctorProfiles,
+  dynamicContentItems,
+  dynamicContentVersions,
 } from '../db/platformSchema.ts';
 import { DEFAULT_BRANDING_CONFIG, ensurePlatformSeed } from '../db/platformSeed.ts';
 import { encryptCredential, decryptCredential } from '../lib/saas/crypto.ts';
@@ -41,8 +44,12 @@ import {
   requireAuth,
   type AuthRequest,
 } from '../middleware/auth.ts';
+import { orgOperationsRouter } from './orgOperationsRoutes.ts';
+import { orgUnitRouter } from './orgUnitRoutes.ts';
 
 export const platformRouter = express.Router();
+platformRouter.use(orgOperationsRouter);
+platformRouter.use(orgUnitRouter);
 
 function getActorUid(req: AuthRequest, bodyGuestId?: unknown): string {
   if (req.user?.uid) return req.user.uid;
@@ -112,6 +119,11 @@ const VALID_LEDGER_TYPES = new Set([
   'referral_commission',
   'withdrawal_payout',
   'refund_adjustment',
+  'point_issuance',
+  'point_transfer',
+  'point_treasury',
+  'point_settlement',
+  'employee_payroll',
 ]);
 
 const VALID_PUBLISH_STATUSES = new Set([
@@ -268,11 +280,11 @@ export async function appendImmutableLedger(params: {
   return row;
 }
 
-// ==================== PUBLIC APP CONFIG (NO ADMIN DATA) ====================
+// ==================== PUBLIC APP CONFIG (NO ADMIN DATA OR EDIT CONTROLS) ====================
 platformRouter.get('/public-config', async (_req, res) => {
   try {
     await ensurePlatformSeed();
-    const [flags, sliders, activeBranding, secRows] = await Promise.all([
+    const [flags, sliders, activeBranding, secRows, contentRows] = await Promise.all([
       db.select().from(featureFlags).orderBy(asc(featureFlags.category), asc(featureFlags.id)),
       db
         .select()
@@ -290,11 +302,18 @@ platformRouter.get('/public-config', async (_req, res) => {
           walletIconVisible: adminSecuritySettings.walletIconVisible,
           processingTargetText: adminSecuritySettings.processingTargetText,
           maintenanceBanner: adminSecuritySettings.maintenanceBanner,
+          pointConversionRateBdt: adminSecuritySettings.pointConversionRateBdt,
         })
         .from(adminSecuritySettings)
         .where(eq(adminSecuritySettings.configKey, 'global'))
         .limit(1),
+      db.select().from(dynamicContentItems).orderBy(asc(dynamicContentItems.category), asc(dynamicContentItems.id)),
     ]);
+
+    const dynamicContent: Record<string, string> = {};
+    for (const c of contentRows) {
+      dynamicContent[c.contentKey] = c.valueText;
+    }
 
     res.json({
       features: flags.map((f) => ({
@@ -306,12 +325,17 @@ platformRouter.get('/public-config', async (_req, res) => {
         allowedRoles: f.allowedRoles,
       })),
       sliders,
-      branding: activeBranding[0]?.configJson ?? DEFAULT_BRANDING_CONFIG,
+      branding: {
+        ...DEFAULT_BRANDING_CONFIG,
+        ...((activeBranding[0]?.configJson as Record<string, unknown>) || {}),
+      },
       brandingVersion: activeBranding[0]?.versionNumber ?? 1,
-      display: secRows[0] ?? {
-        walletIconVisible: true,
-        processingTargetText: '24–72 hours',
-        maintenanceBanner: '',
+      dynamicContent,
+      pointConversionRateBdt: secRows[0]?.pointConversionRateBdt ?? 1,
+      display: {
+        walletIconVisible: secRows[0]?.walletIconVisible ?? true,
+        processingTargetText: secRows[0]?.processingTargetText ?? '24–72 hours',
+        maintenanceBanner: secRows[0]?.maintenanceBanner ?? '',
       },
     });
   } catch (err) {
@@ -378,6 +402,31 @@ platformRouter.get('/admin/overview', optionalAuth, requireSuperAdmin, async (_r
         .from(featureFlags),
     ]);
 
+    // Real low-stock alerts, pending appointments, and category breakdown from DB
+    const [lowStockRows, pendingApptRows, catBreakdownRows] = await Promise.all([
+      db
+        .select({ id: products.id, name: products.name, stock: products.stock, category: products.category })
+        .from(products)
+        .where(and(eq(products.active, true), lte(products.stock, 12)))
+        .orderBy(asc(products.stock))
+        .limit(5),
+      db
+        .select({ cnt: sql<number>`count(*)::int` })
+        .from(appointments)
+        .where(eq(appointments.status, 'booked')),
+      db
+        .select({
+          category: products.category,
+          productCount: sql<number>`count(distinct ${products.id})::int`,
+          revenue: sql<number>`coalesce(sum(${orders.totalPrice}), 0)::int`,
+        })
+        .from(products)
+        .leftJoin(orders, eq(orders.productId, products.id))
+        .groupBy(products.category)
+        .orderBy(desc(sql`coalesce(sum(${orders.totalPrice}), 0)`), desc(sql`count(distinct ${products.id})`))
+        .limit(6),
+    ]);
+
     res.json({
       kpis: {
         productsTotal: prodStats[0]?.total ?? 0,
@@ -392,10 +441,13 @@ platformRouter.get('/admin/overview', optionalAuth, requireSuperAdmin, async (_r
         mediaAssetsTotal: mediaCnt[0]?.cnt ?? 0,
         pendingWithdrawalsCount: pendingWd[0]?.cnt ?? 0,
         pendingWithdrawalsAmount: pendingWd[0]?.total ?? 0,
+        pendingAppointmentsCount: pendingApptRows[0]?.cnt ?? 0,
         featuresEnabled: flagCnt[0]?.enabled ?? 0,
         featuresTotal: flagCnt[0]?.total ?? 0,
       },
       ledgerTotals,
+      lowStockProducts: lowStockRows,
+      categoryBreakdown: catBreakdownRows,
     });
   } catch (err) {
     console.error('admin overview error:', err);
@@ -875,9 +927,24 @@ platformRouter.get('/referrals/me', optionalAuth, async (req: AuthRequest, res) 
       .from(referralRules)
       .where(eq(referralRules.ruleKey, 'default'))
       .limit(1);
-    const walletRows = req.user?.uid
+    const userRows = req.user?.uid
       ? await db
-          .select({ walletBalance: users.walletBalance })
+          .select({
+            walletBalance: users.walletBalance,
+            availablePoints: users.availablePoints,
+            earnedPoints: users.earnedPoints,
+            workPoints: users.workPoints,
+            frozenPoints: users.frozenPoints,
+            redeemedPoints: users.redeemedPoints,
+            companyUserId: users.companyUserId,
+            digitalCommNumber: users.digitalCommNumber,
+            qrToken: users.qrToken,
+            hierarchyTier: users.hierarchyTier,
+            role: users.role,
+            secondaryRoleKeys: users.secondaryRoleKeys,
+            hidePersonalPhone: users.hidePersonalPhone,
+            kycStatus: users.kycStatus,
+          })
           .from(users)
           .where(eq(users.uid, req.user.uid))
           .limit(1)
@@ -888,6 +955,7 @@ platformRouter.get('/referrals/me', optionalAuth, async (req: AuthRequest, res) 
       .where(eq(withdrawalRequests.userUid, uid))
       .orderBy(desc(withdrawalRequests.createdAt))
       .limit(30);
+    // Strict isolation: NEVER include employee_payroll or internal company ledgers in user response
     const myLedgers = await db
       .select()
       .from(financialLedgers)
@@ -898,16 +966,37 @@ platformRouter.get('/referrals/me', optionalAuth, async (req: AuthRequest, res) 
             eq(financialLedgers.ledgerType, 'customer_wallet'),
             eq(financialLedgers.ledgerType, 'referral_commission'),
             eq(financialLedgers.ledgerType, 'withdrawal_payout'),
+            eq(financialLedgers.ledgerType, 'point_issuance'),
+            eq(financialLedgers.ledgerType, 'point_transfer'),
+            eq(financialLedgers.ledgerType, 'point_settlement'),
           ),
         ),
       )
       .orderBy(desc(financialLedgers.createdAt))
       .limit(40);
 
+    const u = userRows[0];
     res.json({
       profile,
       rules: rules ?? null,
-      walletBalance: walletRows[0]?.walletBalance ?? 0,
+      walletBalance: u?.walletBalance ?? 0,
+      pointAccount: u
+        ? {
+            availablePoints: u.availablePoints,
+            earnedPoints: u.earnedPoints,
+            workPoints: u.workPoints,
+            frozenPoints: u.frozenPoints,
+            redeemedPoints: u.redeemedPoints,
+            companyUserId: u.companyUserId,
+            digitalCommNumber: u.digitalCommNumber,
+            qrToken: u.qrToken || (u.companyUserId ? `PQR-${u.companyUserId}` : ''),
+            hierarchyTier: u.hierarchyTier,
+            role: u.role,
+            secondaryRoleKeys: u.secondaryRoleKeys || [],
+            hidePersonalPhone: u.hidePersonalPhone,
+            kycStatus: u.kycStatus,
+          }
+        : null,
       withdrawals: myWithdrawals,
       ledgers: myLedgers,
     });
@@ -1039,7 +1128,12 @@ platformRouter.post('/withdrawals', optionalAuth, async (req: AuthRequest, res) 
     const method = ['bkash', 'nagad', 'bank'].includes(String(req.body.method))
       ? String(req.body.method)
       : '';
-    const sourceType = req.body.sourceType === 'referral_commission' ? 'referral_commission' : 'wallet';
+    const sourceType =
+      req.body.sourceType === 'referral_commission'
+        ? 'referral_commission'
+        : req.body.sourceType === 'point_settlement'
+          ? 'point_settlement'
+          : 'wallet';
     const accountNumber = String(req.body.accountNumber || '').trim().slice(0, 60);
     const accountName = String(req.body.accountName || req.user.name || 'Account Holder').trim().slice(0, 100);
     const bankDetails = String(req.body.bankDetails || '').trim().slice(0, 240);
@@ -1049,6 +1143,8 @@ platformRouter.post('/withdrawals', optionalAuth, async (req: AuthRequest, res) 
       res.status(400).json({ error: 'সঠিক মাধ্যম, অ্যাকাউন্ট নম্বর এবং পরিমাণ (সর্বনিম্ন ৳৫০) দিন।' });
       return;
     }
+
+    const requestCode = `WD-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
 
     const result = await db.transaction(async (tx) => {
       if (sourceType === 'referral_commission') {
@@ -1068,6 +1164,35 @@ platformRouter.post('/withdrawals', optionalAuth, async (req: AuthRequest, res) 
             updatedAt: new Date(),
           })
           .where(eq(referralProfiles.userUid, uid));
+      } else if (sourceType === 'point_settlement') {
+        const [u] = await tx.select().from(users).where(eq(users.uid, uid)).limit(1);
+        if (!u || u.availablePoints < amount) {
+          throw new Error('INSUFFICIENT_BALANCE');
+        }
+        const nextAvail = u.availablePoints - amount;
+        await tx
+          .update(users)
+          .set({
+            availablePoints: nextAvail,
+            frozenPoints: u.frozenPoints + amount,
+            updatedAt: new Date(),
+          })
+          .where(eq(users.uid, uid));
+
+        // Transfer points into Company Treasury pending cash verification (NEVER mark paid here!)
+        await tx.insert(financialLedgers).values({
+          ledgerType: 'point_treasury',
+          entryRef: `PT-IN-${requestCode}`,
+          userUid: uid,
+          direction: 'credit',
+          amount,
+          previousBalance: u.availablePoints,
+          newBalance: nextAvail,
+          reason: `Points moved to Company Treasury for Cash Settlement ${requestCode} (Pending Payout)`,
+          adminUid: uid,
+          status: 'pending',
+          metaJson: { requestCode, stage: 'treasury_received_pending_payout' },
+        });
       } else {
         const [u] = await tx.select().from(users).where(eq(users.uid, uid)).limit(1);
         if (!u || u.walletBalance < amount) {
@@ -1080,12 +1205,33 @@ platformRouter.post('/withdrawals', optionalAuth, async (req: AuthRequest, res) 
       }
 
       const [sec] = await tx
-        .select({ processingTargetText: adminSecuritySettings.processingTargetText })
+        .select({
+          processingTargetText: adminSecuritySettings.processingTargetText,
+          pointConversionRateBdt: adminSecuritySettings.pointConversionRateBdt,
+        })
         .from(adminSecuritySettings)
         .where(eq(adminSecuritySettings.configKey, 'global'))
         .limit(1);
 
-      const requestCode = `WD-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+      const currentRateBdt = Number(sec?.pointConversionRateBdt ?? 1) || 1;
+      const netAmountBdt =
+        sourceType === 'point_settlement' ? Math.max(1, Math.round(amount * currentRateBdt)) : amount;
+
+      if (sourceType === 'point_settlement') {
+        await tx
+          .update(financialLedgers)
+          .set({
+            metaJson: {
+              requestCode,
+              stage: 'treasury_received_pending_payout',
+              rateBdtPerPoint: currentRateBdt,
+              pointsRequested: amount,
+              cashEquivalentBdt: netAmountBdt,
+            },
+          })
+          .where(eq(financialLedgers.entryRef, `PT-IN-${requestCode}`));
+      }
+
       const [created] = await tx
         .insert(withdrawalRequests)
         .values({
@@ -1099,7 +1245,7 @@ platformRouter.post('/withdrawals', optionalAuth, async (req: AuthRequest, res) 
           bankDetails,
           amount,
           fee: 0,
-          netAmount: amount,
+          netAmount: netAmountBdt,
           status: 'requested',
           processingTarget: sec?.processingTargetText || '24–72 hours',
         })
@@ -1164,6 +1310,30 @@ platformRouter.patch('/withdrawals/:id', optionalAuth, requireSuperAdmin, async 
               })
               .where(eq(referralProfiles.userUid, wd.userUid));
           }
+        } else if (wd.sourceType === 'point_settlement') {
+          const [u] = await tx.select().from(users).where(eq(users.uid, wd.userUid)).limit(1);
+          if (u) {
+            await tx
+              .update(users)
+              .set({
+                frozenPoints: Math.max(0, u.frozenPoints - wd.amount),
+                redeemedPoints: u.redeemedPoints + wd.amount,
+                updatedAt: new Date(),
+              })
+              .where(eq(users.uid, wd.userUid));
+          }
+          await tx.insert(financialLedgers).values({
+            ledgerType: 'point_settlement',
+            entryRef: `PSET-${wd.requestCode}`,
+            userUid: wd.userUid,
+            direction: 'debit',
+            amount: wd.netAmount,
+            paymentGatewayRef: payoutReference,
+            reason: `Point-to-Cash Settlement confirmed via ${wd.method.toUpperCase()} (${payoutReference})`,
+            adminUid: req.user!.uid,
+            status: 'verified',
+            metaJson: { requestCode: wd.requestCode, method: wd.method },
+          });
         }
         await tx.insert(financialLedgers).values({
           ledgerType: 'withdrawal_payout',
@@ -1175,7 +1345,7 @@ platformRouter.patch('/withdrawals/:id', optionalAuth, requireSuperAdmin, async 
           reason: `Payout paid via ${wd.method.toUpperCase()} to ${wd.accountNumber}`,
           adminUid: req.user!.uid,
           status: 'verified',
-          metaJson: { requestCode: wd.requestCode, method: wd.method },
+          metaJson: { requestCode: wd.requestCode, sourceType: wd.sourceType, method: wd.method },
         });
       } else if (nextStatus === 'rejected') {
         // Return reserved funds
@@ -1194,6 +1364,31 @@ platformRouter.patch('/withdrawals/:id', optionalAuth, requireSuperAdmin, async 
                 updatedAt: new Date(),
               })
               .where(eq(referralProfiles.userUid, wd.userUid));
+          }
+        } else if (wd.sourceType === 'point_settlement') {
+          const [u] = await tx.select().from(users).where(eq(users.uid, wd.userUid)).limit(1);
+          if (u) {
+            const nextAvail = u.availablePoints + wd.amount;
+            await tx
+              .update(users)
+              .set({
+                frozenPoints: Math.max(0, u.frozenPoints - wd.amount),
+                availablePoints: nextAvail,
+                updatedAt: new Date(),
+              })
+              .where(eq(users.uid, wd.userUid));
+            await tx.insert(financialLedgers).values({
+              ledgerType: 'point_treasury',
+              entryRef: `PT-REV-${wd.requestCode}`,
+              userUid: wd.userUid,
+              direction: 'debit',
+              amount: wd.amount,
+              previousBalance: u.availablePoints,
+              newBalance: nextAvail,
+              reason: `Rejected point settlement ${wd.requestCode}: ${reviewNote || 'Returned from Treasury to Point Account'}`,
+              adminUid: req.user!.uid,
+              status: 'verified',
+            });
           }
         } else {
           const [u] = await tx.select().from(users).where(eq(users.uid, wd.userUid)).limit(1);
@@ -1717,8 +1912,15 @@ platformRouter.post('/branding/versions', optionalAuth, requireSuperAdmin, async
       ...DEFAULT_BRANDING_CONFIG,
       ...incoming,
       logoUrl: safeUrl(incoming.logoUrl),
+      lightLogoUrl: safeUrl(incoming.lightLogoUrl),
+      darkLogoUrl: safeUrl(incoming.darkLogoUrl),
+      altLogoUrl: safeUrl(incoming.altLogoUrl),
       appLogoUrl: safeUrl(incoming.appLogoUrl),
+      appIconUrl: safeUrl(incoming.appIconUrl),
       faviconUrl: safeUrl(incoming.faviconUrl),
+      loginLogoUrl: safeUrl(incoming.loginLogoUrl),
+      loginBannerUrl: safeUrl(incoming.loginBannerUrl),
+      splashLogoUrl: safeUrl(incoming.splashLogoUrl),
     };
 
     const created = await db.transaction(async (tx) => {
@@ -1917,7 +2119,7 @@ platformRouter.put('/security', optionalAuth, requireSuperAdmin, async (req: Aut
 });
 
 // ==================== AUTOMATED SECURITY & INTEGRITY VERIFICATION SUITE ====================
-platformRouter.get('/verify-integrity', async (_req, res) => {
+platformRouter.get('/verify-integrity', optionalAuth, requireSuperAdmin, async (_req: AuthRequest, res) => {
   try {
     await ensurePlatformSeed();
     const checks: Array<{ name: string; passed: boolean; detail: string }> = [];
@@ -2052,18 +2254,187 @@ platformRouter.get('/ping', (_req, res) => {
   res.json({ ok: true });
 });
 
-// ==================== PRODUCT LANDING PAGES & COMMISSION SYSTEM ====================
-platformRouter.get('/landing-pages', optionalAuth, async (_req, res) => {
+// ==================== PRODUCT LANDING PAGES, ANALYTICS & COMMISSION SYSTEM ====================
+function sanitizeLandingPayload(b: Record<string, unknown>, actorUid: string, isSuperAdmin: boolean) {
+  const title = String(b.title || '').trim().slice(0, 180);
+  const subtitle = String(b.subtitle || '').trim().slice(0, 300);
+  const commissionPercent = Math.min(70, Math.max(10, Math.round(Number(b.commissionPercent) || 15)));
+  const productIds = Array.isArray(b.productIds)
+    ? b.productIds.map((id: unknown) => Number(id)).filter(Number.isInteger).slice(0, 7)
+    : [];
+  const extraImages = Array.isArray(b.extraImages)
+    ? b.extraImages.map((u: unknown) => safeUrl(u)).filter(Boolean).slice(0, 10)
+    : [];
+  const faqs = Array.isArray(b.faqs)
+    ? b.faqs
+        .map((item: any) => ({
+          q: String(item?.q || '').trim().slice(0, 180),
+          a: String(item?.a || '').trim().slice(0, 500),
+        }))
+        .filter((x: any) => x.q && x.a)
+        .slice(0, 12)
+    : [];
+  const sectionsJson = Array.isArray(b.sectionsJson)
+    ? b.sectionsJson
+        .map((sec: any, idx: number) => ({
+          id: String(sec?.id || sec?.key || `sec_${idx}`).slice(0, 50),
+          key: String(sec?.key || 'custom').slice(0, 50),
+          title: String(sec?.title || '').trim().slice(0, 140),
+          enabled: sec?.enabled !== false,
+          order: Number.isFinite(Number(sec?.order)) ? Number(sec.order) : idx,
+          content: String(sec?.content || '').trim().slice(0, 2500),
+          bgTone: String(sec?.bgTone || 'white').slice(0, 30),
+          spacing: (['compact', 'normal', 'spacious'].includes(String(sec?.spacing)) ? String(sec.spacing) : 'normal') as 'compact' | 'normal' | 'spacious',
+          items: Array.isArray(sec?.items) ? sec.items.map((x: unknown) => String(x || '').trim().slice(0, 220)).filter(Boolean).slice(0, 15) : [],
+          ctaText: String(sec?.ctaText || '').trim().slice(0, 80),
+        }))
+        .slice(0, 25)
+    : [];
+  const reviewsJson = Array.isArray(b.reviewsJson)
+    ? b.reviewsJson
+        .map((rev: any) => ({
+          name: String(rev?.name || '').trim().slice(0, 80),
+          location: String(rev?.location || '').trim().slice(0, 80),
+          rating: Math.min(5, Math.max(1, Number(rev?.rating) || 5)),
+          comment: String(rev?.comment || '').trim().slice(0, 500),
+          verified: Boolean(rev?.verified),
+        }))
+        .filter((r: any) => r.name && r.comment)
+        .slice(0, 12)
+    : [];
+  const variantsJson = Array.isArray(b.variantsJson)
+    ? b.variantsJson.map((v: unknown) => String(v || '').trim().slice(0, 60)).filter(Boolean).slice(0, 10)
+    : [];
+
+  const providedSlug = String(b.slug || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 60);
+  const slug = providedSlug || title.toLowerCase().replace(/[^a-z0-9\u0980-\u09ff]+/g, '-').replace(/^-+|-+$/g, '') || `page_${Date.now()}`;
+  const validTemplates = new Set([
+    'single_product_cod',
+    'combo_offer',
+    'vendor_campaign',
+    'health_supplement',
+    'service_promotion',
+    'seasonal_discount',
+  ]);
+  const validStatuses = new Set(['draft', 'pending_approval', 'published', 'suspended']);
+  const requestedStatus = String(b.status || 'published');
+  const status = isSuperAdmin
+    ? validStatuses.has(requestedStatus)
+      ? requestedStatus
+      : 'published'
+    : requestedStatus === 'draft'
+      ? 'draft'
+      : 'pending_approval';
+
+  return {
+    slug,
+    title,
+    subtitle,
+    vendorId: b.vendorId ? Number(b.vendorId) || null : null,
+    vendorSlug: String(b.vendorSlug || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 60),
+    routeType: ['product', 'offer', 'vendor'].includes(String(b.routeType)) ? String(b.routeType) : 'product',
+    templateKey: validTemplates.has(String(b.templateKey)) ? String(b.templateKey) : 'single_product_cod',
+    status,
+    metaTitle: String(b.metaTitle || '').trim().slice(0, 160),
+    metaDescription: String(b.metaDescription || '').trim().slice(0, 320),
+    seoImageUrl: safeUrl(b.seoImageUrl),
+    bannerImageUrl: safeUrl(b.bannerImageUrl),
+    themeTone: ['clean', 'bold', 'soft'].includes(String(b.themeTone)) ? String(b.themeTone) : 'clean',
+    productIds,
+    commissionPercent,
+    whatsappNumber: String(b.whatsappNumber || '8801758401861').replace(/\D/g, '').slice(0, 20),
+    hotline: String(b.hotline || '01719397864').replace(/\D/g, '').slice(0, 20),
+    youtubeUrl: safeUrl(b.youtubeUrl),
+    extraImages,
+    publishedToWeb: status === 'published' && b.publishedToWeb !== false,
+    publishedToApp: status === 'published' && b.publishedToApp !== false,
+    publishedToSlider: status === 'published' && Boolean(b.publishedToSlider),
+    speakerEnabled: b.speakerEnabled !== false,
+    pixelId: String(b.pixelId || '').replace(/[^0-9A-Za-z_-]/g, '').slice(0, 40),
+    analyticsConsentRequired: b.analyticsConsentRequired !== false,
+    deliveryInsideDhaka: Math.max(0, Math.min(1000, Math.round(Number(b.deliveryInsideDhaka ?? 60) || 0))),
+    deliveryOutsideDhaka: Math.max(0, Math.min(1000, Math.round(Number(b.deliveryOutsideDhaka ?? 120) || 0))),
+    freeDeliveryMinAmount: Math.max(0, Math.round(Number(b.freeDeliveryMinAmount ?? 0) || 0)),
+    offerEndsAt: String(b.offerEndsAt || '').trim().slice(0, 40),
+    guaranteeText: String(b.guaranteeText || '৭ দিনের রিটার্ন ও মান যাচাই সুবিধা').trim().slice(0, 240),
+    variantsJson,
+    sectionsJson,
+    reviewsJson,
+    faqs,
+    authorUid: actorUid,
+    deletedAt: null,
+    deletedByUid: '',
+    updatedAt: new Date(),
+  };
+}
+
+platformRouter.get('/landing-pages', optionalAuth, async (req: AuthRequest, res) => {
   try {
-    const rows = await db
-      .select()
-      .from(landingPages)
-      .orderBy(desc(landingPages.createdAt))
-      .limit(100);
-    res.json({ landingPages: rows });
+    const includeDeleted = req.query.includeDeleted === '1' && isSuperAdminUser(req.user);
+    const cond = includeDeleted ? isNotNull(landingPages.deletedAt) : isNull(landingPages.deletedAt);
+    const [rows, eventRows] = await Promise.all([
+      db.select().from(landingPages).where(cond).orderBy(desc(landingPages.updatedAt)).limit(150),
+      db
+        .select({
+          landingPageId: landingPageEvents.landingPageId,
+          views: sql<number>`count(*) filter (where ${landingPageEvents.eventType} = 'view')::int`,
+          uniqueVisitors: sql<number>`count(distinct ${landingPageEvents.visitorHash})::int`,
+          ordersCount: sql<number>`count(*) filter (where ${landingPageEvents.eventType} = 'order')::int`,
+          orderRevenue: sql<number>`coalesce(sum(case when ${landingPageEvents.eventType} = 'order' then ${landingPageEvents.orderAmount} else 0 end), 0)::int`,
+        })
+        .from(landingPageEvents)
+        .groupBy(landingPageEvents.landingPageId),
+    ]);
+
+    const statsMap = new Map<number, { views: number; uniqueVisitors: number; ordersCount: number; orderRevenue: number }>();
+    for (const s of eventRows) {
+      statsMap.set(s.landingPageId, {
+        views: s.views,
+        uniqueVisitors: s.uniqueVisitors,
+        ordersCount: s.ordersCount,
+        orderRevenue: s.orderRevenue,
+      });
+    }
+
+    res.json({
+      landingPages: rows.map((r) => ({
+        ...r,
+        analytics: statsMap.get(r.id) || { views: 0, uniqueVisitors: 0, ordersCount: 0, orderRevenue: 0 },
+      })),
+    });
   } catch (err) {
     console.error('landing-pages list error:', err);
     res.status(500).json({ error: 'ল্যান্ডিং পেজ তালিকা লোড করা যায়নি।' });
+  }
+});
+
+platformRouter.get('/landing-pages/resolve', optionalAuth, async (req, res) => {
+  try {
+    const slug = String(req.query.slug || '').trim().toLowerCase();
+    const vendorSlug = String(req.query.vendorSlug || '').trim().toLowerCase();
+    if (!slug) {
+      res.status(400).json({ error: 'স্লাগ প্রয়োজন।' });
+      return;
+    }
+    const cond = vendorSlug
+      ? and(eq(landingPages.slug, slug), eq(landingPages.vendorSlug, vendorSlug), isNull(landingPages.deletedAt))
+      : and(eq(landingPages.slug, slug), isNull(landingPages.deletedAt));
+
+    const [page] = await db.select().from(landingPages).where(cond).limit(1);
+    if (!page) {
+      res.status(404).json({ error: 'ল্যান্ডিং পেজ পাওয়া যায়নি।' });
+      return;
+    }
+    const pIds = (page.productIds || []) as number[];
+    const fetchedProducts =
+      pIds.length > 0
+        ? await db.select().from(products).where(sql`${products.id} = ANY(${pIds})`)
+        : [];
+    const safeProducts = fetchedProducts.map((p) => stripInternalProductFields(p));
+    res.json({ landingPage: page, products: safeProducts });
+  } catch (err) {
+    console.error('landing-page resolve error:', err);
+    res.status(500).json({ error: 'ল্যান্ডিং পেজ লোড করা যায়নি।' });
   }
 });
 
@@ -2073,7 +2444,7 @@ platformRouter.get('/landing-pages/:slug', optionalAuth, async (req, res) => {
     const [page] = await db
       .select()
       .from(landingPages)
-      .where(eq(landingPages.slug, slug))
+      .where(and(eq(landingPages.slug, slug), isNull(landingPages.deletedAt)))
       .limit(1);
     if (!page) {
       res.status(404).json({ error: 'ল্যান্ডিং পেজ পাওয়া যায়নি।' });
@@ -2087,63 +2458,56 @@ platformRouter.get('/landing-pages/:slug', optionalAuth, async (req, res) => {
         .from(products)
         .where(sql`${products.id} = ANY(${pIds})`);
     }
-    res.json({ landingPage: page, products: fetchedProducts });
+    res.json({ landingPage: page, products: fetchedProducts.map((p) => stripInternalProductFields(p)) });
   } catch (err) {
     console.error('landing-page get by slug error:', err);
     res.status(500).json({ error: 'ল্যান্ডিং পেজ লোড করা যায়নি।' });
   }
 });
 
+platformRouter.post('/landing-pages/:slug/track', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    const slug = String(req.params.slug || '').trim();
+    const [page] = await db
+      .select({ id: landingPages.id })
+      .from(landingPages)
+      .where(and(eq(landingPages.slug, slug), isNull(landingPages.deletedAt)))
+      .limit(1);
+    if (!page) {
+      res.status(404).json({ error: 'ল্যান্ডিং পেজ পাওয়া যায়নি।' });
+      return;
+    }
+    const allowedEvents = new Set(['view', 'product_view', 'add_to_cart', 'order']);
+    const eventType = allowedEvents.has(String(req.body?.eventType)) ? String(req.body.eventType) : 'view';
+    const rawVisitor = getActorUid(req, req.body?.visitorId);
+    const visitorHash = crypto.createHash('sha256').update(`${rawVisitor}:${req.ip || ''}`).digest('hex').slice(0, 24);
+    const deviceType = ['mobile', 'tablet', 'desktop'].includes(String(req.body?.deviceType))
+      ? String(req.body.deviceType)
+      : 'desktop';
+    const campaignSource = String(req.body?.campaignSource || 'direct').trim().slice(0, 60);
+
+    await db.insert(landingPageEvents).values({
+      landingPageId: page.id,
+      visitorHash,
+      eventType,
+      deviceType,
+      campaignSource,
+    });
+    res.status(201).json({ tracked: true });
+  } catch (err) {
+    console.error('landing-page track error:', err);
+    res.status(500).json({ error: 'ইভেন্ট সংরক্ষণ করা যায়নি।' });
+  }
+});
+
 platformRouter.post('/landing-pages', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
   try {
     const b = req.body || {};
-    const title = String(b.title || '').trim().slice(0, 180);
-    const subtitle = String(b.subtitle || '').trim().slice(0, 300);
-    if (!title) {
+    if (!String(b.title || '').trim()) {
       res.status(400).json({ error: 'ল্যান্ডিং পেজের শিরোনাম লেখা আবশ্যক।' });
       return;
     }
-
-    const commissionPercent = Math.min(70, Math.max(10, Math.round(Number(b.commissionPercent) || 15)));
-    const productIds = Array.isArray(b.productIds)
-      ? b.productIds.map((id: unknown) => Number(id)).filter(Number.isInteger).slice(0, 7)
-      : [];
-    const extraImages = Array.isArray(b.extraImages)
-      ? b.extraImages.map((u: unknown) => safeUrl(u)).filter(Boolean).slice(0, 10)
-      : [];
-    const faqs = Array.isArray(b.faqs)
-      ? b.faqs
-          .map((item: any) => ({
-            q: String(item?.q || '').trim().slice(0, 180),
-            a: String(item?.a || '').trim().slice(0, 500),
-          }))
-          .filter((x: any) => x.q && x.a)
-          .slice(0, 10)
-      : [];
-
-    const providedSlug = String(b.slug || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 50);
-    const slug = providedSlug || title.toLowerCase().replace(/[^a-z0-9\u0980-\u09ff]+/g, '-').replace(/^-+|-+$/g, '') || `page_${Date.now()}`;
-
-    const payload = {
-      slug,
-      title,
-      subtitle,
-      bannerImageUrl: safeUrl(b.bannerImageUrl),
-      themeTone: ['clean', 'bold', 'soft'].includes(b.themeTone) ? b.themeTone : 'clean',
-      productIds,
-      commissionPercent,
-      whatsappNumber: String(b.whatsappNumber || '8801758401861').replace(/\D/g, '').slice(0, 20),
-      hotline: String(b.hotline || '01719397864').replace(/\D/g, '').slice(0, 20),
-      youtubeUrl: safeUrl(b.youtubeUrl),
-      extraImages,
-      publishedToWeb: b.publishedToWeb !== false,
-      publishedToApp: b.publishedToApp !== false,
-      publishedToSlider: Boolean(b.publishedToSlider),
-      speakerEnabled: b.speakerEnabled !== false,
-      faqs,
-      authorUid: req.user!.uid,
-      updatedAt: new Date(),
-    };
+    const payload = sanitizeLandingPayload(b, req.user!.uid, true);
 
     const [saved] = await db
       .insert(landingPages)
@@ -2160,14 +2524,104 @@ platformRouter.post('/landing-pages', optionalAuth, requireSuperAdmin, async (re
       eventType: 'landing_page.saved',
       resourceType: 'landing_page',
       resourceId: String(saved.id),
-      summary: `Saved landing page ${saved.title} (Commission: ${saved.commissionPercent}%)`,
-      metadata: { slug: saved.slug, commissionPercent, productCount: productIds.length },
+      summary: `Saved landing page ${saved.title} [${saved.status}] (Commission: ${saved.commissionPercent}%)`,
+      metadata: { slug: saved.slug, commissionPercent: saved.commissionPercent, productCount: payload.productIds.length },
     });
 
     res.status(201).json({ landingPage: saved });
   } catch (err) {
     console.error('landing-page post error:', err);
     res.status(500).json({ error: 'ল্যান্ডিং পেজ সেভ করা যায়নি।' });
+  }
+});
+
+// Vendor self-service landing page creation/update (enforces ownership + pending_approval moderation)
+platformRouter.post('/vendor/landing-pages', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const b = req.body || {};
+    if (!String(b.title || '').trim()) {
+      res.status(400).json({ error: 'ল্যান্ডিং পেজের শিরোনাম লেখা আবশ্যক।' });
+      return;
+    }
+    const isAdmin = isSuperAdminUser(req.user);
+    const vendorRows = await db.select().from(vendors).where(eq(vendors.ownerUid, req.user!.uid)).limit(1);
+    const vendor = vendorRows[0];
+    if (!vendor && !isAdmin) {
+      res.status(403).json({ error: 'আপনার অনুমোদিত ভেন্ডর শপ পাওয়া যায়নি।' });
+      return;
+    }
+
+    const payload = sanitizeLandingPayload(
+      {
+        ...b,
+        vendorId: vendor?.id ?? b.vendorId ?? null,
+        vendorSlug: vendor?.slug ?? b.vendorSlug ?? '',
+        routeType: 'vendor',
+      },
+      req.user!.uid,
+      isAdmin,
+    );
+
+    const [existing] = await db.select().from(landingPages).where(eq(landingPages.slug, payload.slug)).limit(1);
+    if (existing && !isAdmin && existing.authorUid !== req.user!.uid) {
+      res.status(403).json({ error: 'অন্য ভেন্ডরের ল্যান্ডিং পেজ সম্পাদনার অনুমতি নেই।' });
+      return;
+    }
+
+    const [saved] = await db
+      .insert(landingPages)
+      .values(payload)
+      .onConflictDoUpdate({
+        target: landingPages.slug,
+        set: payload,
+      })
+      .returning();
+
+    res.status(201).json({ landingPage: saved });
+  } catch (err) {
+    console.error('vendor landing-page post error:', err);
+    res.status(500).json({ error: 'ভেন্ডর ল্যান্ডিং পেজ সেভ করা যায়নি।' });
+  }
+});
+
+platformRouter.patch('/landing-pages/:id/moderate', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: 'সঠিক আইডি নয়।' });
+      return;
+    }
+    const status = String(req.body?.status || '').trim();
+    if (!['draft', 'pending_approval', 'published', 'suspended'].includes(status)) {
+      res.status(400).json({ error: 'অবৈধ স্ট্যাটাস।' });
+      return;
+    }
+    const [updated] = await db
+      .update(landingPages)
+      .set({
+        status,
+        publishedToWeb: status === 'published',
+        publishedToApp: status === 'published',
+        updatedAt: new Date(),
+      })
+      .where(eq(landingPages.id, id))
+      .returning();
+    if (!updated) {
+      res.status(404).json({ error: 'ল্যান্ডিং পেজ পাওয়া যায়নি।' });
+      return;
+    }
+    await logPlatformAudit({
+      tenantId: 1,
+      actorUid: req.user!.uid,
+      eventType: 'landing_page.moderated',
+      resourceType: 'landing_page',
+      resourceId: String(id),
+      summary: `Landing page "${updated.title}" status changed to ${status}`,
+    });
+    res.json({ landingPage: updated });
+  } catch (err) {
+    console.error('landing-page moderate error:', err);
+    res.status(500).json({ error: 'স্ট্যাটাস আপডেট করা যায়নি।' });
   }
 });
 
@@ -2178,11 +2632,58 @@ platformRouter.delete('/landing-pages/:id', optionalAuth, requireSuperAdmin, asy
       res.status(400).json({ error: 'সঠিক আইডি নয়।' });
       return;
     }
-    await db.delete(landingPages).where(eq(landingPages.id, id));
-    res.json({ deletedId: id });
+    // 30-day soft delete into Recycle Bin
+    const [soft] = await db
+      .update(landingPages)
+      .set({ deletedAt: new Date(), deletedByUid: req.user!.uid, publishedToWeb: false, publishedToApp: false, updatedAt: new Date() })
+      .where(eq(landingPages.id, id))
+      .returning();
+    if (!soft) {
+      res.status(404).json({ error: 'ল্যান্ডিং পেজ পাওয়া যায়নি।' });
+      return;
+    }
+    await logPlatformAudit({
+      tenantId: 1,
+      actorUid: req.user!.uid,
+      eventType: 'landing_page.soft_deleted',
+      resourceType: 'landing_page',
+      resourceId: String(id),
+      summary: `Landing page "${soft.title}" moved to Recycle Bin (30-day retention)`,
+    });
+    res.json({ deletedId: id, softDeleted: true });
   } catch (err) {
     console.error('landing-page delete error:', err);
     res.status(500).json({ error: 'ল্যান্ডিং পেজ মুছে ফেলা যায়নি।' });
+  }
+});
+
+platformRouter.post('/landing-pages/:id/restore', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const [restored] = await db
+      .update(landingPages)
+      .set({ deletedAt: null, deletedByUid: '', updatedAt: new Date() })
+      .where(eq(landingPages.id, id))
+      .returning();
+    if (!restored) {
+      res.status(404).json({ error: 'ল্যান্ডিং পেজ পাওয়া যায়নি।' });
+      return;
+    }
+    res.json({ landingPage: restored, restored: true });
+  } catch (err) {
+    console.error('landing-page restore error:', err);
+    res.status(500).json({ error: 'ল্যান্ডিং পেজ পুনরুদ্ধার করা যায়নি।' });
+  }
+});
+
+platformRouter.delete('/landing-pages/:id/purge', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    await db.delete(landingPages).where(and(eq(landingPages.id, id), isNotNull(landingPages.deletedAt)));
+    res.json({ purgedId: id });
+  } catch (err) {
+    console.error('landing-page purge error:', err);
+    res.status(500).json({ error: 'স্থায়ীভাবে মোছা যায়নি।' });
   }
 });
 
@@ -2593,3 +3094,454 @@ platformRouter.delete(
   security.requireSuperAdmin,
   recycleBinController.permanentDeleteItem
 );
+
+// ==================== GLOBAL EDIT MODE & UNIVERSAL DYNAMIC CONTENT EDITOR ====================
+const BLOCKED_CONTENT_PREFIXES = ['auth.', 'security.', 'secret.', 'db.', 'formula.', 'payroll.', 'api_key.'];
+
+function isForbiddenContentKey(key: string): boolean {
+  const k = key.trim().toLowerCase();
+  return BLOCKED_CONTENT_PREFIXES.some((p) => k.startsWith(p)) || k.includes('secret') || k.includes('password');
+}
+
+platformRouter.get('/admin/edit-mode', optionalAuth, requireSuperAdmin, async (_req: AuthRequest, res) => {
+  try {
+    await ensurePlatformSeed();
+    const [sec] = await db
+      .select({
+        globalEditMode: adminSecuritySettings.globalEditMode,
+        updatedAt: adminSecuritySettings.updatedAt,
+        updatedByUid: adminSecuritySettings.updatedByUid,
+      })
+      .from(adminSecuritySettings)
+      .where(eq(adminSecuritySettings.configKey, 'global'))
+      .limit(1);
+    res.json({
+      globalEditMode: sec?.globalEditMode ?? false,
+      updatedAt: sec?.updatedAt ?? null,
+      updatedByUid: sec?.updatedByUid ?? 'system',
+    });
+  } catch (err) {
+    console.error('GET /admin/edit-mode error:', err);
+    res.status(500).json({ error: 'গ্লোবাল এডিট মোড লোড করা যায়নি।' });
+  }
+});
+
+platformRouter.put('/admin/edit-mode', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+  try {
+    await ensurePlatformSeed();
+    const enabled = Boolean(req.body?.enabled);
+    const [updated] = await db
+      .update(adminSecuritySettings)
+      .set({
+        globalEditMode: enabled,
+        updatedByUid: req.user!.uid,
+        updatedAt: new Date(),
+      })
+      .where(eq(adminSecuritySettings.configKey, 'global'))
+      .returning();
+
+    await logPlatformAudit({
+      tenantId: 1,
+      actorUid: req.user!.uid,
+      eventType: enabled ? 'global_edit_mode.enabled' : 'global_edit_mode.disabled',
+      resourceType: 'admin_security_settings',
+      resourceId: 'global',
+      summary: `Super Admin turned Global Edit Mode ${enabled ? 'ON' : 'OFF'}`,
+      metadata: { globalEditMode: enabled },
+    });
+
+    res.json({
+      globalEditMode: updated.globalEditMode,
+      updatedAt: updated.updatedAt,
+    });
+  } catch (err) {
+    console.error('PUT /admin/edit-mode error:', err);
+    res.status(500).json({ error: 'গ্লোবাল এডিট মোড পরিবর্তন করা যায়নি।' });
+  }
+});
+
+platformRouter.get('/content/admin', optionalAuth, requireSuperAdmin, async (_req: AuthRequest, res) => {
+  try {
+    await ensurePlatformSeed();
+    const [sec, items, recentVersions] = await Promise.all([
+      db
+        .select({ globalEditMode: adminSecuritySettings.globalEditMode })
+        .from(adminSecuritySettings)
+        .where(eq(adminSecuritySettings.configKey, 'global'))
+        .limit(1),
+      db
+        .select()
+        .from(dynamicContentItems)
+        .orderBy(asc(dynamicContentItems.category), asc(dynamicContentItems.id)),
+      db
+        .select()
+        .from(dynamicContentVersions)
+        .orderBy(desc(dynamicContentVersions.createdAt))
+        .limit(80),
+    ]);
+
+    res.json({
+      globalEditMode: sec[0]?.globalEditMode ?? false,
+      items,
+      recentVersions,
+    });
+  } catch (err) {
+    console.error('GET /content/admin error:', err);
+    res.status(500).json({ error: 'ডায়নামিক কন্টেন্ট তালিকা লোড করা যায়নি।' });
+  }
+});
+
+platformRouter.put('/content', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+  try {
+    await ensurePlatformSeed();
+    const updates: Array<{
+      contentKey: string;
+      valueText: string;
+      label?: string;
+      category?: string;
+      locale?: string;
+      valueType?: string;
+      changeNote?: string;
+    }> = Array.isArray(req.body?.items)
+      ? req.body.items
+      : req.body?.contentKey
+        ? [req.body]
+        : [];
+
+    if (updates.length === 0 || updates.length > 50) {
+      res.status(400).json({ error: 'সঠিক কন্টেন্ট আপডেট তথ্য দিন (১ থেকে ৫০টি)।' });
+      return;
+    }
+
+    for (const u of updates) {
+      const k = String(u.contentKey || '').trim();
+      if (!k || isForbiddenContentKey(k)) {
+        res.status(403).json({
+          error: `নিরাপত্তা নীতি: "${k}" কী-টি এডিট করা নিষিদ্ধ (সিকিউরিটি, পাসওয়ার্ড, সিক্রেট বা ফর্মুলা পরিবর্তনযোগ্য নয়)।`,
+        });
+        return;
+      }
+    }
+
+    const savedItems = await db.transaction(async (tx) => {
+      const results: Array<typeof dynamicContentItems.$inferSelect> = [];
+      for (const u of updates) {
+        const contentKey = String(u.contentKey).trim().slice(0, 120);
+        const valueText = String(u.valueText ?? '').slice(0, 8000);
+        const label = String(u.label || contentKey).trim().slice(0, 140);
+        const category = String(u.category || 'general').trim().slice(0, 60);
+        const locale = ['bn', 'en', 'bn_en'].includes(String(u.locale)) ? String(u.locale) : 'bn';
+        const valueType = ['text', 'textarea', 'badge', 'url', 'date_format'].includes(String(u.valueType))
+          ? String(u.valueType)
+          : 'text';
+        const changeNote = String(u.changeNote || 'Dynamic content updated').trim().slice(0, 200);
+
+        const [existing] = await tx
+          .select()
+          .from(dynamicContentItems)
+          .where(eq(dynamicContentItems.contentKey, contentKey))
+          .limit(1);
+
+        let itemRow: typeof dynamicContentItems.$inferSelect;
+        if (existing) {
+          const [upd] = await tx
+            .update(dynamicContentItems)
+            .set({
+              valueText,
+              label: u.label ? label : existing.label,
+              category: u.category ? category : existing.category,
+              locale: u.locale ? locale : existing.locale,
+              valueType: u.valueType ? valueType : existing.valueType,
+              updatedByUid: req.user!.uid,
+              updatedAt: new Date(),
+            })
+            .where(eq(dynamicContentItems.id, existing.id))
+            .returning();
+          itemRow = upd;
+        } else {
+          const [ins] = await tx
+            .insert(dynamicContentItems)
+            .values({
+              tenantId: 1,
+              contentKey,
+              category,
+              label,
+              locale,
+              valueText,
+              valueType,
+              editable: true,
+              updatedByUid: req.user!.uid,
+            })
+            .returning();
+          itemRow = ins;
+        }
+
+        const [verAgg] = await tx
+          .select({ v: sql<number>`coalesce(max(${dynamicContentVersions.versionNumber}), 0)::int` })
+          .from(dynamicContentVersions)
+          .where(eq(dynamicContentVersions.itemId, itemRow.id));
+
+        await tx.insert(dynamicContentVersions).values({
+          itemId: itemRow.id,
+          contentKey: itemRow.contentKey,
+          versionNumber: (verAgg?.v ?? 0) + 1,
+          valueText: itemRow.valueText,
+          changeNote,
+          createdByUid: req.user!.uid,
+        });
+
+        results.push(itemRow);
+      }
+      return results;
+    });
+
+    await logPlatformAudit({
+      tenantId: 1,
+      actorUid: req.user!.uid,
+      eventType: 'dynamic_content.updated',
+      resourceType: 'dynamic_content_items',
+      resourceId: savedItems.map((s) => s.contentKey).join(',').slice(0, 120),
+      summary: `Updated ${savedItems.length} dynamic content field(s)`,
+      metadata: { keys: savedItems.map((s) => s.contentKey) },
+    });
+
+    res.json({ items: savedItems });
+  } catch (err) {
+    console.error('PUT /content error:', err);
+    res.status(500).json({ error: 'ডায়নামিক কন্টেন্ট সংরক্ষণ করা যায়নি।' });
+  }
+});
+
+platformRouter.get('/content/:key/versions', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+  try {
+    const key = String(req.params.key || '').trim();
+    const versions = await db
+      .select()
+      .from(dynamicContentVersions)
+      .where(eq(dynamicContentVersions.contentKey, key))
+      .orderBy(desc(dynamicContentVersions.versionNumber))
+      .limit(30);
+    res.json({ versions });
+  } catch (err) {
+    console.error('GET /content/:key/versions error:', err);
+    res.status(500).json({ error: 'ভার্সন ইতিহাস লোড করা যায়নি।' });
+  }
+});
+
+platformRouter.post('/content/versions/:versionId/restore', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+  try {
+    const versionId = Number(req.params.versionId);
+    if (!Number.isInteger(versionId)) {
+      res.status(400).json({ error: 'সঠিক ভার্সন আইডি নয়।' });
+      return;
+    }
+
+    const restored = await db.transaction(async (tx) => {
+      const [ver] = await tx
+        .select()
+        .from(dynamicContentVersions)
+        .where(eq(dynamicContentVersions.id, versionId))
+        .limit(1);
+      if (!ver) throw new Error('NOT_FOUND');
+
+      const [updated] = await tx
+        .update(dynamicContentItems)
+        .set({
+          valueText: ver.valueText,
+          updatedByUid: req.user!.uid,
+          updatedAt: new Date(),
+        })
+        .where(eq(dynamicContentItems.id, ver.itemId))
+        .returning();
+
+      const [verAgg] = await tx
+        .select({ v: sql<number>`coalesce(max(${dynamicContentVersions.versionNumber}), 0)::int` })
+        .from(dynamicContentVersions)
+        .where(eq(dynamicContentVersions.itemId, ver.itemId));
+
+      await tx.insert(dynamicContentVersions).values({
+        itemId: ver.itemId,
+        contentKey: ver.contentKey,
+        versionNumber: (verAgg?.v ?? 0) + 1,
+        valueText: ver.valueText,
+        changeNote: `Restored from v${ver.versionNumber}`,
+        createdByUid: req.user!.uid,
+      });
+
+      return { updated, restoredFromVersion: ver.versionNumber };
+    });
+
+    await logPlatformAudit({
+      tenantId: 1,
+      actorUid: req.user!.uid,
+      eventType: 'dynamic_content.restored',
+      resourceType: 'dynamic_content_items',
+      resourceId: restored.updated.contentKey,
+      summary: `Restored ${restored.updated.contentKey} to v${restored.restoredFromVersion}`,
+      metadata: { restoredFromVersion: restored.restoredFromVersion },
+    });
+
+    res.json(restored);
+  } catch (err) {
+    if (err instanceof Error && err.message === 'NOT_FOUND') {
+      res.status(404).json({ error: 'ভার্সন পাওয়া যায়নি।' });
+      return;
+    }
+    console.error('POST /content/versions/:versionId/restore error:', err);
+    res.status(500).json({ error: 'পূর্ববর্তী ভার্সন রিস্টোর করা যায়নি।' });
+  }
+});
+
+// ==================== SUPER ADMIN POINT CONVERSION RATE & DAILY RECONCILIATION ====================
+platformRouter.get('/admin/points/rate', optionalAuth, requireSuperAdmin, async (_req: AuthRequest, res) => {
+  try {
+    await ensurePlatformSeed();
+    const [sec] = await db
+      .select({
+        pointConversionRateBdt: adminSecuritySettings.pointConversionRateBdt,
+        updatedAt: adminSecuritySettings.updatedAt,
+        updatedByUid: adminSecuritySettings.updatedByUid,
+      })
+      .from(adminSecuritySettings)
+      .where(eq(adminSecuritySettings.configKey, 'global'))
+      .limit(1);
+
+    res.json({
+      pointConversionRateBdt: sec?.pointConversionRateBdt ?? 1,
+      updatedAt: sec?.updatedAt ?? null,
+      updatedByUid: sec?.updatedByUid ?? 'system',
+    });
+  } catch (err) {
+    console.error('GET /admin/points/rate error:', err);
+    res.status(500).json({ error: 'পয়েন্ট বিনিময় হার লোড করা যায়নি।' });
+  }
+});
+
+platformRouter.put('/admin/points/rate', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+  try {
+    await ensurePlatformSeed();
+    const nextRate = Number(req.body?.pointConversionRateBdt);
+    if (!Number.isFinite(nextRate) || nextRate < 0.01 || nextRate > 1000) {
+      res.status(400).json({ error: 'পয়েন্ট বিনিময় হার ০.০১ থেকে ১,০০০ টাকার মধ্যে হতে হবে।' });
+      return;
+    }
+    const roundedRate = Math.round(nextRate * 100) / 100;
+
+    const [current] = await db
+      .select({ pointConversionRateBdt: adminSecuritySettings.pointConversionRateBdt })
+      .from(adminSecuritySettings)
+      .where(eq(adminSecuritySettings.configKey, 'global'))
+      .limit(1);
+
+    const [updated] = await db
+      .update(adminSecuritySettings)
+      .set({
+        pointConversionRateBdt: roundedRate,
+        updatedByUid: req.user!.uid,
+        updatedAt: new Date(),
+      })
+      .where(eq(adminSecuritySettings.configKey, 'global'))
+      .returning();
+
+    await logPlatformAudit({
+      tenantId: 1,
+      actorUid: req.user!.uid,
+      eventType: 'points.conversion_rate_updated',
+      resourceType: 'admin_security_settings',
+      resourceId: 'global',
+      summary: `Point conversion rate updated from 1 Pt = ৳${current?.pointConversionRateBdt ?? 1} to 1 Pt = ৳${roundedRate} (applies to future transactions only)`,
+      metadata: {
+        previousRate: current?.pointConversionRateBdt ?? 1,
+        newRate: roundedRate,
+        historicalPreserved: true,
+      },
+    });
+
+    res.json({
+      pointConversionRateBdt: updated.pointConversionRateBdt,
+      historicalPreserved: true,
+      updatedAt: updated.updatedAt,
+    });
+  } catch (err) {
+    console.error('PUT /admin/points/rate error:', err);
+    res.status(500).json({ error: 'পয়েন্ট বিনিময় হার আপডেট করা যায়নি।' });
+  }
+});
+
+platformRouter.get('/admin/points/reconciliation', optionalAuth, requireSuperAdmin, async (_req: AuthRequest, res) => {
+  try {
+    await ensurePlatformSeed();
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const startOfToday = new Date(`${todayStr}T00:00:00.000Z`);
+
+    const [sec, userSums, allPointLedgers, todayPointLedgers] = await Promise.all([
+      db
+        .select({ pointConversionRateBdt: adminSecuritySettings.pointConversionRateBdt })
+        .from(adminSecuritySettings)
+        .where(eq(adminSecuritySettings.configKey, 'global'))
+        .limit(1),
+      db
+        .select({
+          availablePoints: sql<number>`coalesce(sum(${users.availablePoints}), 0)::int`,
+          earnedPoints: sql<number>`coalesce(sum(${users.earnedPoints}), 0)::int`,
+          workPoints: sql<number>`coalesce(sum(${users.workPoints}), 0)::int`,
+          frozenPoints: sql<number>`coalesce(sum(${users.frozenPoints}), 0)::int`,
+          redeemedPoints: sql<number>`coalesce(sum(${users.redeemedPoints}), 0)::int`,
+        })
+        .from(users),
+      db
+        .select({
+          ledgerType: financialLedgers.ledgerType,
+          credits: sql<number>`coalesce(sum(case when ${financialLedgers.direction} = 'credit' then ${financialLedgers.amount} else 0 end), 0)::int`,
+          debits: sql<number>`coalesce(sum(case when ${financialLedgers.direction} = 'debit' then ${financialLedgers.amount} else 0 end), 0)::int`,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(financialLedgers)
+        .where(
+          sql`${financialLedgers.ledgerType} in ('point_issuance', 'point_transfer', 'point_treasury', 'point_settlement', 'employee_payroll')`,
+        )
+        .groupBy(financialLedgers.ledgerType),
+      db
+        .select({
+          ledgerType: financialLedgers.ledgerType,
+          credits: sql<number>`coalesce(sum(case when ${financialLedgers.direction} = 'credit' then ${financialLedgers.amount} else 0 end), 0)::int`,
+          debits: sql<number>`coalesce(sum(case when ${financialLedgers.direction} = 'debit' then ${financialLedgers.amount} else 0 end), 0)::int`,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(financialLedgers)
+        .where(
+          and(
+            sql`${financialLedgers.ledgerType} in ('point_issuance', 'point_transfer', 'point_treasury', 'point_settlement', 'employee_payroll')`,
+            sql`${financialLedgers.createdAt} >= ${startOfToday}`,
+          ),
+        )
+        .groupBy(financialLedgers.ledgerType),
+    ]);
+
+    const rate = Number(sec[0]?.pointConversionRateBdt ?? 1) || 1;
+    const uSum = userSums[0] || {
+      availablePoints: 0,
+      earnedPoints: 0,
+      workPoints: 0,
+      frozenPoints: 0,
+      redeemedPoints: 0,
+    };
+
+    const transferRow = allPointLedgers.find((l) => l.ledgerType === 'point_transfer');
+    const transferBalanced = (transferRow?.credits ?? 0) === (transferRow?.debits ?? 0);
+
+    res.json({
+      date: todayStr,
+      currentRateBdtPerPoint: rate,
+      walletSums: uSum,
+      estimatedCashLiabilityBdt: Math.round((uSum.availablePoints + uSum.frozenPoints) * rate),
+      allTimeLedgers: allPointLedgers,
+      todayLedgers: todayPointLedgers,
+      transferConservationBalanced: transferBalanced,
+      transferDiscrepancyPoints: Math.abs((transferRow?.credits ?? 0) - (transferRow?.debits ?? 0)),
+    });
+  } catch (err) {
+    console.error('GET /admin/points/reconciliation error:', err);
+    res.status(500).json({ error: 'দৈনিক পয়েন্ট রিকনসিলিয়েশন লোড করা যায়নি।' });
+  }
+});

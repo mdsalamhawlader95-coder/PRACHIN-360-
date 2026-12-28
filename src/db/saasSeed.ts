@@ -46,8 +46,15 @@ const ROLE_DEFS = [
   { key: 'sales_agent', name: 'Sales Agent', nameBn: 'সেলস এজেন্ট', scope: 'tenant', priority: 50, description: 'Manages leads, follow-ups, and conversions.' },
   { key: 'order_manager', name: 'Order Manager', nameBn: 'অর্ডার ম্যানেজার', scope: 'tenant', priority: 55, description: 'Confirms orders and books couriers.' },
   { key: 'marketing_agent', name: 'Marketing Agent', nameBn: 'মার্কেটিং এজেন্ট', scope: 'tenant', priority: 60, description: 'Runs AI marketing content and automations.' },
-  { key: 'dealer', name: 'Dealer', nameBn: 'ডিলার', scope: 'partner', priority: 70, description: 'Wholesale dealer portal access.' },
+  { key: 'company_owner', name: 'Company Owner', nameBn: 'কোম্পানি মালিক (সীমাহীন)', scope: 'platform', priority: 2, description: 'Approved co-owner with permanent Company ID and owner communications.' },
+  { key: 'head_office_admin', name: 'Head Office Administrator', nameBn: 'হেড অফিস প্রশাসক', scope: 'platform', priority: 8, description: 'Central head office operations across divisions.' },
+  { key: 'division_manager', name: 'Divisional Manager', nameBn: 'বিভাগীয় ম্যানেজার', scope: 'tenant', priority: 20, description: 'Supervises assigned division operations and teams.' },
+  { key: 'divisional_depot', name: 'Divisional Depot', nameBn: 'বিভাগীয় ডিপো', scope: 'partner', priority: 22, description: 'Manages divisional depot inventory, districts, and dealers.' },
+  { key: 'district_manager', name: 'District Manager', nameBn: 'জেলা ম্যানেজার', scope: 'tenant', priority: 30, description: 'Oversees district dealers and thana teams.' },
+  { key: 'dealer', name: 'Dealer', nameBn: 'জেলা ডিলার', scope: 'partner', priority: 70, description: 'Wholesale dealer managing thana & marketing team.' },
   { key: 'sub_dealer', name: 'Sub-Dealer', nameBn: 'সাব-ডিলার', scope: 'partner', priority: 80, description: 'Regional sub-dealer catalog and orders.' },
+  { key: 'thana_coordinator', name: 'Thana Coordinator', nameBn: 'থানা সমন্বয়কারী', scope: 'tenant', priority: 82, description: 'Coordinates thana-level marketing agents and villages.' },
+  { key: 'village_representative', name: 'Village Representative', nameBn: 'গ্রাম প্রতিনিধি', scope: 'partner', priority: 85, description: 'Village-level field outreach and customer support.' },
   { key: 'customer', name: 'Customer', nameBn: 'কাস্টমার', scope: 'customer', priority: 90, description: 'End customer purchasing products and chatting.' },
 ];
 
@@ -59,6 +66,12 @@ const PERMISSION_DEFS = [
   { key: 'platform.resellers.manage', module: 'platform', action: 'manage', description: 'Manage resellers and commissions' },
   { key: 'platform.analytics.view', module: 'platform', action: 'view', description: 'View global SaaS KPIs & reports' },
   { key: 'platform.audit.view', module: 'platform', action: 'view', description: 'Inspect immutable audit logs' },
+  { key: 'ownership.manage', module: 'platform', action: 'manage', description: 'Approve unlimited company owners & hierarchy upgrades' },
+  { key: 'points.distribute.manage', module: 'finance', action: 'manage', description: 'Distribute & approve verified daily work points' },
+  { key: 'attendance.verify', module: 'operations', action: 'manage', description: 'Supervisor verification of daily attendance logs' },
+  { key: 'finance.payroll.view', module: 'finance', action: 'view', description: 'View strictly confidential employee compensation & payroll' },
+  { key: 'finance.payroll.manage', module: 'finance', action: 'manage', description: 'Manage confidential employee salary & payroll payouts' },
+  { key: 'hierarchy.comm.all', module: 'communication', action: 'manage', description: 'Communicate across all hierarchy tiers per policy' },
   { key: 'tenant.settings.manage', module: 'tenant', action: 'manage', description: 'Edit business workspace & white-label settings' },
   { key: 'tenant.members.manage', module: 'tenant', action: 'manage', description: 'Add/remove employees and roles' },
   { key: 'tenant.products.view', module: 'catalog', action: 'view', description: 'View tenant product catalog' },
@@ -231,37 +244,41 @@ async function runSaasSeed() {
   const roleMap = new Map(allRoles.map((r) => [r.key, r.id]));
   const permMap = new Map(allPerms.map((p) => [p.key, p.id]));
 
-  const [{ value: rpCount }] = await db.select({ value: count() }).from(rolePermissions);
-  if (rpCount === 0) {
-    const tenantAllKeys = PERMISSION_DEFS.filter((p) => p.module !== 'platform').map((p) => p.key);
-    const matrix: Record<string, string[]> = {
-      platform_owner: PERMISSION_DEFS.map((p) => p.key),
-      platform_admin: PERMISSION_DEFS.filter((p) => p.key !== 'platform.roles.manage').map((p) => p.key),
-      tenant_owner: tenantAllKeys,
-      tenant_admin: tenantAllKeys.filter((k) => k !== 'tenant.data.export'),
-      business_manager: ['tenant.products.view', 'tenant.products.manage', 'tenant.orders.manage', 'tenant.ai.use', 'tenant.kb.view', 'tenant.inbox.view', 'tenant.inbox.manage', 'tenant.automations.view', 'tenant.reminders.view', 'tenant.reminders.manage', 'tenant.analytics.view'],
-      supervisor: ['tenant.products.view', 'tenant.orders.manage', 'tenant.ai.use', 'tenant.inbox.view', 'tenant.inbox.manage', 'tenant.reminders.view', 'tenant.reminders.manage'],
-      customer_support_agent: ['tenant.products.view', 'tenant.ai.use', 'tenant.kb.view', 'tenant.inbox.view', 'tenant.inbox.manage', 'tenant.reminders.view'],
-      sales_agent: ['tenant.products.view', 'tenant.orders.create', 'tenant.ai.use', 'tenant.inbox.view', 'tenant.inbox.manage', 'tenant.reminders.manage'],
-      order_manager: ['tenant.products.view', 'tenant.orders.manage', 'tenant.reminders.view'],
-      marketing_agent: ['tenant.products.view', 'tenant.ai.use', 'tenant.chatbots.view', 'tenant.automations.view', 'tenant.automations.manage', 'tenant.analytics.view'],
-      dealer: ['tenant.products.view', 'tenant.orders.create'],
-      sub_dealer: ['tenant.products.view', 'tenant.orders.create'],
-      customer: ['tenant.products.view', 'tenant.orders.create'],
-    };
+  const tenantAllKeys = PERMISSION_DEFS.filter((p) => p.module !== 'platform').map((p) => p.key);
+  const matrix: Record<string, string[]> = {
+    platform_owner: PERMISSION_DEFS.map((p) => p.key),
+    company_owner: ['platform.analytics.view', 'platform.audit.view', 'ownership.manage', 'points.distribute.manage', 'attendance.verify', 'finance.payroll.view', 'hierarchy.comm.all', ...tenantAllKeys],
+    platform_admin: PERMISSION_DEFS.filter((p) => p.key !== 'platform.roles.manage' && p.key !== 'ownership.manage').map((p) => p.key),
+    head_office_admin: ['platform.analytics.view', 'attendance.verify', 'points.distribute.manage', 'finance.payroll.view', 'hierarchy.comm.all', ...tenantAllKeys],
+    tenant_owner: tenantAllKeys,
+    tenant_admin: tenantAllKeys.filter((k) => k !== 'tenant.data.export'),
+    division_manager: ['attendance.verify', 'hierarchy.comm.all', 'tenant.products.view', 'tenant.orders.manage', 'tenant.analytics.view', 'tenant.inbox.view'],
+    divisional_depot: ['attendance.verify', 'tenant.products.view', 'tenant.orders.manage', 'tenant.analytics.view'],
+    district_manager: ['attendance.verify', 'tenant.products.view', 'tenant.orders.manage', 'tenant.analytics.view'],
+    business_manager: ['attendance.verify', 'tenant.products.view', 'tenant.products.manage', 'tenant.orders.manage', 'tenant.ai.use', 'tenant.kb.view', 'tenant.inbox.view', 'tenant.inbox.manage', 'tenant.automations.view', 'tenant.reminders.view', 'tenant.reminders.manage', 'tenant.analytics.view'],
+    supervisor: ['attendance.verify', 'tenant.products.view', 'tenant.orders.manage', 'tenant.ai.use', 'tenant.inbox.view', 'tenant.inbox.manage', 'tenant.reminders.view', 'tenant.reminders.manage'],
+    customer_support_agent: ['tenant.products.view', 'tenant.ai.use', 'tenant.kb.view', 'tenant.inbox.view', 'tenant.inbox.manage', 'tenant.reminders.view'],
+    sales_agent: ['tenant.products.view', 'tenant.orders.create', 'tenant.ai.use', 'tenant.inbox.view', 'tenant.inbox.manage', 'tenant.reminders.manage'],
+    order_manager: ['tenant.products.view', 'tenant.orders.manage', 'tenant.reminders.view'],
+    marketing_agent: ['tenant.products.view', 'tenant.orders.create', 'tenant.ai.use', 'tenant.chatbots.view', 'tenant.automations.view', 'tenant.automations.manage', 'tenant.analytics.view'],
+    dealer: ['attendance.verify', 'tenant.products.view', 'tenant.orders.create', 'tenant.orders.manage', 'tenant.analytics.view'],
+    sub_dealer: ['tenant.products.view', 'tenant.orders.create'],
+    thana_coordinator: ['tenant.products.view', 'tenant.orders.create', 'tenant.analytics.view'],
+    village_representative: ['tenant.products.view', 'tenant.orders.create'],
+    customer: ['tenant.products.view', 'tenant.orders.create'],
+  };
 
-    const inserts: Array<{ roleId: number; permissionId: number; allowed: boolean }> = [];
-    for (const [rKey, pKeys] of Object.entries(matrix)) {
-      const rId = roleMap.get(rKey);
-      if (!rId) continue;
-      for (const pKey of pKeys) {
-        const pId = permMap.get(pKey);
-        if (pId) inserts.push({ roleId: rId, permissionId: pId, allowed: true });
-      }
+  const inserts: Array<{ roleId: number; permissionId: number; allowed: boolean }> = [];
+  for (const [rKey, pKeys] of Object.entries(matrix)) {
+    const rId = roleMap.get(rKey);
+    if (!rId) continue;
+    for (const pKey of pKeys) {
+      const pId = permMap.get(pKey);
+      if (pId) inserts.push({ roleId: rId, permissionId: pId, allowed: true });
     }
-    if (inserts.length > 0) {
-      await db.insert(rolePermissions).values(inserts).onConflictDoNothing();
-    }
+  }
+  if (inserts.length > 0) {
+    await db.insert(rolePermissions).values(inserts).onConflictDoNothing();
   }
 
   // 3. Subscription Plans & Entitlements
