@@ -1,6 +1,19 @@
-import React, { useEffect, useState } from 'react';
-import { CheckCircle2, History, Lock, Palette, Play, RotateCcw, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  CheckCircle2,
+  Cross,
+  History,
+  ImagePlus,
+  Lock,
+  Palette,
+  Play,
+  RotateCcw,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
 import { optionalAuthFetch } from '../../lib/firebase.ts';
+import { PRACHIN_THEME_PRESETS, resolveBrandingColors } from '../../lib/themePresets.ts';
 import type { BrandingConfigDTO, BrandingVersionDTO, FeatureFlagDTO } from './adminTypes.ts';
 
 interface SecurityState {
@@ -23,8 +36,10 @@ interface TestResult {
 
 export function ControlBrandingPanel({
   mode,
+  onBrandingPublished,
 }: {
   mode: 'features' | 'branding' | 'security';
+  onBrandingPublished?: (config: BrandingConfigDTO) => void;
 }) {
   const [features, setFeatures] = useState<FeatureFlagDTO[]>([]);
   const [branding, setBranding] = useState<BrandingConfigDTO | null>(null);
@@ -33,8 +48,11 @@ export function ControlBrandingPanel({
   const [security, setSecurity] = useState<SecurityState | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [tests, setTests] = useState<TestResult | null>(null);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [savingBranding, setSavingBranding] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadData = async () => {
     setErr('');
@@ -75,25 +93,86 @@ export function ControlBrandingPanel({
     setMsg(`“${f.labelBn}” আপডেট হয়েছে (কোনো ডেটা মোছা হয়নি)।`);
   };
 
-  const handleSaveBranding = async (publish: boolean) => {
-    if (!branding) return;
+  const handleLogoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !branding) return;
+    if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) {
+      setErr('শুধুমাত্র PNG, JPG, WEBP অথবা GIF লোগো আপলোড করুন।');
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      setErr('লোগোর ফাইল সাইজ সর্বোচ্চ ৪ MB হতে পারবে।');
+      return;
+    }
+    setUploadingLogo(true);
     setErr('');
     setMsg('');
-    const res = await optionalAuthFetch('/api/platform/branding/versions', {
-      method: 'POST',
-      body: JSON.stringify({ configJson: branding, publish, changeNote: changeNote || 'Branding update' }),
-    });
-    const d = await res.json();
-    if (!res.ok) return setErr(d.error || 'ব্র্যান্ডিং সেভ ব্যর্থ');
-    setChangeNote('');
-    setMsg(`ব্র্যান্ডিং ভার্সন v${d.version.versionNumber} ${publish ? 'প্রকাশিত হয়েছে' : 'ড্রাফট হিসেবে সংরক্ষিত হয়েছে'}।`);
-    await loadData();
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('ফাইল পড়া যায়নি।'));
+        reader.readAsDataURL(file);
+      });
+      const res = await optionalAuthFetch('/api/platform/media/upload', {
+        method: 'POST',
+        body: JSON.stringify({
+          dataUrl,
+          originalName: file.name,
+          category: 'other_media',
+          altText: 'Prachin Logo',
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok || !d.asset?.url) throw new Error(d.error || 'লোগো আপলোড ব্যর্থ হয়েছে।');
+      setBranding({
+        ...branding,
+        logoUrl: d.asset.url,
+        appLogoUrl: d.asset.url,
+      });
+      setMsg('লোগো আপলোড হয়েছে! কার্যকর করতে “নতুন ভার্সন পাবলিশ করুন” বাটনে ক্লিক করুন।');
+    } catch (uploadErr) {
+      setErr(uploadErr instanceof Error ? uploadErr.message : 'লোগো আপলোড ব্যর্থ হয়েছে।');
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
+  const handleSaveBranding = async (publish: boolean) => {
+    if (!branding) return;
+    setSavingBranding(true);
+    setErr('');
+    setMsg('');
+    try {
+      const res = await optionalAuthFetch('/api/platform/branding/versions', {
+        method: 'POST',
+        body: JSON.stringify({
+          configJson: branding,
+          publish,
+          changeNote: changeNote || 'লোগো ও থিম কালার আপডেট',
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) return setErr(d.error || 'ব্র্যান্ডিং সেভ ব্যর্থ');
+      setChangeNote('');
+      if (publish && d.version?.configJson) {
+        onBrandingPublished?.(d.version.configJson as BrandingConfigDTO);
+      }
+      setMsg(`ব্র্যান্ডিং ভার্সন v${d.version.versionNumber} ${publish ? 'প্রকাশিত হয়েছে — কাস্টমার ও সুপার অ্যাডমিন সাইটে আপডেট হয়েছে।' : 'ড্রাফট হিসেবে সংরক্ষিত হয়েছে।'}`);
+      await loadData();
+    } finally {
+      setSavingBranding(false);
+    }
   };
 
   const handleRollback = async (id: number) => {
     const res = await optionalAuthFetch(`/api/platform/branding/rollback/${id}`, { method: 'POST' });
     const d = await res.json();
     if (!res.ok) return setErr(d.error || 'রোলব্যাক ব্যর্থ');
+    if (d.version?.configJson) {
+      onBrandingPublished?.(d.version.configJson as BrandingConfigDTO);
+    }
     setMsg(`ভার্সন v${d.version.versionNumber}-এ রোলব্যাক সম্পন্ন হয়েছে।`);
     await loadData();
   };
@@ -118,6 +197,8 @@ export function ControlBrandingPanel({
     const d = await res.json();
     if (res.ok) setTests(d);
   };
+
+  const previewColors = resolveBrandingColors(branding);
 
   return (
     <div className="space-y-5">
@@ -161,11 +242,136 @@ export function ControlBrandingPanel({
 
       {mode === 'branding' && branding && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-            <div className="flex items-center gap-2 font-bold text-slate-900">
-              <Palette className="w-5 h-5 text-[#8E1B31]" /> সম্পূর্ণ ব্র্যান্ডিং ও ডিজাইন কন্ট্রোল
+          <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 space-y-5 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-bold text-slate-900">
+                <Palette className="w-5 h-5" style={{ color: previewColors.primary }} />
+                <span>লোগো ও থিম কালার কন্ট্রোল (৮টি প্রিসেট + কাস্টম)</span>
+              </div>
+              <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                পাবলিশ করলেই সাইট ও অ্যাডমিনে আপডেট হবে
+              </span>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+
+            {/* Logo Upload & Preview Box */}
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-16 h-16 rounded-2xl bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0 shadow-xs">
+                  {branding.logoUrl || branding.appLogoUrl ? (
+                    <img
+                      src={branding.logoUrl || branding.appLogoUrl}
+                      alt="Prachin Logo"
+                      className="w-full h-full object-contain p-1.5"
+                    />
+                  ) : (
+                    <div
+                      className="w-9 h-9 rounded-full border-2 flex items-center justify-center"
+                      style={{ borderColor: previewColors.primary }}
+                    >
+                      <Cross className="w-4 h-4" style={{ color: previewColors.accent }} />
+                    </div>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900">প্রাচীন লোগো (সাদা হেডার ও সুপার অ্যাডমিন)</p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    PNG, JPG, WEBP বা GIF আপলোড করুন (সর্বোচ্চ ৪ MB)।
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                <input
+                  ref={logoInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  onChange={(e) => void handleLogoFileChange(e)}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={uploadingLogo}
+                  onClick={() => logoInputRef.current?.click()}
+                  className="px-3.5 py-2 rounded-xl text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs disabled:opacity-60"
+                  style={{ backgroundColor: previewColors.primary }}
+                >
+                  <ImagePlus className="w-3.5 h-3.5" />
+                  {uploadingLogo ? 'আপলোড হচ্ছে...' : 'লোগো আপলোড করুন'}
+                </button>
+                {(branding.logoUrl || branding.appLogoUrl) && (
+                  <button
+                    type="button"
+                    onClick={() => setBranding({ ...branding, logoUrl: '', appLogoUrl: '' })}
+                    className="px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-rose-50 hover:text-rose-700 text-xs font-semibold inline-flex items-center gap-1 text-slate-600"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> রিসেট
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* 8 Theme Color Presets */}
+            <div className="space-y-2.5">
+              <div className="text-xs font-bold text-slate-800">
+                থিম কালার বেছে নিন ({PRACHIN_THEME_PRESETS.length}টি প্রস্তুতকৃত কালার)
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {PRACHIN_THEME_PRESETS.map((preset) => {
+                  const isSelected =
+                    branding.primaryColor?.toLowerCase() === preset.primaryColor.toLowerCase() &&
+                    branding.accentColor?.toLowerCase() === preset.accentColor.toLowerCase();
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() =>
+                        setBranding({
+                          ...branding,
+                          primaryColor: preset.primaryColor,
+                          secondaryColor: preset.secondaryColor,
+                          accentColor: preset.accentColor,
+                          backgroundColor: preset.backgroundColor,
+                        })
+                      }
+                      className={`text-left rounded-2xl p-3 border transition relative bg-white hover:shadow-sm ${
+                        isSelected ? 'ring-2 ring-offset-1 border-transparent shadow-sm' : 'border-slate-200'
+                      }`}
+                      style={
+                        isSelected
+                          ? ({ '--tw-ring-color': preset.primaryColor } as React.CSSProperties)
+                          : undefined
+                      }
+                    >
+                      {isSelected && (
+                        <span
+                          className="absolute top-2 right-2 w-5 h-5 rounded-full text-white flex items-center justify-center"
+                          style={{ backgroundColor: preset.primaryColor }}
+                        >
+                          <Check className="w-3 h-3 stroke-[3]" />
+                        </span>
+                      )}
+                      <div className="flex items-center gap-1.5 mb-2">
+                        <span
+                          className="w-5 h-5 rounded-full border border-black/10 shadow-inner"
+                          style={{ backgroundColor: preset.primaryColor }}
+                        />
+                        <span
+                          className="w-4 h-4 rounded-full border border-black/10"
+                          style={{ backgroundColor: preset.secondaryColor }}
+                        />
+                        <span
+                          className="w-4 h-4 rounded-full border border-black/10"
+                          style={{ backgroundColor: preset.accentColor }}
+                        />
+                      </div>
+                      <div className="text-xs font-bold text-slate-800 truncate">{preset.nameBn}</div>
+                      <div className="text-[10px] text-slate-500 truncate">{preset.descBn}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">
               <label className="space-y-1">
                 <span className="font-semibold text-slate-600">অ্যাপের নাম</span>
                 <input value={branding.appName} onChange={(e) => setBranding({ ...branding, appName: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
@@ -175,21 +381,34 @@ export function ControlBrandingPanel({
                 <input value={branding.companyName} onChange={(e) => setBranding({ ...branding, companyName: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
               </label>
               <label className="space-y-1">
-                <span className="font-semibold text-slate-600">লোগো URL</span>
-                <input value={branding.logoUrl} onChange={(e) => setBranding({ ...branding, logoUrl: e.target.value })} placeholder="https://..." className="w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <span className="font-semibold text-slate-600">লোগো URL (ঐচ্ছিক)</span>
+                <input
+                  value={branding.logoUrl}
+                  onChange={(e) =>
+                    setBranding({ ...branding, logoUrl: e.target.value, appLogoUrl: e.target.value })
+                  }
+                  placeholder="/uploads/... অথবা https://..."
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-[11px]"
+                />
               </label>
               <label className="space-y-1">
                 <span className="font-semibold text-slate-600">ফ্যাভিকন URL</span>
-                <input value={branding.faviconUrl} onChange={(e) => setBranding({ ...branding, faviconUrl: e.target.value })} placeholder="https://..." className="w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input value={branding.faviconUrl} onChange={(e) => setBranding({ ...branding, faviconUrl: e.target.value })} placeholder="https://..." className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-[11px]" />
               </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-slate-600">Primary Color</span>
-                <input type="color" value={branding.primaryColor} onChange={(e) => setBranding({ ...branding, primaryColor: e.target.value })} className="w-full h-9 rounded-xl border border-slate-300" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-slate-600">Secondary Color</span>
-                <input type="color" value={branding.secondaryColor} onChange={(e) => setBranding({ ...branding, secondaryColor: e.target.value })} className="w-full h-9 rounded-xl border border-slate-300" />
-              </label>
+              <div className="grid grid-cols-3 gap-2 sm:col-span-2">
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-600">Primary কালার</span>
+                  <input type="color" value={previewColors.primary} onChange={(e) => setBranding({ ...branding, primaryColor: e.target.value })} className="w-full h-9 rounded-xl border border-slate-300 cursor-pointer" />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-600">Secondary কালার</span>
+                  <input type="color" value={previewColors.secondary} onChange={(e) => setBranding({ ...branding, secondaryColor: e.target.value })} className="w-full h-9 rounded-xl border border-slate-300 cursor-pointer" />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-600">Accent / বাটন কালার</span>
+                  <input type="color" value={previewColors.accent} onChange={(e) => setBranding({ ...branding, accentColor: e.target.value })} className="w-full h-9 rounded-xl border border-slate-300 cursor-pointer" />
+                </label>
+              </div>
               <label className="space-y-1 sm:col-span-2">
                 <span className="font-semibold text-slate-600">হিরো হেডলাইন</span>
                 <input value={branding.heroHeadline} onChange={(e) => setBranding({ ...branding, heroHeadline: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
@@ -212,31 +431,94 @@ export function ControlBrandingPanel({
               </label>
               <label className="space-y-1 sm:col-span-2">
                 <span className="font-semibold text-slate-600">পরিবর্তনের নোট (Version Note)</span>
-                <input value={changeNote} onChange={(e) => setChangeNote(e.target.value)} placeholder="যেমন: ঈদ অফার থিম আপডেট" className="w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input value={changeNote} onChange={(e) => setChangeNote(e.target.value)} placeholder="যেমন: নতুন লোগো ও এমেরাল্ড টিল থিম" className="w-full rounded-xl border border-slate-300 px-3 py-2" />
               </label>
             </div>
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => handleSaveBranding(true)} className="px-5 py-2 rounded-xl bg-[#8E1B31] text-white text-xs font-bold">নতুন ভার্সন পাবলিশ করুন</button>
-              <button type="button" onClick={() => handleSaveBranding(false)} className="px-4 py-2 rounded-xl bg-slate-100 text-slate-800 text-xs font-bold">ড্রাফট সেভ করুন</button>
+              <button
+                type="button"
+                disabled={savingBranding}
+                onClick={() => void handleSaveBranding(true)}
+                className="px-5 py-2.5 rounded-xl text-white text-xs font-bold shadow-xs disabled:opacity-60"
+                style={{ backgroundColor: previewColors.primary }}
+              >
+                {savingBranding ? 'সংরক্ষণ হচ্ছে...' : 'নতুন ভার্সন পাবলিশ করুন'}
+              </button>
+              <button
+                type="button"
+                disabled={savingBranding}
+                onClick={() => void handleSaveBranding(false)}
+                className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold"
+              >
+                ড্রাফট সেভ করুন
+              </button>
             </div>
           </div>
 
           <div className="space-y-4">
-            {/* Live Preview Card */}
-            <div className="rounded-2xl overflow-hidden border border-slate-200 bg-white">
-              <div className="px-4 py-2 text-[11px] font-bold text-slate-500 border-b">লাইভ প্রিভিউ</div>
-              <div className="p-4 text-white space-y-2" style={{ backgroundColor: branding.primaryColor }}>
-                <div className="text-sm font-extrabold">{branding.appName}</div>
-                <div className="text-xs opacity-90">{branding.heroHeadline}</div>
-                <span className="inline-block px-3 py-1 rounded-full text-[11px] font-bold" style={{ backgroundColor: branding.secondaryColor }}>
-                  {branding.primaryCtaLabel}
-                </span>
+            {/* White Header Live Preview Card */}
+            <div className="rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-xs">
+              <div className="px-4 py-2 text-[11px] font-bold text-slate-500 border-b bg-slate-50">
+                লাইভ প্রিভিউ (সাদা হেডার)
               </div>
-              <div className="p-3 text-[11px] text-slate-600 border-t">{branding.footerText}</div>
+              <div className="p-3 bg-white space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {branding.logoUrl || branding.appLogoUrl ? (
+                      <img
+                        src={branding.logoUrl || branding.appLogoUrl}
+                        alt="Logo preview"
+                        className="h-7 w-auto max-w-[90px] object-contain"
+                      />
+                    ) : (
+                      <div className="flex items-center gap-1.5">
+                        <div
+                          className="w-7 h-7 rounded-full border-2 flex items-center justify-center shrink-0"
+                          style={{ borderColor: previewColors.primary }}
+                        >
+                          <Cross className="w-3 h-3" style={{ color: previewColors.accent }} />
+                        </div>
+                        <span className="text-xs font-extrabold truncate" style={{ color: previewColors.primary }}>
+                          প্রাচীন ৩৬০
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                  <span
+                    className="px-2.5 py-1 rounded-md text-white text-[10px] font-bold shrink-0"
+                    style={{ backgroundColor: previewColors.accent }}
+                  >
+                    ব্যালেন্স দেখুন
+                  </span>
+                </div>
+                <div className="flex rounded-lg border border-slate-200 overflow-hidden text-[10px]">
+                  <span className="flex-1 px-2 py-1.5 text-slate-400 bg-slate-50 truncate">
+                    সাপ্লিমেন্ট, ডাক্তার খুঁজুন...
+                  </span>
+                  <span
+                    className="px-2.5 py-1.5 text-white font-bold shrink-0"
+                    style={{ backgroundColor: previewColors.primary }}
+                  >
+                    খুঁজুন
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 text-[10px] border-t border-slate-100 pt-2">
+                  <span
+                    className="font-bold border-b-2 pb-0.5"
+                    style={{ color: previewColors.primary, borderBottomColor: previewColors.primary }}
+                  >
+                    সব
+                  </span>
+                  <span className="text-slate-500">স্টোর</span>
+                  <span className="text-slate-500">সাপ্লিমেন্ট</span>
+                  <span className="text-slate-500">ডাক্তার</span>
+                </div>
+              </div>
+              <div className="p-3 text-[11px] text-slate-600 border-t bg-slate-50/70">{branding.footerText}</div>
             </div>
 
             {/* Version History & Rollback */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5">
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5 shadow-xs">
               <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
                 <History className="w-4 h-4" /> ভার্সন হিস্ট্রি ও রোলব্যাক
               </div>

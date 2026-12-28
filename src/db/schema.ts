@@ -263,3 +263,4 @@ export const appSettings = pgTable('app_settings', {
 
 export * from './saasSchema.ts';
 export * from './platformSchema.ts';
+export * from './masterCatalogSchema.ts';

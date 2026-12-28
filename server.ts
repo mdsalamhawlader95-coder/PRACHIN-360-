@@ -35,6 +35,7 @@ import {
 import { aiAssistantRouter } from './src/routes/aiAssistantController.ts';
 import { prachin360Router } from './src/routes/prachin360Routes.ts';
 import { paymentRouter } from './src/routes/paymentRoutes.ts';
+import { masterCatalogRouter } from './src/routes/masterCatalogRoutes.ts';
 import { routeAiRequest } from './src/lib/saas/aiRouter.ts';
 import {
   isSuperAdminUser,
@@ -70,6 +71,7 @@ app.use('/api/prachin-ai', aiAssistantRouter);
 app.use('/api/v1/prachin-ai', aiAssistantRouter);
 app.use('/api/prachin360', prachin360Router);
 app.use('/api/payments', paymentRouter);
+app.use('/api/master-catalog', masterCatalogRouter);
 
 // Helper: sanitize errors
 function handleServerError(res: express.Response, err: unknown, fallbackMsg: string) {

@@ -62,6 +62,7 @@ import {
 } from './components/PrachinOrbIcons.tsx';
 import { PrachinHeroDial } from './components/PrachinHeroDial.tsx';
 import { PrachinPartnerRails } from './components/PrachinPartnerRails.tsx';
+import { PrachinWhiteHeader } from './components/PrachinWhiteHeader.tsx';
 import {
   CalculatorModal,
   HealthModal,
@@ -493,11 +494,18 @@ export default function App() {
 
   const scrollToCategory = (catId: string) => {
     setServiceSearch('');
-    setActiveCatFilter('all');
+    setActiveCatFilter(catId);
+    if (view !== 'home' && view !== 'services') {
+      setView('home');
+    }
     window.setTimeout(() => {
+      if (catId === 'all') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
       const el = document.getElementById(`cat-${catId}`);
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 40);
+    }, 60);
   };
 
   const scrollCatRail = (dir: 1 | -1) => {
@@ -767,89 +775,45 @@ export default function App() {
     <div className="min-h-screen w-full max-w-full overflow-x-clip p360-body text-[#1D1A22] pb-28 md:pb-8">
       <PrachinSvgSprite />
 
-      {/* Top Deep Indigo Header (#1B0B3B) preserving desktop/tablet nav links, balance pill, and Sign In */}
-      <header className="sticky top-0 z-30 w-full bg-[#1B0B3B]/98 backdrop-blur-md text-white shadow-md">
-        <div className="max-w-7xl mx-auto px-3 sm:px-5 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4 lg:gap-6 min-w-0">
-          {/* Zone 1: Brand wordmark */}
-          <button
-            type="button"
-            onClick={() => {
-              setView('home');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            className="p360-display text-lg sm:text-xl lg:text-2xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 flex items-center gap-1"
-          >
-            <span className="text-[#FFD84D]">প্রাচীন</span> ৩৬০
-          </button>
-
-          {/* Zone 2: Preserved tablet/desktop nav links */}
-          <nav className="hidden md:flex items-center gap-3 lg:gap-6 text-[13px] lg:text-sm font-semibold text-[#EFE6FF]/85 min-w-0">
-            {(
-              [
-                ['home', 'হোম'],
-                ['services', 'সার্ভিস'],
-                ['market', 'মার্কেট'],
-                ['chat', 'চ্যাট'],
-                ['saas', 'SaaS হাব'],
-                ['tools', 'বিল্ডার'],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => {
-                  setView(id);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className={`whitespace-nowrap shrink-0 transition-colors pb-1 border-b-2 ${
-                  view === id
-                    ? 'text-[#FFD84D] border-[#FFD84D]'
-                    : 'border-transparent hover:text-white'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </nav>
-
-          {/* Zone 3: Gold Balance pill + Sign In/Out */}
-          <div className="flex items-center gap-2 shrink-0">
-            {isFeatureOn('digital_wallet_icon') && (
-              <button
-                type="button"
-                onClick={() => setBalanceShown((b) => !b)}
-                className="px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-full bg-[#E8B23A] hover:bg-[#F5C54E] text-[#2B1B00] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs transition-colors"
-                aria-label="ব্যালেন্স দেখুন"
-              >
-                {balanceShown ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                <span className="font-mono tabular-nums">
-                  {balanceShown ? `৳${walletBalance.toLocaleString('en-US')}` : 'ব্যালেন্স'}
-                </span>
-              </button>
-            )}
-
-            {fbUser ? (
-              <button
-                type="button"
-                onClick={() => logOut()}
-                className="px-3 py-1.5 sm:py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-                title={fbUser.email || 'সাইন আউট'}
-              >
-                <span className="max-w-[78px] truncate">{actorName}</span>
-                <LogOut className="w-3.5 h-3.5" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleSignIn}
-                className="px-3.5 py-1.5 sm:py-2 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
-              >
-                সাইন ইন
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
+      {/* Crisp White 3-Row Prachin Header (Logo, Search, Account, Orders, Cart, Balance + Live Categories) */}
+      <PrachinWhiteHeader
+        branding={publicConfig?.branding}
+        activeView={view}
+        activeCatFilter={activeCatFilter}
+        categories={SERVICE_CATEGORIES}
+        searchValue={serviceSearch}
+        onSearchChange={setServiceSearch}
+        onSearchSubmit={() => {
+          if (view !== 'home' && view !== 'services') {
+            setView('home');
+          }
+          window.setTimeout(() => {
+            const el = document.getElementById('all-services');
+            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, 60);
+        }}
+        onNavigate={(next) => {
+          setView(next);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onSelectCategory={scrollToCategory}
+        onOpenOrders={() => {
+          setToolsTab('orders');
+          navigateTo('tools');
+        }}
+        onOpenFlashOffer={() => navigateTo('supplements')}
+        ordersCount={orders.length}
+        cartCount={products.length > 0 ? Math.min(orders.length, 99) : 0}
+        walletBalance={walletBalance}
+        balanceShown={balanceShown}
+        showWalletButton={isFeatureOn('digital_wallet_icon')}
+        onToggleBalance={() => setBalanceShown((b) => !b)}
+        isSignedIn={Boolean(fbUser)}
+        userName={actorName}
+        userSubtitle={fbUser?.email || `ID: ${guestId.slice(0, 6)}`}
+        onSignIn={handleSignIn}
+        onSignOut={() => logOut()}
+      />
 
       {/* Full-bleed Hero with 360° Dial on Home view */}
       {!landingSlug && !(loading && !products.length) && view === 'home' && (

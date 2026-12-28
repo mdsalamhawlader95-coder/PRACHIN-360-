@@ -8,17 +8,23 @@ import {
   Building2,
   CheckCircle2,
   ChevronRight,
+  ClipboardList,
   Cpu,
   Crown,
+  FolderTree,
+  History,
   Info,
+  Layers,
   Link2,
   LogOut,
   Menu,
   MessageCircle,
   MessageSquare,
+  Palette,
   PieChart,
   Power,
   RefreshCw,
+  RotateCcw,
   Route,
   Search,
   Shield,
@@ -34,6 +40,8 @@ import {
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { auth, logOut, optionalAuthFetch, signInWithGoogle } from '../../lib/firebase.ts';
 import type { OrderDTO } from '../../data/services.ts';
+import type { BrandingConfigDTO } from './adminTypes.ts';
+import { resolveBrandingColors } from '../../lib/themePresets.ts';
 import { InventoryMediaPanel } from './InventoryMediaPanel.tsx';
 import { FinanceLedgerPanel } from './FinanceLedgerPanel.tsx';
 import { ContentHealthPanel } from './ContentHealthPanel.tsx';
@@ -43,6 +51,10 @@ import { UnifiedPrachinAdminPanel } from './UnifiedPrachinAdminPanel.tsx';
 import { OrdersCourierPanel } from './OrdersCourierPanel.tsx';
 import { SuperAdminKillSwitchPanel } from './SuperAdminKillSwitchPanel.tsx';
 import { SuperAdminAiPostBox } from './SuperAdminAiPostBox.tsx';
+import { MasterCategoryPanel } from './MasterCategoryPanel.tsx';
+import { MasterServicePanel } from './MasterServicePanel.tsx';
+import { ServiceApplicationsPanel } from './ServiceApplicationsPanel.tsx';
+import { RecycleBinAuditPanel } from './RecycleBinAuditPanel.tsx';
 import { SaasHub } from '../saas/SaasHub.tsx';
 
 type SectionId =
@@ -68,10 +80,18 @@ type SectionId =
   | 'features'
   | 'branding'
   | 'security'
-  | 'saas';
+  | 'saas'
+  | 'categories'
+  | 'services'
+  | 'applications'
+  | 'recycle_bin'
+  | 'audit_logs';
 
 type MainTabId =
   | 'overview'
+  | 'categories'
+  | 'services'
+  | 'applications'
   | 'killswitch'
   | 'ai'
   | 'orders'
@@ -79,7 +99,9 @@ type MainTabId =
   | 'finance'
   | 'rentals'
   | 'health'
-  | 'security';
+  | 'security'
+  | 'recycle_bin'
+  | 'audit_logs';
 
 type InventorySubTab = 'inventory' | 'media' | 'landing_pages' | 'sliders';
 type FinanceSubTab = 'ledgers' | 'wallet' | 'referrals' | 'withdrawals';
@@ -121,49 +143,59 @@ const NAV_GROUPS: Array<{
     ],
   },
   {
-    title: 'মার্কেট',
+    title: 'মাস্টার ক্যাটালগ ও সেবা',
     items: [
-      { id: 'ai', label: 'এআই অ্যাসিস্ট্যান্ট ও চ্যাটবট', icon: Bot, iconClass: 'text-sky-400' },
-      { id: 'orders', label: 'অর্ডার ও কুরিয়ার', icon: Truck, iconClass: 'text-amber-400' },
-      { id: 'inventory', label: 'ইনভেন্টরি ও ল্যান্ডিং পেজ', icon: Boxes, iconClass: 'text-indigo-400' },
+      { id: 'categories', label: 'ক্যাটাগরি ও সাবক্যাটাগরি', icon: FolderTree, iconClass: 'text-sky-400' },
+      { id: 'services', label: 'সার্ভিস ও মিডিয়া ম্যানেজার', icon: Layers, iconClass: 'text-indigo-400' },
+      { id: 'applications', label: 'সার্ভিস আবেদন ও ট্র্যাকিং', icon: ClipboardList, iconClass: 'text-amber-400' },
     ],
   },
   {
-    title: 'ফাইন্যান্স',
+    title: 'পণ্য ও মার্কেট',
+    items: [
+      { id: 'inventory', label: 'পণ্য, ইনভেন্টরি ও ল্যান্ডিং', icon: Boxes, iconClass: 'text-indigo-300' },
+      { id: 'orders', label: 'অর্ডার ও কুরিয়ার', icon: Truck, iconClass: 'text-amber-300' },
+      { id: 'ai', label: 'এআই অ্যাসিস্ট্যান্ট ও চ্যাটবট', icon: Bot, iconClass: 'text-sky-300' },
+    ],
+  },
+  {
+    title: 'ফাইন্যান্স ও ভেন্ডর',
     items: [
       { id: 'finance', label: 'ফাইন্যান্স ও লেজার', icon: Wallet, iconClass: 'text-emerald-400' },
-    ],
-  },
-  {
-    title: 'ম্যানেজমেন্ট',
-    items: [
-      { id: 'rentals', label: 'রেন্টাল / মাল্টি-টেন্যান্ট', icon: Building2, iconClass: 'text-purple-400' },
+      { id: 'rentals', label: 'উদ্যোক্তা / মাল্টি-টেন্যান্ট', icon: Building2, iconClass: 'text-purple-400' },
     ],
   },
   {
     title: 'স্বাস্থ্য',
     items: [
-      { id: 'health', label: 'স্বাস্থ্য ও ডাক্তার ডিরেক্টরি', icon: Stethoscope, iconClass: 'text-teal-400' },
+      { id: 'health', label: 'ডাক্তার ও স্বাস্থ্য ডিরেক্টরি', icon: Stethoscope, iconClass: 'text-teal-400' },
     ],
   },
   {
-    title: 'সিস্টেম',
+    title: 'সিস্টেম ও নিরাপত্তা',
     items: [
-      { id: 'security', label: 'ব্র্যান্ডিং ও সিকিউরিটি', icon: ShieldCheck, iconClass: 'text-slate-400' },
+      { id: 'security', label: 'ব্র্যান্ডিং, লোগো ও নিরাপত্তা', icon: ShieldCheck, iconClass: 'text-slate-300' },
+      { id: 'recycle_bin', label: 'রিসাইকেল বিন (৩০ দিন)', icon: RotateCcw, iconClass: 'text-rose-300' },
+      { id: 'audit_logs', label: 'অডিট লগ', icon: History, iconClass: 'text-slate-400' },
     ],
   },
 ];
 
 const TAB_TITLES: Record<MainTabId, string> = {
   overview: 'ওভারভিউ ও কমান্ড সেন্টার',
+  categories: 'ক্যাটাগরি ও সাবক্যাটাগরি ম্যানেজমেন্ট',
+  services: 'সার্ভিস ও মিডিয়া ম্যানেজমেন্ট',
+  applications: 'সার্ভিস আবেদন ও ট্র্যাকিং',
   killswitch: 'মাস্টার কিল সুইচ ও আইকন কন্ট্রোল',
   ai: 'এআই অ্যাসিস্ট্যান্ট ও অটো চ্যাটবট',
   orders: 'অর্ডার ও কুরিয়ার',
-  inventory: 'ইনভেন্টরি ও ল্যান্ডিং পেজ',
+  inventory: 'পণ্য ও ইনভেন্টরি ম্যানেজমেন্ট',
   finance: 'ফাইন্যান্স ও লেজার',
-  rentals: 'রেন্টাল / মাল্টি-টেন্যান্ট',
+  rentals: 'উদ্যোক্তা ও মাল্টি-টেন্যান্ট',
   health: 'স্বাস্থ্য ও ডাক্তার ডিরেক্টরি',
   security: 'ব্র্যান্ডিং ও সিকিউরিটি',
+  recycle_bin: 'রিসাইকেল বিন (৩০ দিন রিকভারি)',
+  audit_logs: 'সিকিউরিটি অডিট লগ',
 };
 
 const BN_DAYS = ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহঃ', 'শুক্র', 'শনি'];
@@ -244,6 +276,7 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
   const [accessError, setAccessError] = useState('');
 
   const [overview, setOverview] = useState<Record<string, number> | null>(null);
+  const [branding, setBranding] = useState<BrandingConfigDTO | null>(null);
   const [ordersList, setOrdersList] = useState<OrderDTO[]>([]);
   const [threads, setThreads] = useState<InboxThreadPreview[]>([]);
   const [syncing, setSyncing] = useState(false);
@@ -252,6 +285,16 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
     chatbotActive: boolean;
     totalCount: number;
   }>({ masterActive: true, chatbotActive: true, totalCount: 0 });
+  const [catalogStats, setCatalogStats] = useState({
+    categoriesTotal: 0,
+    subcategoriesTotal: 0,
+    servicesTotal: 0,
+    servicesPublished: 0,
+    applicationsTotal: 0,
+    recycleBinTotal: 0,
+  });
+  const [serviceFilterCatId, setServiceFilterCatId] = useState(0);
+  const [serviceFilterSubId, setServiceFilterSubId] = useState(0);
 
   const [crmUsers, setCrmUsers] = useState<
     Array<{ uid: string; displayName: string; email: string; role: string; walletBalance: number }>
@@ -287,10 +330,11 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
       if (!ovRes.ok) throw new Error(ovData.error || 'অ্যাক্সেস অনুমোদিত নয়।');
       setOverview(ovData.kpis || null);
 
-      const [ordRes, ctrlRes, thRes] = await Promise.allSettled([
+      const [ordRes, ctrlRes, thRes, catStatRes] = await Promise.allSettled([
         optionalAuthFetch('/api/orders'),
         optionalAuthFetch('/api/prachin360/services/control'),
         optionalAuthFetch('/api/prachin360/inbox/threads?tenant_id=1'),
+        optionalAuthFetch('/api/master-catalog/admin/stats'),
       ]);
 
       if (ordRes.status === 'fulfilled' && ordRes.value.ok) {
@@ -315,6 +359,18 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
         const thData = await thRes.value.json();
         setThreads(Array.isArray(thData.threads) ? thData.threads : []);
       }
+
+      if (catStatRes.status === 'fulfilled' && catStatRes.value.ok) {
+        const cs = await catStatRes.value.json();
+        setCatalogStats({
+          categoriesTotal: Number(cs.categoriesTotal || 0),
+          subcategoriesTotal: Number(cs.subcategoriesTotal || 0),
+          servicesTotal: Number(cs.servicesTotal || 0),
+          servicesPublished: Number(cs.servicesPublished || 0),
+          applicationsTotal: Number(cs.applicationsTotal || 0),
+          recycleBinTotal: Number(cs.recycleBinTotal || 0),
+        });
+      }
     } catch (e) {
       setAccessError(e instanceof Error ? e.message : 'অ্যাক্সেস যাচাই ব্যর্থ');
     } finally {
@@ -324,6 +380,12 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
 
   useEffect(() => {
     document.title = 'প্রাচীন ৩৬০ অমিনিকেয়ার এআই (Super Admin) • আমার বাজার কন্ট্রোল';
+    optionalAuthFetch('/api/platform/public-config')
+      .then((r) => r.json())
+      .then((cfg) => {
+        if (cfg?.branding) setBranding(cfg.branding as BrandingConfigDTO);
+      })
+      .catch(() => {});
     const unsub = onAuthStateChanged(auth, (u) => {
       setFbUser(u);
       setAuthReady(true);
@@ -415,6 +477,9 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
     return all.filter((item) => item.label.toLowerCase().includes(q) || item.id.includes(q));
   }, [headerSearch]);
 
+  const themeColors = useMemo(() => resolveBrandingColors(branding), [branding]);
+  const activeLogoUrl = branding?.logoUrl || branding?.appLogoUrl || '';
+
   if (!authReady) {
     return (
       <div className="min-h-screen bg-[#020617] text-white flex items-center justify-center text-sm">
@@ -427,8 +492,15 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
     return (
       <div className="min-h-screen bg-[#020617] text-white flex items-center justify-center p-6">
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-8 max-w-md w-full text-center space-y-5 shadow-2xl">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#8E1B31] to-rose-700 mx-auto flex items-center justify-center shadow-lg shadow-[#8E1B31]/30">
-            <Crown className="w-7 h-7 text-white" />
+          <div
+            className="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center shadow-lg overflow-hidden bg-white/10"
+            style={!activeLogoUrl ? { background: `linear-gradient(135deg, ${themeColors.primary}, ${themeColors.secondary})` } : undefined}
+          >
+            {activeLogoUrl ? (
+              <img src={activeLogoUrl} alt="Prachin Logo" className="w-full h-full object-contain bg-white p-1.5" />
+            ) : (
+              <Crown className="w-7 h-7 text-white" />
+            )}
           </div>
           <div className="space-y-1">
             <h1 className="text-xl font-bold">প্রাচীন ৩৬০ • আমার বাজার কন্ট্রোল</h1>
@@ -447,7 +519,8 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
               <button
                 type="button"
                 onClick={() => void signInWithGoogle()}
-                className="w-full py-3 rounded-xl bg-[#8E1B31] hover:bg-[#721527] text-white text-sm font-bold transition shadow-md"
+                className="w-full py-3 rounded-xl text-white text-sm font-bold transition shadow-md hover:opacity-90"
+                style={{ backgroundColor: themeColors.primary }}
               >
                 অনুমোদিত Google অ্যাকাউন্টে সাইন ইন
               </button>
@@ -488,19 +561,32 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
 
       {/* Fixed Dark Navy Sidebar */}
       <aside
-        className={`fixed top-0 left-0 z-50 h-screen w-72 bg-[#020617] text-slate-200 flex flex-col transform transition-transform duration-300 ease-in-out shadow-2xl ${
+        className={`fixed top-0 left-0 z-50 h-screen w-72 bg-[#08163A] text-slate-200 flex flex-col transform transition-transform duration-300 ease-in-out shadow-2xl ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
-        {/* Brand Header */}
+        {/* Brand Header (Editable Logo from Super Admin Branding) */}
         <div className="px-5 py-5 border-b border-slate-800/80 flex items-center justify-between">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#8E1B31] to-rose-700 flex items-center justify-center shadow-lg shadow-[#8E1B31]/30 shrink-0">
-              <Crown className="w-5 h-5 text-white" />
+            <div
+              className="w-10 h-10 rounded-xl flex items-center justify-center shadow-lg shrink-0 overflow-hidden"
+              style={
+                activeLogoUrl
+                  ? { backgroundColor: '#ffffff' }
+                  : { background: `linear-gradient(135deg, ${themeColors.primary}, ${themeColors.secondary})` }
+              }
+            >
+              {activeLogoUrl ? (
+                <img src={activeLogoUrl} alt="Prachin Logo" className="w-full h-full object-contain p-1" />
+              ) : (
+                <Crown className="w-5 h-5 text-white" />
+              )}
             </div>
             <div className="leading-tight min-w-0">
               <h1 className="font-bold text-white text-[15px] tracking-tight truncate">প্রাচীন ৩৬০</h1>
-              <p className="text-[11px] text-rose-300 font-medium truncate">অমিনিকেয়ার এআই • Super Admin</p>
+              <p className="text-[11px] font-medium truncate" style={{ color: '#FDA4AF' }}>
+                অমিনিকেয়ার এআই • Super Admin
+              </p>
             </div>
           </div>
           <button
@@ -530,9 +616,10 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
                       onClick={() => switchTab(item.id)}
                       className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl font-medium text-[13px] transition-all text-left ${
                         isActive
-                          ? 'bg-[#8E1B31] text-white shadow-md shadow-[#8E1B31]/30'
+                          ? 'text-white shadow-md'
                           : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
                       }`}
+                      style={isActive ? { backgroundColor: themeColors.primary } : undefined}
                     >
                       <span className="flex items-center gap-3 min-w-0">
                         <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : item.iconClass}`} />
@@ -690,28 +777,44 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
           {activeTab === 'overview' && (
             <section className="space-y-6 p360-admin-fade">
               {/* Welcome Banner */}
-              <div className="bg-gradient-to-r from-[#020617] via-slate-900 to-[#8E1B31] rounded-2xl p-5 sm:p-6 text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div
+                className="rounded-2xl p-5 sm:p-6 text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4"
+                style={{
+                  background: `linear-gradient(110deg, #020617 0%, ${themeColors.secondary} 62%, ${themeColors.primary} 100%)`,
+                }}
+              >
                 <div>
                   <span className="inline-block text-[11px] font-semibold bg-white/15 px-2.5 py-0.5 rounded-full mb-2">
                     লাইভ কমান্ড সেন্টার • {todayDateBn}
                   </span>
                   <h2 className="text-xl sm:text-2xl font-bold">স্বাগতম, প্রাচীন ৩৬০ অমিনিকেয়ার এআই</h2>
-                  <p className="text-xs sm:text-sm text-slate-300 mt-1">
-                    সকল কাস্টমার অ্যাপ সার্ভিস, অটো চ্যাটবট, কুরিয়ার, পেমেন্ট এবং রেন্টাল সিস্টেম এখান থেকে রিয়েল-টাইমে নিয়ন্ত্রণ করুন।
+                  <p className="text-xs sm:text-sm text-slate-200 mt-1">
+                    সকল কাস্টমার অ্যাপ সার্ভিস, লোগো, থিম কালার, অটো চ্যাটবট, কুরিয়ার এবং রেন্টাল সিস্টেম এখান থেকে নিয়ন্ত্রণ করুন।
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => switchTab('killswitch')}
+                    onClick={() => {
+                      setSecSub('branding');
+                      switchTab('security');
+                    }}
                     className="px-4 py-2 rounded-xl bg-white text-[#020617] text-xs font-bold hover:bg-slate-100 transition shadow-sm flex items-center gap-2"
                   >
-                    <Power className="w-3.5 h-3.5 text-[#8E1B31]" /> কিল সুইচ কন্ট্রোল
+                    <Palette className="w-3.5 h-3.5" style={{ color: themeColors.primary }} /> লোগো ও কালার
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchTab('killswitch')}
+                    className="px-4 py-2 rounded-xl bg-white/15 border border-white/25 text-white text-xs font-bold hover:bg-white/25 transition shadow-sm flex items-center gap-2"
+                  >
+                    <Power className="w-3.5 h-3.5" /> কিল সুইচ
                   </button>
                   <button
                     type="button"
                     onClick={() => switchTab('ai')}
-                    className="px-4 py-2 rounded-xl bg-[#8E1B31] border border-rose-400/30 text-white text-xs font-bold hover:bg-[#721527] transition shadow-sm flex items-center gap-2"
+                    className="px-4 py-2 rounded-xl text-white text-xs font-bold hover:opacity-90 transition shadow-sm flex items-center gap-2"
+                    style={{ backgroundColor: themeColors.accent }}
                   >
                     <Sparkles className="w-3.5 h-3.5" /> এআই ইনবক্স ও পোস্ট
                   </button>
@@ -930,6 +1033,100 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
                   </div>
                 </div>
               </div>
+
+              {/* Live Master Catalog Summary Strip (Categories, Services, Applications, Recycle Bin) */}
+              <div className="bg-white border border-slate-200 rounded-xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
+                <button
+                  type="button"
+                  onClick={() => switchTab('categories')}
+                  className="p-4 text-left hover:bg-slate-50 transition-colors"
+                >
+                  <p className="text-xs text-slate-500">মাস্টার ক্যাটাগরি</p>
+                  <p className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
+                    {catalogStats.categoriesTotal}
+                  </p>
+                  <p className="text-[11px] text-[#1668E3] font-medium mt-0.5 tabular-nums">
+                    {catalogStats.subcategoriesTotal} সাবক্যাটাগরি →
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setServiceFilterCatId(0);
+                    setServiceFilterSubId(0);
+                    switchTab('services');
+                  }}
+                  className="p-4 text-left hover:bg-slate-50 transition-colors"
+                >
+                  <p className="text-xs text-slate-500">সার্ভিস (প্রকাশিত / মোট)</p>
+                  <p className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
+                    {catalogStats.servicesPublished} / {catalogStats.servicesTotal}
+                  </p>
+                  <p className="text-[11px] text-[#1668E3] font-medium mt-0.5">
+                    মিডিয়া ও AI সিঙ্ক পরিচালনা →
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchTab('applications')}
+                  className="p-4 text-left hover:bg-slate-50 transition-colors"
+                >
+                  <p className="text-xs text-slate-500">সার্ভিস আবেদন</p>
+                  <p className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
+                    {catalogStats.applicationsTotal}
+                  </p>
+                  <p className="text-[11px] text-[#1668E3] font-medium mt-0.5">
+                    ট্র্যাকিং ও অনুমোদন →
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchTab('recycle_bin')}
+                  className="p-4 text-left hover:bg-slate-50 transition-colors"
+                >
+                  <p className="text-xs text-slate-500">রিসাইকেল বিন (৩০ দিন)</p>
+                  <p className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
+                    {catalogStats.recycleBinTotal}
+                  </p>
+                  <p className="text-[11px] text-rose-600 font-medium mt-0.5">
+                    পুনরুদ্ধার বা স্থায়ী মোছা →
+                  </p>
+                </button>
+              </div>
+            </section>
+          )}
+
+          {/* ==================== MASTER CATALOG: CATEGORIES ==================== */}
+          {activeTab === 'categories' && (
+            <section className="p360-admin-fade">
+              <MasterCategoryPanel
+                onToast={showToast}
+                onCategoriesChanged={() => void loadDashboardData()}
+                onOpenServicesForCategory={(catId, subId) => {
+                  setServiceFilterCatId(catId);
+                  setServiceFilterSubId(subId || 0);
+                  switchTab('services');
+                }}
+              />
+            </section>
+          )}
+
+          {/* ==================== MASTER CATALOG: SERVICES & MEDIA ==================== */}
+          {activeTab === 'services' && (
+            <section className="p360-admin-fade">
+              <MasterServicePanel
+                onToast={showToast}
+                initialCategoryId={serviceFilterCatId}
+                initialSubcategoryId={serviceFilterSubId}
+                onServicesChanged={() => void loadDashboardData()}
+              />
+            </section>
+          )}
+
+          {/* ==================== MASTER CATALOG: SERVICE APPLICATIONS ==================== */}
+          {activeTab === 'applications' && (
+            <section className="p360-admin-fade">
+              <ServiceApplicationsPanel onToast={showToast} />
             </section>
           )}
 
@@ -1288,12 +1485,15 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
                 </div>
                 <div className="flex items-center justify-between p-4 rounded-xl bg-slate-50 border border-slate-200 gap-3">
                   <div>
-                    <h4 className="font-bold text-sm text-slate-900">থিম ও ব্র্যান্ড কালার</h4>
-                    <p className="text-xs text-slate-500 font-mono mt-0.5">Navy (#020617) • Burgundy (#8E1B31)</p>
+                    <h4 className="font-bold text-sm text-slate-900">সক্রিয় থিম কালার</h4>
+                    <p className="text-xs text-slate-500 font-mono mt-0.5">
+                      {themeColors.primary} • {themeColors.secondary} • {themeColors.accent}
+                    </p>
                   </div>
                   <div className="flex gap-2 shrink-0">
-                    <span className="w-6 h-6 rounded-full bg-[#020617] border border-slate-300" />
-                    <span className="w-6 h-6 rounded-full bg-[#8E1B31] border border-slate-300" />
+                    <span className="w-6 h-6 rounded-full border border-slate-300" style={{ backgroundColor: themeColors.primary }} />
+                    <span className="w-6 h-6 rounded-full border border-slate-300" style={{ backgroundColor: themeColors.secondary }} />
+                    <span className="w-6 h-6 rounded-full border border-slate-300" style={{ backgroundColor: themeColors.accent }} />
                   </div>
                 </div>
               </div>
@@ -1302,7 +1502,7 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
                 {(
                   [
                     ['features', 'ফিচার কন্ট্রোল সেন্টার'],
-                    ['branding', 'ব্র্যান্ডিং ও রোলব্যাক'],
+                    ['branding', 'লোগো, ৮টি কালার ও ব্র্যান্ডিং'],
                     ['security', 'নিরাপত্তা, MFA ও টেস্ট'],
                   ] as Array<[SecuritySubTab, string]>
                 ).map(([id, label]) => (
@@ -1312,15 +1512,40 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
                     onClick={() => setSecSub(id)}
                     className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
                       secSub === id
-                        ? 'bg-[#8E1B31] text-white shadow-sm'
+                        ? 'text-white shadow-sm'
                         : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
                     }`}
+                    style={secSub === id ? { backgroundColor: themeColors.primary } : undefined}
                   >
                     {label}
                   </button>
                 ))}
               </div>
-              <ControlBrandingPanel mode={secSub} />
+              <ControlBrandingPanel
+                mode={secSub}
+                onBrandingPublished={(cfg) => {
+                  setBranding(cfg);
+                  showToast('নতুন লোগো ও থিম কালার সুপার অ্যাডমিন ও কাস্টমার সাইটে আপডেট হয়েছে!', 'success');
+                }}
+              />
+            </section>
+          )}
+
+          {/* ==================== 30-DAY RECYCLE BIN ==================== */}
+          {activeTab === 'recycle_bin' && (
+            <section className="p360-admin-fade">
+              <RecycleBinAuditPanel
+                mode="recycle_bin"
+                onToast={showToast}
+                onChanged={() => void loadDashboardData()}
+              />
+            </section>
+          )}
+
+          {/* ==================== SECURITY AUDIT LOGS ==================== */}
+          {activeTab === 'audit_logs' && (
+            <section className="p360-admin-fade">
+              <RecycleBinAuditPanel mode="audit_logs" onToast={showToast} />
             </section>
           )}
         </main>
