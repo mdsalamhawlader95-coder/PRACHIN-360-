@@ -1,9 +1,16 @@
 import type { Request, Response, NextFunction } from 'express';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { adminAuth } from '../lib/firebase-admin.ts';
+import {
+  evaluateTenantAdminAccess,
+  getAdminMemberships,
+  isVerifiedRootOwnerToken,
+  type AdminScopeContext,
+} from '../lib/adminRbac.ts';
 
 export interface AuthRequest extends Request {
   user?: DecodedIdToken;
+  adminScope?: AdminScopeContext;
 }
 
 export const SUPER_ADMIN_EMAIL = 'mdsalamhawlader95@gmail.com';
@@ -14,6 +21,10 @@ export function isSuperAdminUser(user?: DecodedIdToken): boolean {
       user.email_verified &&
       user.email.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase(),
   );
+}
+
+export function isRootOwnerUser(user?: DecodedIdToken): boolean {
+  return isVerifiedRootOwnerToken(user);
 }
 
 export const requireAuth = async (
@@ -77,3 +88,74 @@ export const requireSuperAdmin = (
   next();
 };
 
+export const requireRootOwner = (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+): void => {
+  if (!req.user) {
+    res.status(401).json({ error: 'অনুগ্রহ করে আগে Root Owner অ্যাকাউন্টে সাইন ইন করুন।', code: 'AUTH_REQUIRED' });
+    return;
+  }
+  if (!isRootOwnerUser(req.user)) {
+    res.status(403).json({
+      error: 'এই কাজটি কেবল সুরক্ষিত Root Owner অ্যাকাউন্টই করতে পারবেন।',
+      code: 'ROOT_PROTECTED',
+    });
+    return;
+  }
+  req.adminScope = {
+    tier: 'ROOT_OWNER',
+    tenantId: 1,
+    permissions: ['*'],
+    isRootOwner: true,
+    membershipId: 'adm_root_owner',
+  };
+  next();
+};
+
+export function requireTenantAdmin(requiredPermission?: string) {
+  return async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      if (!req.user) {
+        res.status(401).json({ error: 'অনুগ্রহ করে আগে সাইন ইন করুন।', code: 'AUTH_REQUIRED' });
+        return;
+      }
+
+      // Inspect client-supplied tenant hint solely to REJECT cross-tenant spoofing (never to grant access)
+      const rawHint = req.headers['x-tenant-id'] ?? req.query?.tenantId ?? req.body?.tenantId;
+      let requestedTenantId: number | null = null;
+      if (rawHint !== undefined && rawHint !== null && String(rawHint).trim() !== '') {
+        const parsed = Number(rawHint);
+        if (!Number.isInteger(parsed) || parsed <= 0) {
+          res.status(400).json({ error: 'সঠিক tenantId নয়।', code: 'INVALID_TENANT_ID' });
+          return;
+        }
+        requestedTenantId = parsed;
+      }
+
+      const memberships = await getAdminMemberships();
+      const decision = evaluateTenantAdminAccess({
+        isAuthenticated: true,
+        userUid: req.user.uid,
+        userEmail: req.user.email,
+        emailVerified: Boolean(req.user.email_verified),
+        tokenIssuedAtSec: typeof req.user.iat === 'number' ? req.user.iat : 0,
+        requestedTenantId,
+        requiredPermission,
+        memberships,
+      });
+
+      if (decision.ok === false) {
+        res.status(decision.status).json({ error: decision.error, code: decision.code });
+        return;
+      }
+
+      req.adminScope = decision.scope;
+      next();
+    } catch (err) {
+      console.error('requireTenantAdmin error:', err);
+      res.status(500).json({ error: 'অ্যাডমিন অনুমতি যাচাই করা যায়নি।' });
+    }
+  };
+}

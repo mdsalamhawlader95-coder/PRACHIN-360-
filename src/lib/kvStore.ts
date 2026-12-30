@@ -191,6 +191,10 @@ export const KV_KEYS = {
   WALLET_BONUS_POLICY: 'sys.wallet_bonus_policy',
   WALLET_BONUS_GRANTS: 'sys.wallet_bonus_grants',
   WALLET_IDEMPOTENCY: 'sys.wallet_idempotency_map',
+  BRAND_CONFIG: 'sys.brand_config',
+  ADMIN_MEMBERSHIPS: 'sys.admin_memberships',
+  COMPANY_TREASURY: 'sys.company_treasury',
+  SMART_CARDS: 'sys.smart_family_cards',
 } as const;
 
 export const DEFAULT_STORAGE_CONTROLS: StorageControlsConfig = {

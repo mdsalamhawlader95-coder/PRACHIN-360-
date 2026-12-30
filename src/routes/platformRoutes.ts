@@ -70,8 +70,13 @@ import {
 } from '../middleware/auth.ts';
 import { orgOperationsRouter } from './orgOperationsRoutes.ts';
 import { orgUnitRouter } from './orgUnitRoutes.ts';
+import { brandConfigRouter, adminRbacRouter } from './adminRbacRoutes.ts';
+import { treasuryRouter } from './treasuryRoutes.ts';
 
 export const platformRouter = express.Router();
+platformRouter.use('/brand-config', brandConfigRouter);
+platformRouter.use('/admin-rbac', adminRbacRouter);
+platformRouter.use('/treasury', treasuryRouter);
 platformRouter.use(orgOperationsRouter);
 platformRouter.use(orgUnitRouter);
 

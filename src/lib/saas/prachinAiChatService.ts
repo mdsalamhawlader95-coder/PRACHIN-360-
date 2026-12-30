@@ -2,6 +2,7 @@ import { db } from '../../db/index.ts';
 import { aiKnowledgeBases, aiProviderKeys, aiChatAuditLogs } from '../../db/platformSchema.ts';
 import { and, eq, asc } from 'drizzle-orm';
 import crypto from 'node:crypto';
+import { getBrandConfig } from '../brandConfig.ts';
 
 export const ASSISTANT_NAME = 'প্রাচীন এআই সহকারী';
 export const INTRO_TEXT = 'আসসালামু আলাইকুম। আমি প্রাচীন এআই সহকারী, প্রাচীন কেয়ার-এর পক্ষ থেকে আপনাকে সহায়তা করার জন্য আছি। আমি একটি AI সহকারী (মানুষ নই)। বলুন, কীভাবে আপনাকে সাহায্য করতে পারি?';
@@ -74,21 +75,26 @@ export function maskApiKey(rawKey: string | null | undefined): string {
 }
 
 export async function buildSystemInstruction(tenantId = 1): Promise<string> {
-  const knowledgeRows = await db
-    .select({
-      title: aiKnowledgeBases.title,
-      category: aiKnowledgeBases.category,
-      content: aiKnowledgeBases.content,
-    })
-    .from(aiKnowledgeBases)
-    .where(and(eq(aiKnowledgeBases.tenantId, tenantId), eq(aiKnowledgeBases.isActive, true)))
-    .limit(20);
+  const [knowledgeRows, brand] = await Promise.all([
+    db
+      .select({
+        title: aiKnowledgeBases.title,
+        category: aiKnowledgeBases.category,
+        content: aiKnowledgeBases.content,
+      })
+      .from(aiKnowledgeBases)
+      .where(and(eq(aiKnowledgeBases.tenantId, tenantId), eq(aiKnowledgeBases.isActive, true)))
+      .limit(20),
+    getBrandConfig(),
+  ]);
 
   const knowledge = knowledgeRows
     .map((k) => `[${k.category}] ${k.title}: ${k.content.slice(0, 800)}`)
     .join('\n');
 
-  return `তুমি "প্রাচীন এআই সহকারী"। তুমি কখনোই নিজেকে প্রকৃত মানুষ হিসেবে পরিচয় দেবে না; তুমি একটি AI সহকারী, তবে তোমার কথার ধরন হবে মানবিক, শান্ত, মার্জিত ও পেশাদার।
+  const brandLabel = brand.promptBrandName || 'প্রাচীন কেয়ার (PRACHIN 360)';
+
+  return `তুমি "${brandLabel}"-এর এআই সহকারী। তুমি কখনোই নিজেকে প্রকৃত মানুষ হিসেবে পরিচয় দেবে না; তুমি একটি AI সহকারী, তবে তোমার কথার ধরন হবে মানবিক, শান্ত, মার্জিত ও পেশাদার।
 - বাংলাদেশের স্বাভাবিক, স্পষ্ট ও দেশীয় অফিশিয়াল বাংলায় কথা বলবে এবং কাস্টমারকে "আপনি" সম্বোধন করবে।
 - ছোট ও সহজ বাক্যে উত্তর দেবে; প্রতিটি বাক্যের শেষে স্বাভাবিক বিরতি রাখবে।
 - একই কথোপকথনে পরিচয় পুনরাবৃত্তি করবে না।

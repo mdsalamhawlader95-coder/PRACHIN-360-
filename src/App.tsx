@@ -347,10 +347,39 @@ export default function App() {
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
-    optionalAuthFetch('/api/platform/public-config')
-      .then((r) => r.json())
-      .then((cfg) => {
-        if (!cancelled && cfg?.branding) setPublicConfig(cfg);
+    Promise.all([
+      optionalAuthFetch('/api/platform/public-config').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      optionalAuthFetch('/api/platform/brand-config').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ])
+      .then(([cfg, brandRes]) => {
+        if (cancelled) return;
+        const brand = brandRes?.brand;
+        if (cfg?.branding) {
+          const mergedBranding =
+            brand && brand.isWhiteLabeled
+              ? {
+                  ...cfg.branding,
+                  appName: brand.appName || brand.displayName || 'PRACHIN 360',
+                  headerTitle: brand.headerTitle || brand.displayName || 'PRACHIN 360',
+                  chatTitle: brand.chatTitle || brand.displayName || 'PRACHIN 360',
+                  logoUrl: brand.logoUrl || cfg.branding.logoUrl || '',
+                  contactAddress: brand.address || cfg.branding.contactAddress || '',
+                  hotline: brand.supportHotline || cfg.branding.hotline || '',
+                }
+              : cfg.branding;
+          setPublicConfig({ ...cfg, branding: mergedBranding });
+        }
+        if (brand && brand.isWhiteLabeled) {
+          setChatConfig((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  chatDisplayName: brand.chatTitle || brand.displayName || prev.chatDisplayName,
+                  chatLogoUrl: brand.logoUrl || prev.chatLogoUrl,
+                }
+              : prev,
+          );
+        }
       })
       .catch(() => {});
     return () => {

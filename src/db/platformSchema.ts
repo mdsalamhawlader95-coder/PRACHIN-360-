@@ -641,4 +641,48 @@ export const accountRecoveryRequests = pgTable('account_recovery_requests', {
   decidedAt: timestamp('decided_at'),
 });
 
+// 29. Super Admin Virtual Bank & Treasury Vault (200 Million Points Initial Reserve)
+export const companyTreasuryAccounts = pgTable('company_treasury_accounts', {
+  id: serial('id').primaryKey(),
+  tenantId: integer('tenant_id').notNull().default(1),
+  accountName: text('account_name').notNull().default('Company Central Treasury Vault'),
+  balancePoints: integer('balance_points').notNull().default(200000000), // 20 Crore initial
+  pinHash: text('pin_hash').notNull().default(''), // scrypt / bcrypt for treasury pin
+  status: text('status').notNull().default('active'), // active | locked
+  updatedByUid: text('updated_by_uid').notNull().default('system'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 30. Biometric / WebAuthn & Fixed ID Recovery Credentials
+export const biometricCredentials = pgTable('biometric_credentials', {
+  id: serial('id').primaryKey(),
+  tenantId: integer('tenant_id').notNull().default(1),
+  userUid: text('user_uid').notNull(),
+  companyUserId: text('company_user_id').notNull(),
+  credentialId: text('credential_id').notNull().unique(),
+  publicKey: text('public_key').notNull(),
+  counter: integer('counter').notNull().default(0),
+  deviceType: text('device_type').notNull().default('platform_authenticator'), // fingerprint | face | hardware_key
+  status: text('status').notNull().default('active'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  lastUsedAt: timestamp('last_used_at'),
+});
+
+// 31. Smart Family Cards & Super Shop Readiness Registry
+export const smartFamilyCards = pgTable('smart_family_cards', {
+  id: serial('id').primaryKey(),
+  tenantId: integer('tenant_id').notNull().default(1),
+  userUid: text('user_uid').notNull().unique(),
+  companyUserId: text('company_user_id').notNull().unique(),
+  smartCardNumber: text('smart_card_number').notNull().unique(), // e.g. SC-2026-PC-1002
+  qrToken: text('qr_token').notNull().unique(),
+  cardStatus: text('card_status').notNull().default('active'), // active | blocked | expired
+  tier: text('tier').notNull().default('standard'), // standard | family | vip
+  creditLimitPoints: integer('credit_limit_points').notNull().default(0),
+  issuedByUid: text('issued_by_uid').notNull().default('system'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 
