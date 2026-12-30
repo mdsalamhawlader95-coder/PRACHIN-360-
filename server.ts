@@ -52,7 +52,13 @@ import {
   stripInternalProductFields,
   UPLOADS_ROOT,
 } from './src/routes/platformRoutes.ts';
-import { createPrachinConnectRouter } from './src/routes/prachinConnectRoutes.ts';
+import {
+  canAccessPrachinChat,
+  createPrachinConnectRouter,
+  getConnectAdminSettings,
+} from './src/routes/prachinConnectRoutes.ts';
+import type { DecodedIdToken } from 'firebase-admin/auth';
+import { adminAuth } from './src/lib/firebase-admin.ts';
 import { aiAssistantRouter } from './src/routes/aiAssistantController.ts';
 import { prachin360Router } from './src/routes/prachin360Routes.ts';
 import { multiAgentRouter } from './src/routes/multiAgentRouterRoutes.ts';
@@ -76,6 +82,21 @@ import {
 } from './src/lib/validation.ts';
 import { notifyNewOrder } from './src/lib/orderNotifications.ts';
 import { ai, DEFAULT_GEMINI_MODEL } from './src/lib/gemini.ts';
+import {
+  ALLOWED_WALLET_TX_TYPES,
+  buildWalletIdempotencyTxRef,
+  calculateWalletTxFee,
+  getWelcomeBonusPolicy,
+  hashIdempotencyPayload,
+  isSelfRecipient,
+  isValidRecipientIdentifier,
+  lookupIdempotencyRecord,
+  maybeGrantWelcomeBonusToNewUser,
+  resolveWalletTxDirection,
+  sanitizeIdempotencyKey,
+  saveWelcomeBonusPolicy,
+  storeIdempotencyRecord,
+} from './src/lib/walletHardening.ts';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -91,6 +112,7 @@ app.use(
 );
 app.use('/api/saas', saasRouter);
 app.use('/api/platform', platformRouter);
+app.use('/api/ai', aiAssistantRouter);
 app.use('/api/prachin-ai', aiAssistantRouter);
 app.use('/api/v1/prachin-ai', aiAssistantRouter);
 app.use('/api/prachin360', prachin360Router);
@@ -105,7 +127,7 @@ function handleServerError(res: express.Response, err: unknown, fallbackMsg: str
 }
 
 // Helper: ensure user row exists with permanent Company User ID, Digital Communication Number & safe QR Token
-async function upsertUser(uid: string, email: string, displayName?: string) {
+async function upsertUser(uid: string, email: string, displayName?: string, emailVerified = false) {
   const safeName = (displayName || email.split('@')[0] || 'PRACHIN User').slice(0, 80);
   const isSuperEmail = email.toLowerCase() === 'mdsalamhawlader95@gmail.com';
   const role = isSuperEmail ? 'admin' : 'customer';
@@ -137,7 +159,18 @@ async function upsertUser(uid: string, email: string, displayName?: string) {
       qrToken,
     })
     .returning();
-  return result[0];
+  const created = result[0];
+  // Additive welcome bonus (default 10 points) ONLY for newly created accounts; never touches walletBalance
+  try {
+    const bonus = await maybeGrantWelcomeBonusToNewUser(uid, emailVerified);
+    if (bonus.granted) {
+      const [refreshed] = await db.select().from(users).where(eq(users.uid, uid)).limit(1);
+      if (refreshed) return refreshed;
+    }
+  } catch (bonusErr) {
+    console.error('Welcome bonus grant error (non-fatal):', bonusErr);
+  }
+  return created;
 }
 
 function makeSlug(raw: string): string {
@@ -216,6 +249,8 @@ interface WsClientMeta {
   displayName: string;
   deviceId: string;
   threadId: number | null;
+  authUser?: DecodedIdToken;
+  chatAllowed: boolean;
 }
 
 const server = http.createServer(app);
@@ -224,7 +259,7 @@ const wsClients = new Set<WsClientMeta>();
 
 function isUserOnline(uid: string): boolean {
   for (const c of wsClients) {
-    if (c.userUid === uid && c.ws.readyState === WebSocket.OPEN) return true;
+    if (c.chatAllowed && c.userUid === uid && c.ws.readyState === WebSocket.OPEN) return true;
   }
   return false;
 }
@@ -232,7 +267,7 @@ function isUserOnline(uid: string): boolean {
 function getOnlineUids(): string[] {
   const set = new Set<string>();
   for (const c of wsClients) {
-    if (c.ws.readyState === WebSocket.OPEN) set.add(c.userUid);
+    if (c.chatAllowed && c.ws.readyState === WebSocket.OPEN) set.add(c.userUid);
   }
   return Array.from(set);
 }
@@ -252,18 +287,18 @@ function recordLastSeen(uid: string) {
 function broadcastPresence() {
   const uniqueUsers = new Map<string, string>();
   for (const c of wsClients) {
-    if (c.ws.readyState === WebSocket.OPEN) {
+    if (c.chatAllowed && c.ws.readyState === WebSocket.OPEN) {
       uniqueUsers.set(c.userUid, c.displayName);
     }
   }
   const payload = JSON.stringify({
     type: 'presence:update',
-    onlineCount: Math.max(uniqueUsers.size, 1),
+    onlineCount: Math.max(uniqueUsers.size, 0),
     onlineUids: Array.from(uniqueUsers.keys()),
     users: Array.from(uniqueUsers.entries()).map(([uid, name]) => ({ uid, name })),
   });
   for (const c of wsClients) {
-    if (c.ws.readyState === WebSocket.OPEN) {
+    if (c.chatAllowed && c.ws.readyState === WebSocket.OPEN) {
       c.ws.send(payload);
     }
   }
@@ -272,7 +307,7 @@ function broadcastPresence() {
 function broadcastEvent(event: Record<string, unknown>, _targetThreadId?: number | null) {
   const raw = JSON.stringify(event);
   for (const c of wsClients) {
-    if (c.ws.readyState === WebSocket.OPEN) {
+    if (c.chatAllowed && c.ws.readyState === WebSocket.OPEN) {
       c.ws.send(raw);
     }
   }
@@ -283,7 +318,7 @@ function sendToUser(targetUid: string, event: Record<string, unknown>): boolean 
   const raw = JSON.stringify(event);
   let sent = false;
   for (const c of wsClients) {
-    if (c.userUid === targetUid && c.ws.readyState === WebSocket.OPEN) {
+    if (c.chatAllowed && c.userUid === targetUid && c.ws.readyState === WebSocket.OPEN) {
       c.ws.send(raw);
       sent = true;
     }
@@ -309,19 +344,66 @@ wss.on('connection', (ws) => {
     displayName: 'ভিজিটর',
     deviceId: '',
     threadId: null,
+    chatAllowed: false,
   };
   wsClients.add(meta);
-  broadcastPresence();
 
-  ws.on('message', (data) => {
+  const sendChatDisabled = () => {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(
+        JSON.stringify({
+          type: 'chat:disabled',
+          code: 'CHAT_DISABLED',
+          message: 'চ্যাট বর্তমানে বন্ধ (প্রাইভেট) রয়েছে। কেবল অনুমোদিত সুপার অ্যাডমিন ও টেস্টাররাই ব্যবহার করতে পারবেন।',
+        }),
+      );
+    }
+  };
+
+  getConnectAdminSettings()
+    .then((settings) => {
+      if (!wsClients.has(meta)) return;
+      meta.chatAllowed = canAccessPrachinChat(meta.authUser, settings);
+      if (meta.chatAllowed) {
+        broadcastPresence();
+      }
+    })
+    .catch(() => {
+      meta.chatAllowed = false;
+    });
+
+  ws.on('message', async (data) => {
     try {
       const msg = JSON.parse(data.toString());
       if (msg.type === 'hello') {
-        meta.userUid = String(msg.userUid || meta.userUid).slice(0, 80);
-        meta.displayName = String(msg.displayName || 'ভিজিটর').slice(0, 60);
+        if (typeof msg.idToken === 'string' && msg.idToken.trim()) {
+          try {
+            meta.authUser = await adminAuth.verifyIdToken(msg.idToken.trim());
+          } catch {
+            meta.authUser = undefined;
+          }
+        }
+        const settings = await getConnectAdminSettings();
+        meta.chatAllowed = canAccessPrachinChat(meta.authUser, settings);
+        meta.userUid = meta.authUser?.uid || String(msg.userUid || meta.userUid).slice(0, 80);
+        meta.displayName = String(
+          msg.displayName || meta.authUser?.name || meta.authUser?.email?.split('@')[0] || 'ভিজিটর',
+        ).slice(0, 60);
         meta.deviceId = String(msg.deviceId || '').slice(0, 64);
+        if (!meta.chatAllowed) {
+          sendChatDisabled();
+          return;
+        }
         broadcastPresence();
-      } else if (msg.type === 'thread:join') {
+        return;
+      }
+
+      if (!meta.chatAllowed) {
+        sendChatDisabled();
+        return;
+      }
+
+      if (msg.type === 'thread:join') {
         meta.threadId = typeof msg.threadId === 'number' ? msg.threadId : null;
       } else if (msg.type === 'typing:update' && typeof msg.threadId === 'number') {
         broadcastEvent({
@@ -374,7 +456,7 @@ wss.on('connection', (ws) => {
           // Thread-level fallback (excluding sender)
           const raw = JSON.stringify(envelope);
           for (const c of wsClients) {
-            if (c !== meta && c.ws.readyState === WebSocket.OPEN) {
+            if (c !== meta && c.chatAllowed && c.ws.readyState === WebSocket.OPEN) {
               c.ws.send(raw);
             }
           }
@@ -386,9 +468,12 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('close', () => {
+    const wasAllowed = meta.chatAllowed;
     wsClients.delete(meta);
-    recordLastSeen(meta.userUid);
-    broadcastPresence();
+    if (wasAllowed) {
+      recordLastSeen(meta.userUid);
+      broadcastPresence();
+    }
   });
 
   ws.on('error', () => {
@@ -1987,6 +2072,74 @@ app.patch('/api/orders/:id', requireAuth, requireSuperAdmin, async (req: AuthReq
 });
 
 // ==================== WALLET & FINTECH TRANSACTIONS ====================
+app.get('/api/wallet/bonus-policy', async (_req, res) => {
+  try {
+    const policy = await getWelcomeBonusPolicy();
+    res.json({ policy });
+  } catch (err) {
+    handleServerError(res, err, 'ওয়েলকাম বোনাস নীতি লোড করা যায়নি।');
+  }
+});
+
+const handleUpdateBonusPolicy = async (req: AuthRequest, res: express.Response) => {
+  try {
+    const updated = await saveWelcomeBonusPolicy(req.body || {}, req.user?.uid || 'admin');
+    res.json({ policy: updated });
+  } catch (err) {
+    handleServerError(res, err, 'ওয়েলকাম বোনাস নীতি সংরক্ষণ করা যায়নি।');
+  }
+};
+app.put('/api/wallet/bonus-policy', requireAuth, requireSuperAdmin, handleUpdateBonusPolicy);
+app.patch('/api/wallet/bonus-policy', requireAuth, requireSuperAdmin, handleUpdateBonusPolicy);
+
+app.post('/api/wallet/welcome-bonus/claim', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const uid = req.user!.uid;
+    await upsertUser(uid, req.user?.email ?? '', req.user?.name, Boolean(req.user?.email_verified));
+    const bonus = await maybeGrantWelcomeBonusToNewUser(uid, Boolean(req.user?.email_verified), true);
+    if (!bonus.granted) {
+      if (bonus.reason === 'ALREADY_CLAIMED') {
+        res.status(409).json({
+          error: 'আপনি ইতিমধ্যেই ১০-পয়েন্ট ওয়েলকাম বোনাস সংগ্রহ করেছেন।',
+          code: 'ALREADY_CLAIMED',
+        });
+        return;
+      }
+      if (bonus.reason === 'POLICY_DISABLED') {
+        res.status(403).json({
+          error: 'ওয়েলকাম বোনাস বর্তমানে বন্ধ রয়েছে।',
+          code: 'WELCOME_BONUS_DISABLED',
+        });
+        return;
+      }
+      if (bonus.reason === 'EMAIL_UNVERIFIED') {
+        res.status(403).json({
+          error: 'বোনাস সংগ্রহের জন্য ইমেইল ভেরিফাই করা আবশ্যক।',
+          code: 'EMAIL_UNVERIFIED',
+        });
+        return;
+      }
+      res.status(400).json({ error: 'ওয়েলকাম বোনাস সংগ্রহ করা যায়নি।', code: bonus.reason });
+      return;
+    }
+    const [u] = await db
+      .select({ walletBalance: users.walletBalance, availablePoints: users.availablePoints })
+      .from(users)
+      .where(eq(users.uid, uid))
+      .limit(1);
+    res.status(201).json({
+      granted: true,
+      points: bonus.points,
+      txRef: bonus.txRef,
+      txType: 'WELCOME_BONUS',
+      walletBalance: u?.walletBalance ?? 0,
+      availablePoints: u?.availablePoints ?? 0,
+    });
+  } catch (err) {
+    handleServerError(res, err, 'ওয়েলকাম বোনাস সংগ্রহ ব্যর্থ হয়েছে।');
+  }
+});
+
 app.get('/api/wallet', optionalAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeedData();
@@ -1999,9 +2152,16 @@ app.get('/api/wallet', optionalAuth, async (req: AuthRequest, res) => {
       .limit(50);
 
     let balance = 12500;
+    let availablePoints = 0;
     if (req.user?.uid) {
-      const profile = await upsertUser(req.user.uid, req.user.email ?? '', req.user.name);
+      const profile = await upsertUser(
+        req.user.uid,
+        req.user.email ?? '',
+        req.user.name,
+        Boolean(req.user.email_verified),
+      );
       balance = profile.walletBalance;
+      availablePoints = profile.availablePoints;
     } else {
       for (const tx of txRows) {
         if (tx.direction === 'credit') balance += tx.amount;
@@ -2010,83 +2170,227 @@ app.get('/api/wallet', optionalAuth, async (req: AuthRequest, res) => {
       if (balance < 0) balance = 0;
     }
 
-    res.json({ balance, transactions: txRows });
+    const bonusPolicy = await getWelcomeBonusPolicy();
+    res.json({ balance, availablePoints, bonusPolicy, transactions: txRows });
   } catch (err) {
     handleServerError(res, err, 'ওয়ালেট তথ্য লোড করা যায়নি।');
   }
 });
 
-app.post('/api/wallet/tx', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/wallet/tx', requireAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeedData();
-    const actorUid = getActorUid(req, req.body.guestId);
-    const txType = String(req.body.txType || 'send_money').slice(0, 40);
-    const serviceName = String(req.body.serviceName || 'লেনদেন').slice(0, 80);
-    const amount = Math.round(Number(req.body.amount) || 0);
-    const counterparty = String(req.body.counterparty || '').trim().slice(0, 100);
-    const note = String(req.body.note || '').trim().slice(0, 200);
+    const actorUid = req.user!.uid;
 
-    if (amount <= 0 || amount > 500000) {
+    // 1. Mandatory Idempotency-Key check
+    const idempotencyKey = sanitizeIdempotencyKey(
+      req.headers['idempotency-key'] || req.body?.idempotencyKey,
+    );
+    if (!idempotencyKey) {
+      res.status(400).json({
+        error: 'ডুপ্লিকেট লেনদেন রোধে Idempotency-Key আবশ্যক।',
+        code: 'MISSING_IDEMPOTENCY_KEY',
+      });
+      return;
+    }
+
+    const txType = String(req.body?.txType || 'send_money').trim().slice(0, 40);
+    if (!ALLOWED_WALLET_TX_TYPES.has(txType)) {
+      res.status(400).json({ error: 'অননুমোদিত লেনদেনের ধরন।' });
+      return;
+    }
+    const serviceName = String(req.body?.serviceName || 'লেনদেন').trim().slice(0, 80);
+    const rawAmount = Number(req.body?.amount);
+    if (!Number.isFinite(rawAmount) || !Number.isInteger(Math.round(rawAmount)) || Math.round(rawAmount) <= 0 || Math.round(rawAmount) > 500000) {
       res.status(400).json({ error: 'সঠিক টাকার পরিমাণ লিখুন (৳১ - ৳৫,০০,০০০)।' });
       return;
     }
-    if (!counterparty) {
-      res.status(400).json({ error: 'প্রাপক নম্বর বা বিবরণ লিখুন।' });
+    const amount = Math.round(rawAmount);
+    const counterparty = String(req.body?.counterparty || '').trim().slice(0, 100);
+    const note = String(req.body?.note || '').trim().slice(0, 200);
+
+    if (!isValidRecipientIdentifier(counterparty)) {
+      res.status(400).json({
+        error: 'প্রাপকের সঠিক নম্বর বা বৈধ PC-... আইডি লিখুন।',
+        code: 'INVALID_RECIPIENT',
+      });
       return;
     }
 
-    const direction =
-      txType === 'add_money' || txType === 'loan'
-        ? 'credit'
-        : txType === 'request_money'
-          ? 'request'
-          : 'debit';
-    const fee = txType === 'cash_out' ? Math.round(amount * 0.014) : txType === 'send_money' && amount > 1000 ? 5 : 0;
-    const txRef = `TXN${Date.now().toString().slice(-8)}${Math.floor(10 + Math.random() * 89)}`;
+    const senderProfile = await upsertUser(
+      actorUid,
+      req.user?.email ?? '',
+      req.user?.name,
+      Boolean(req.user?.email_verified),
+    );
 
-    const [created] = await db
-      .insert(walletTransactions)
-      .values({
-        txRef,
-        userUid: actorUid,
-        txType,
-        serviceName,
-        direction,
-        amount,
-        fee,
-        counterparty,
-        note,
-        status: direction === 'request' ? 'Requested (Demo)' : 'Completed (Demo)',
-      })
-      .returning();
-
-    let newBalance = 12500;
-    if (req.user?.uid) {
-      await upsertUser(req.user.uid, req.user.email ?? '', req.user.name);
-      const delta = direction === 'credit' ? amount : direction === 'debit' ? -(amount + fee) : 0;
-      const [updatedUser] = await db
-        .update(users)
-        .set({
-          walletBalance: sql`GREATEST(0, ${users.walletBalance} + ${delta})`,
-          updatedAt: new Date(),
-        })
-        .where(eq(users.uid, req.user.uid))
-        .returning();
-      newBalance = updatedUser.walletBalance;
-    } else {
-      const txRows = await db
-        .select()
-        .from(walletTransactions)
-        .where(eq(walletTransactions.userUid, actorUid));
-      for (const tx of txRows) {
-        if (tx.direction === 'credit') newBalance += tx.amount;
-        else if (tx.direction === 'debit') newBalance -= tx.amount + tx.fee;
-      }
-      if (newBalance < 0) newBalance = 0;
+    // 2. Block self-transfer on transfer/send/cash-out style operations
+    if (
+      (txType === 'send_money' || txType === 'fund_transfer' || txType === 'cash_out') &&
+      isSelfRecipient(senderProfile, counterparty)
+    ) {
+      res.status(400).json({
+        error: 'নিজের অ্যাকাউন্টে লেনদেন/ট্রান্সফার করা যাবে না।',
+        code: 'INVALID_RECIPIENT',
+      });
+      return;
     }
 
-    res.status(201).json({ transaction: created, balance: newBalance });
-  } catch (err) {
+    // 3. Payload-hashed idempotency check (retry returns cached response; conflict returns 409)
+    const payloadHash = hashIdempotencyPayload({
+      txType,
+      amount,
+      counterparty,
+      note,
+    });
+    const idemCheck = await lookupIdempotencyRecord('wallet_tx', actorUid, idempotencyKey, payloadHash);
+    if (idemCheck.state === 'CONFLICT') {
+      res.status(409).json({
+        error: 'একই Idempotency-Key ভিন্ন তথ্য দিয়ে পুনরায় ব্যবহার করা যাবে না।',
+        code: 'IDEMPOTENCY_CONFLICT',
+      });
+      return;
+    }
+    if (idemCheck.state === 'HIT') {
+      res.status(200).json({
+        ...idemCheck.record.responseJson,
+        deduplicated: true,
+      });
+      return;
+    }
+
+    const direction = resolveWalletTxDirection(txType);
+    const fee = calculateWalletTxFee(txType, amount);
+    const txRef = buildWalletIdempotencyTxRef(actorUid, idempotencyKey);
+
+    // 4. Atomic transaction with PostgreSQL row-level FOR UPDATE lock (NO GREATEST(0, ...) clamping)
+    const txOutcome = await db.transaction(async (tx) => {
+      const lockRes = await tx.execute(
+        sql`SELECT id, wallet_balance FROM users WHERE uid = ${actorUid} FOR UPDATE`,
+      );
+      const lockedRow = (lockRes.rows?.[0] ?? null) as { id?: number; wallet_balance?: number } | null;
+      const lockedBalance = Number(lockedRow?.wallet_balance ?? 0);
+
+      const [dupInTx] = await tx
+        .select()
+        .from(walletTransactions)
+        .where(eq(walletTransactions.txRef, txRef))
+        .limit(1);
+      if (dupInTx) {
+        return { ok: true as const, transaction: dupInTx, balance: lockedBalance, deduplicated: true };
+      }
+
+      let nextBalance = lockedBalance;
+      if (direction === 'debit') {
+        const requiredTotal = amount + fee;
+        if (lockedBalance < requiredTotal) {
+          return {
+            ok: false as const,
+            status: 409 as const,
+            code: 'INSUFFICIENT_BALANCE',
+            error: `পর্যাপ্ত ব্যালেন্স নেই। প্রয়োজন ৳${requiredTotal} (ফি ৳${fee} সহ), আপনার ব্যালেন্স ৳${lockedBalance}।`,
+            required: requiredTotal,
+            available: lockedBalance,
+          };
+        }
+        const [debited] = await tx
+          .update(users)
+          .set({
+            walletBalance: sql`${users.walletBalance} - ${requiredTotal}`,
+            updatedAt: new Date(),
+          })
+          .where(and(eq(users.uid, actorUid), sql`${users.walletBalance} >= ${requiredTotal}`))
+          .returning({ walletBalance: users.walletBalance });
+
+        if (!debited) {
+          return {
+            ok: false as const,
+            status: 409 as const,
+            code: 'INSUFFICIENT_BALANCE',
+            error: `পর্যাপ্ত ব্যালেন্স নেই। প্রয়োজন ৳${requiredTotal} (ফি ৳${fee} সহ), আপনার ব্যালেন্স ৳${lockedBalance}।`,
+            required: requiredTotal,
+            available: lockedBalance,
+          };
+        }
+        nextBalance = debited.walletBalance;
+      } else if (direction === 'credit') {
+        const [credited] = await tx
+          .update(users)
+          .set({
+            walletBalance: sql`${users.walletBalance} + ${amount}`,
+            updatedAt: new Date(),
+          })
+          .where(eq(users.uid, actorUid))
+          .returning({ walletBalance: users.walletBalance });
+        nextBalance = credited?.walletBalance ?? lockedBalance;
+      }
+
+      const [created] = await tx
+        .insert(walletTransactions)
+        .values({
+          txRef,
+          userUid: actorUid,
+          txType,
+          serviceName,
+          direction,
+          amount,
+          fee,
+          counterparty,
+          note,
+          status: direction === 'request' ? 'Requested (Demo)' : 'Completed (Demo)',
+        })
+        .returning();
+
+      return { ok: true as const, transaction: created, balance: nextBalance, deduplicated: false };
+    });
+
+    if (!txOutcome.ok) {
+      res.status(txOutcome.status).json({
+        error: txOutcome.error,
+        code: txOutcome.code,
+        required: txOutcome.required,
+        available: txOutcome.available,
+      });
+      return;
+    }
+
+    const responsePayload = {
+      transaction: txOutcome.transaction,
+      balance: txOutcome.balance,
+      fee,
+      deduplicated: txOutcome.deduplicated,
+    };
+
+    if (!txOutcome.deduplicated) {
+      await storeIdempotencyRecord('wallet_tx', actorUid, idempotencyKey, payloadHash, 201, responsePayload);
+    }
+
+    res.status(txOutcome.deduplicated ? 200 : 201).json(responsePayload);
+  } catch (err: unknown) {
+    const pgCode = (err as { code?: string; cause?: { code?: string } })?.code ||
+      (err as { cause?: { code?: string } })?.cause?.code;
+    if (pgCode === '23505') {
+      const idempotencyKey = sanitizeIdempotencyKey(
+        req.headers['idempotency-key'] || req.body?.idempotencyKey,
+      );
+      if (idempotencyKey && req.user?.uid) {
+        const txRef = buildWalletIdempotencyTxRef(req.user.uid, idempotencyKey);
+        const [existingDup] = await db
+          .select()
+          .from(walletTransactions)
+          .where(eq(walletTransactions.txRef, txRef))
+          .limit(1);
+        const [u] = await db
+          .select({ walletBalance: users.walletBalance })
+          .from(users)
+          .where(eq(users.uid, req.user.uid))
+          .limit(1);
+        if (existingDup) {
+          res.status(200).json({ transaction: existingDup, balance: u?.walletBalance ?? 0, deduplicated: true });
+          return;
+        }
+      }
+    }
     handleServerError(res, err, 'লেনদেন সম্পন্ন করা যায়নি।');
   }
 });

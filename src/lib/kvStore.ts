@@ -188,6 +188,9 @@ export const KV_KEYS = {
   CONNECT_RINGTONES: 'connect.ringtones',
   CONNECT_ADMIN_SETTINGS: 'connect.admin_settings',
   CONNECT_LAST_SEEN: 'connect.last_seen',
+  WALLET_BONUS_POLICY: 'sys.wallet_bonus_policy',
+  WALLET_BONUS_GRANTS: 'sys.wallet_bonus_grants',
+  WALLET_IDEMPOTENCY: 'sys.wallet_idempotency_map',
 } as const;
 
 export const DEFAULT_STORAGE_CONTROLS: StorageControlsConfig = {

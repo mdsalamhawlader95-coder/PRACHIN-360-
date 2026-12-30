@@ -14,6 +14,12 @@ import {
   type AuthRequest,
 } from '../middleware/auth.ts';
 import { UPLOADS_ROOT } from './platformRoutes.ts';
+import {
+  DEFAULT_CHAT_DISPLAY_NAME,
+  DEFAULT_CHAT_THEME_ID,
+  VALID_CHAT_THEME_IDS,
+  sanitizeChatLogoUrl,
+} from '../lib/chatThemes.ts';
 
 export interface RingtoneItem {
   id: string;
@@ -59,6 +65,11 @@ export interface ConnectDeviceRecord {
 }
 
 export interface ConnectAdminSettings {
+  chatEnabled: boolean;
+  testerEmails: string[];
+  chatDisplayName: string;
+  chatLogoUrl: string;
+  chatThemeId: string;
   callingEnabled: boolean;
   videoCallingEnabled: boolean;
   multiDeviceEnabled: boolean;
@@ -92,6 +103,11 @@ export const DEFAULT_CONNECT_PREFS: ConnectUserPrefs = {
 };
 
 export const DEFAULT_CONNECT_ADMIN_SETTINGS: ConnectAdminSettings = {
+  chatEnabled: false,
+  testerEmails: [],
+  chatDisplayName: DEFAULT_CHAT_DISPLAY_NAME,
+  chatLogoUrl: '',
+  chatThemeId: DEFAULT_CHAT_THEME_ID,
   callingEnabled: true,
   videoCallingEnabled: true,
   multiDeviceEnabled: true,
@@ -311,18 +327,103 @@ async function getAllRingtones(): Promise<RingtoneItem[]> {
   return stored;
 }
 
-async function getConnectAdminSettings(): Promise<ConnectAdminSettings> {
+function sanitizeTesterEmails(raw: unknown): string[] {
+  const arr = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'string'
+      ? raw.split(/[\n,;]+/)
+      : [];
+  const cleaned = arr
+    .map((e) => String(e || '').trim().toLowerCase())
+    .filter((e) => e.length >= 5 && e.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+  return Array.from(new Set(cleaned)).slice(0, 50);
+}
+
+export async function getConnectAdminSettings(): Promise<ConnectAdminSettings> {
   const stored = await kvGet<Partial<ConnectAdminSettings>>(KV_KEYS.CONNECT_ADMIN_SETTINGS, {});
+  const themeCandidate = String(stored?.chatThemeId || DEFAULT_CHAT_THEME_ID);
   return {
     ...DEFAULT_CONNECT_ADMIN_SETTINGS,
     ...(stored && typeof stored === 'object' ? stored : {}),
+    chatEnabled: Boolean(stored?.chatEnabled ?? false),
+    testerEmails: sanitizeTesterEmails(stored?.testerEmails),
+    chatDisplayName: String(stored?.chatDisplayName || DEFAULT_CHAT_DISPLAY_NAME).trim().slice(0, 60) || DEFAULT_CHAT_DISPLAY_NAME,
+    chatLogoUrl: sanitizeChatLogoUrl(stored?.chatLogoUrl),
+    chatThemeId: VALID_CHAT_THEME_IDS.has(themeCandidate) ? themeCandidate : DEFAULT_CHAT_THEME_ID,
     maxDevicesPerUser: Math.min(10, Math.max(1, Number(stored?.maxDevicesPerUser ?? 4))),
     maxAttachmentMb: Math.min(25, Math.max(1, Number(stored?.maxAttachmentMb ?? 15))),
   };
 }
 
+export function canAccessPrachinChat(
+  user: AuthRequest['user'],
+  settings: ConnectAdminSettings,
+): boolean {
+  if (settings.chatEnabled) return true;
+  if (isSuperAdminUser(user)) return true;
+  const email = user?.email?.toLowerCase();
+  if (email && user?.email_verified && settings.testerEmails.includes(email)) return true;
+  return false;
+}
+
 export function createPrachinConnectRouter(deps: ConnectRouterDeps): express.Router {
   const router = express.Router();
+
+  // ==================== PUBLIC CONFIG (NO SECRETS / NO TESTER EMAILS) ====================
+  router.get('/public-config', optionalAuth, async (req: AuthRequest, res) => {
+    try {
+      const settings = await getConnectAdminSettings();
+      const isAdmin = isSuperAdminUser(req.user);
+      const email = req.user?.email?.toLowerCase();
+      const isTester = Boolean(email && req.user?.email_verified && settings.testerEmails.includes(email));
+      const canAccess = settings.chatEnabled || isAdmin || isTester;
+      res.json({
+        chatEnabled: settings.chatEnabled,
+        canAccess,
+        isTesterOrAdmin: isAdmin || isTester,
+        chatDisplayName: settings.chatDisplayName,
+        chatLogoUrl: settings.chatLogoUrl,
+        chatThemeId: settings.chatThemeId,
+      });
+    } catch (err) {
+      console.error('GET /api/connect/public-config error:', err);
+      res.json({
+        chatEnabled: false,
+        canAccess: false,
+        isTesterOrAdmin: false,
+        chatDisplayName: DEFAULT_CHAT_DISPLAY_NAME,
+        chatLogoUrl: '',
+        chatThemeId: DEFAULT_CHAT_THEME_ID,
+      });
+    }
+  });
+
+  // Gate all non-admin /api/connect/* endpoints when chatEnabled is false
+  const requireChatAccess = async (
+    req: AuthRequest,
+    res: express.Response,
+    next: express.NextFunction,
+  ): Promise<void> => {
+    if (req.path === '/public-config' || req.path.startsWith('/admin/')) {
+      next();
+      return;
+    }
+    try {
+      const settings = await getConnectAdminSettings();
+      if (canAccessPrachinChat(req.user, settings)) {
+        next();
+        return;
+      }
+      res.status(403).json({
+        error: 'চ্যাট সিস্টেম বর্তমানে প্রাইভেট/বন্ধ আছে। কেবল সুপার অ্যাডমিন ও অনুমোদিত টেস্টার ব্যবহার করতে পারবেন।',
+        code: 'CHAT_DISABLED',
+      });
+    } catch {
+      res.status(503).json({ error: 'চ্যাট স্ট্যাটাস যাচাই করা যায়নি।', code: 'CHAT_DISABLED' });
+    }
+  };
+
+  router.use(optionalAuth, requireChatAccess);
 
   // ==================== PUBLIC / AUTH: RINGTONE LIBRARY ====================
   router.get('/ringtones', optionalAuth, async (req: AuthRequest, res) => {
@@ -459,11 +560,24 @@ export function createPrachinConnectRouter(deps: ConnectRouterDeps): express.Rou
     }
   });
 
-  router.put('/admin/settings', requireAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+  const handleUpdateAdminSettings = async (req: AuthRequest, res: express.Response) => {
     try {
       const b = req.body || {};
       const curr = await getConnectAdminSettings();
+      const rawTheme = b.chatThemeId !== undefined ? String(b.chatThemeId).trim() : curr.chatThemeId;
+      if (b.chatThemeId !== undefined && !VALID_CHAT_THEME_IDS.has(rawTheme)) {
+        res.status(400).json({ error: 'সঠিক চ্যাট ডিজাইন থিম নির্বাচন করুন।' });
+        return;
+      }
       const next: ConnectAdminSettings = {
+        chatEnabled: typeof b.chatEnabled === 'boolean' ? b.chatEnabled : curr.chatEnabled,
+        testerEmails: b.testerEmails !== undefined ? sanitizeTesterEmails(b.testerEmails) : curr.testerEmails,
+        chatDisplayName:
+          b.chatDisplayName !== undefined
+            ? String(b.chatDisplayName).trim().slice(0, 60) || DEFAULT_CHAT_DISPLAY_NAME
+            : curr.chatDisplayName,
+        chatLogoUrl: b.chatLogoUrl !== undefined ? sanitizeChatLogoUrl(b.chatLogoUrl) : curr.chatLogoUrl,
+        chatThemeId: rawTheme,
         callingEnabled: typeof b.callingEnabled === 'boolean' ? b.callingEnabled : curr.callingEnabled,
         videoCallingEnabled: typeof b.videoCallingEnabled === 'boolean' ? b.videoCallingEnabled : curr.videoCallingEnabled,
         multiDeviceEnabled: typeof b.multiDeviceEnabled === 'boolean' ? b.multiDeviceEnabled : curr.multiDeviceEnabled,
@@ -479,10 +593,13 @@ export function createPrachinConnectRouter(deps: ConnectRouterDeps): express.Rou
       await kvSet(KV_KEYS.CONNECT_ADMIN_SETTINGS, next, 'Prachin Connect Admin Settings', req.user!.uid);
       res.json({ settings: next });
     } catch (err) {
-      console.error('PUT /api/connect/admin/settings error:', err);
+      console.error('update /api/connect/admin/settings error:', err);
       res.status(500).json({ error: 'কানেক্ট সেটিংস সংরক্ষণ করা যায়নি।' });
     }
-  });
+  };
+
+  router.put('/admin/settings', requireAuth, requireSuperAdmin, handleUpdateAdminSettings);
+  router.patch('/admin/settings', requireAuth, requireSuperAdmin, handleUpdateAdminSettings);
 
   // ==================== USER PROFILE, PREFS & DEVICES ====================
   router.get('/me', optionalAuth, async (req: AuthRequest, res) => {
@@ -628,7 +745,7 @@ export function createPrachinConnectRouter(deps: ConnectRouterDeps): express.Rou
   });
 
   // ==================== PRIVACY-SAFE SEARCH & PUBLIC PROFILE ====================
-  router.get('/search', optionalAuth, async (req: AuthRequest, res) => {
+  router.get('/search', requireAuth, async (req: AuthRequest, res) => {
     try {
       const q = String(req.query.q || '').trim().slice(0, 80);
       if (!q || q.length < 2) {
@@ -660,38 +777,10 @@ export function createPrachinConnectRouter(deps: ConnectRouterDeps): express.Rou
         kvGet<Record<string, string>>(KV_KEYS.CONNECT_LAST_SEEN, {}),
       ]);
 
-      // Also check username & public mobile matches safely in KV (never exposing private data or IPs)
-      const qLower = q.toLowerCase();
-      const allUsers =
-        rows.length < 10
-          ? await db
-              .select({
-                uid: users.uid,
-                displayName: users.displayName,
-                companyUserId: users.companyUserId,
-                digitalCommNumber: users.digitalCommNumber,
-                qrToken: users.qrToken,
-                hierarchyTier: users.hierarchyTier,
-                avatarColor: users.avatarColor,
-                role: users.role,
-              })
-              .from(users)
-              .limit(100)
-          : [];
-
-      const byUid = new Map<string, (typeof rows)[number]>();
-      for (const r of rows) byUid.set(r.uid, r);
-
+      // Strictly NO broad 100-user fallback scan. Only return matched rows and respect mobilePublic consent.
       const results = [];
-      for (const u of [...rows, ...allUsers.filter((x) => !byUid.has(x.uid))]) {
+      for (const u of rows) {
         const prefs = mergePrefs(await kvGet<Partial<ConnectUserPrefs>>(`connect.prefs.${u.uid}`, {}));
-        const directHit = byUid.has(u.uid);
-        const usernameHit = prefs.username && prefs.username.toLowerCase().includes(qLower);
-        const mobileHit =
-          prefs.mobilePublic && prefs.mobileNumber && prefs.mobileNumber.includes(q.replace(/[^0-9+]/g, ''));
-        if (!directHit && !usernameHit && !mobileHit) continue;
-        byUid.set(u.uid, u);
-
         results.push({
           uid: u.uid,
           displayName: u.displayName,
@@ -704,12 +793,11 @@ export function createPrachinConnectRouter(deps: ConnectRouterDeps): express.Rou
           avatarColor: u.avatarColor || '#0f766e',
           verified: Boolean(u.companyUserId),
           hierarchyTier: u.hierarchyTier || 'customer',
-          mobilePublic: prefs.mobilePublic,
+          mobilePublic: Boolean(prefs.mobilePublic),
           publicMobile: prefs.mobilePublic ? prefs.mobileNumber : null,
           online: prefs.showOnline ? deps.isUserOnline(u.uid) : false,
           lastSeen: prefs.showLastSeen ? lastSeenMap[u.uid] || null : null,
         });
-        if (results.length >= 20) break;
       }
 
       res.json({ results });

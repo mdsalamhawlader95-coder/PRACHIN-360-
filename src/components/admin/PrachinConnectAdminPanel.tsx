@@ -1,8 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, Eye, EyeOff, Play, Plus, Save, Trash2, Upload } from 'lucide-react';
+import { Bell, Check, Eye, EyeOff, Lock, MessageCircle, Palette, Play, Plus, Save, Trash2, Upload } from 'lucide-react';
 import { ringtoneEngine, type RingtoneDef } from '../../lib/ringtoneEngine';
+import {
+  CHAT_THEME_LIST,
+  DEFAULT_CHAT_DISPLAY_NAME,
+  DEFAULT_CHAT_THEME_ID,
+  sanitizeChatLogoUrl,
+} from '../../lib/chatThemes.ts';
 
 interface ConnectAdminSettings {
+  chatEnabled: boolean;
+  testerEmails: string[];
+  chatDisplayName: string;
+  chatLogoUrl: string;
+  chatThemeId: string;
   callingEnabled: boolean;
   videoCallingEnabled: boolean;
   multiDeviceEnabled: boolean;
@@ -17,6 +28,11 @@ interface PrachinConnectAdminPanelProps {
 }
 
 const DEFAULT_SETTINGS: ConnectAdminSettings = {
+  chatEnabled: false,
+  testerEmails: [],
+  chatDisplayName: DEFAULT_CHAT_DISPLAY_NAME,
+  chatLogoUrl: '',
+  chatThemeId: DEFAULT_CHAT_THEME_ID,
   callingEnabled: true,
   videoCallingEnabled: true,
   multiDeviceEnabled: true,
@@ -28,6 +44,7 @@ const DEFAULT_SETTINGS: ConnectAdminSettings = {
 
 export const PrachinConnectAdminPanel: React.FC<PrachinConnectAdminPanelProps> = ({ apiFetch }) => {
   const [settings, setSettings] = useState<ConnectAdminSettings>(DEFAULT_SETTINGS);
+  const [testerInput, setTesterInput] = useState('');
   const [ringtones, setRingtones] = useState<RingtoneDef[]>([]);
   const [onlineCount, setOnlineCount] = useState(0);
   const [msg, setMsg] = useState('');
@@ -46,7 +63,16 @@ export const PrachinConnectAdminPanel: React.FC<PrachinConnectAdminPanelProps> =
       const res = await apiFetch('/api/connect/admin/settings');
       if (!res.ok) return;
       const d = await res.json();
-      if (d.settings) setSettings(d.settings);
+      if (d.settings) {
+        const merged: ConnectAdminSettings = {
+          ...DEFAULT_SETTINGS,
+          ...d.settings,
+          chatEnabled: Boolean(d.settings.chatEnabled),
+          testerEmails: Array.isArray(d.settings.testerEmails) ? d.settings.testerEmails : [],
+        };
+        setSettings(merged);
+        setTesterInput(merged.testerEmails.join('\n'));
+      }
       if (Array.isArray(d.ringtones)) setRingtones(d.ringtones);
       setOnlineCount(Number(d.onlineCount || 0));
     } catch {
@@ -58,16 +84,42 @@ export const PrachinConnectAdminPanel: React.FC<PrachinConnectAdminPanelProps> =
     void loadAll();
   }, []);
 
+  const parseTesterEmails = (raw: string): string[] =>
+    Array.from(
+      new Set(
+        raw
+          .split(/[\n,;]+/)
+          .map((e) => e.trim().toLowerCase())
+          .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)),
+      ),
+    );
+
   const saveSettings = async () => {
     setSaving(true);
     setMsg('');
+    const parsedTesters = parseTesterEmails(testerInput);
+    const payload: ConnectAdminSettings = {
+      ...settings,
+      testerEmails: parsedTesters,
+      chatDisplayName: settings.chatDisplayName.trim() || DEFAULT_CHAT_DISPLAY_NAME,
+      chatLogoUrl: sanitizeChatLogoUrl(settings.chatLogoUrl),
+    };
     try {
       const res = await apiFetch('/api/connect/admin/settings', {
-        method: 'PUT',
-        body: JSON.stringify(settings),
+        method: 'PATCH',
+        body: JSON.stringify(payload),
       });
-      if (res.ok) setMsg('কানেক্ট নীতিমালা সংরক্ষিত হয়েছে।');
-      else setMsg('সংরক্ষণ ব্যর্থ হয়েছে।');
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) {
+        if (d.settings) {
+          const next = { ...DEFAULT_SETTINGS, ...d.settings };
+          setSettings(next);
+          setTesterInput(Array.isArray(next.testerEmails) ? next.testerEmails.join('\n') : '');
+        }
+        setMsg('চ্যাট দৃশ্যমানতা, ব্র্যান্ডিং, থিম ও নীতিমালা সংরক্ষিত হয়েছে।');
+      } else {
+        setMsg(d.error || 'সংরক্ষণ ব্যর্থ হয়েছে।');
+      }
     } finally {
       setSaving(false);
     }
@@ -165,6 +217,131 @@ export const PrachinConnectAdminPanel: React.FC<PrachinConnectAdminPanelProps> =
         </div>
       )}
 
+      {/* Chat Visibility Gate (Default OFF / Private) */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+              <Lock className="h-4 w-4 text-emerald-700" /> চ্যাট দৃশ্যমানতা (Hide / Private সুইচ)
+            </h4>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              ডিফল্ট অবস্থায় বন্ধ (প্রাইভেট)। বন্ধ থাকলে সাধারণ ভিজিটর চ্যাট ট্যাব বা API ব্যবহার করতে পারবে না।
+            </p>
+          </div>
+          <span
+            className={`rounded-full px-3 py-1 text-[11px] font-bold ${
+              settings.chatEnabled
+                ? 'bg-emerald-100 text-emerald-800'
+                : 'bg-amber-100 text-amber-900'
+            }`}
+          >
+            {settings.chatEnabled ? 'চালু (পাবলিক)' : 'বন্ধ (প্রাইভেট — শুধু অ্যাডমিন ও টেস্টার)'}
+          </span>
+        </div>
+
+        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs font-semibold text-slate-800">
+          <span>সকল গ্রাহকের জন্য চ্যাট চালু (Public Enable) করুন</span>
+          <input
+            type="checkbox"
+            checked={settings.chatEnabled}
+            onChange={(e) => setSettings({ ...settings, chatEnabled: e.target.checked })}
+            className="h-5 w-5 accent-emerald-700"
+          />
+        </label>
+
+        <div className="space-y-1.5">
+          <label className="block text-xs font-semibold text-slate-700">
+            অনুমোদিত টেস্টার ইমেইল তালিকা (চ্যাট বন্ধ থাকলেও তারা পরীক্ষা করতে পারবেন)
+          </label>
+          <textarea
+            rows={2}
+            value={testerInput}
+            onChange={(e) => setTesterInput(e.target.value)}
+            placeholder="প্রতি লাইনে বা কমা দিয়ে ইমেইল লিখুন (যেমন: tester1@example.com, tester2@example.com)"
+            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600/30"
+          />
+          <p className="text-[11px] text-slate-500">
+            বর্তমানে অনুমোদিত টেস্টার: <strong>{parseTesterEmails(testerInput).length}</strong> জন (সুপার অ্যাডমিন সবসময় অ্যাক্সেস পাবেন)।
+          </p>
+        </div>
+      </div>
+
+      {/* Chat Branding & 7 Selectable Themes */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-4">
+        <h4 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+          <Palette className="h-4 w-4 text-emerald-700" /> চ্যাট ব্র্যান্ডিং ও ৭টি থিম (Night Mode সহ)
+        </h4>
+        <div className="grid gap-3 sm:grid-cols-2 text-xs">
+          <div className="space-y-1">
+            <label className="block font-semibold text-slate-700">চ্যাট হেডার নাম (Branding Name)</label>
+            <input
+              type="text"
+              value={settings.chatDisplayName}
+              onChange={(e) => setSettings({ ...settings, chatDisplayName: e.target.value })}
+              placeholder={DEFAULT_CHAT_DISPLAY_NAME}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600/30"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="block font-semibold text-slate-700">কাস্টম লোগো URL (ঐচ্ছিক)</label>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={settings.chatLogoUrl}
+                onChange={(e) => setSettings({ ...settings, chatLogoUrl: e.target.value })}
+                placeholder="https://... অথবা /uploads/..."
+                className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600/30"
+              />
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-slate-100">
+                {sanitizeChatLogoUrl(settings.chatLogoUrl) ? (
+                  <img
+                    src={sanitizeChatLogoUrl(settings.chatLogoUrl)}
+                    alt="লোগো প্রিভিউ"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <MessageCircle className="h-4 w-4 text-slate-500" />
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          {CHAT_THEME_LIST.map((t) => {
+            const active = settings.chatThemeId === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSettings({ ...settings, chatThemeId: t.id })}
+                className={`flex items-center justify-between gap-2 rounded-xl border p-2.5 text-left transition-all ${
+                  active
+                    ? 'border-emerald-600 bg-emerald-50 ring-2 ring-emerald-500/30'
+                    : 'border-slate-200 bg-white hover:bg-slate-50'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className="h-7 w-7 shrink-0 rounded-full border border-black/10 shadow-xs"
+                    style={{ backgroundColor: t.swatchHex }}
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-bold text-slate-900">{t.nameBn}</p>
+                    <p className="truncate text-[10px] text-slate-500">
+                      {t.nameEn}
+                      {t.isDark ? ' · ডার্ক' : ''}
+                    </p>
+                  </div>
+                </div>
+                {active && <Check className="h-4 w-4 shrink-0 text-emerald-700" />}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* System Policies */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
         <h4 className="text-sm font-bold text-slate-900">কলিং ও মাল্টি-ডিভাইস নীতিমালা</h4>
@@ -205,9 +382,9 @@ export const PrachinConnectAdminPanel: React.FC<PrachinConnectAdminPanelProps> =
           type="button"
           onClick={saveSettings}
           disabled={saving}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60"
         >
-          <Save className="h-3.5 w-3.5" /> নীতিমালা সংরক্ষণ করুন
+          <Save className="h-3.5 w-3.5" /> সব সেটিংস সংরক্ষণ করুন
         </button>
       </div>
 

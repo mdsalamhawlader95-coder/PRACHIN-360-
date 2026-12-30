@@ -22,6 +22,14 @@ import {
   requireAuth,
   type AuthRequest,
 } from '../middleware/auth.ts';
+import {
+  buildWalletIdempotencyTxRef,
+  hashIdempotencyPayload,
+  isValidRecipientIdentifier,
+  lookupIdempotencyRecord,
+  sanitizeIdempotencyKey,
+  storeIdempotencyRecord,
+} from '../lib/walletHardening.ts';
 
 export const orgOperationsRouter = express.Router();
 
@@ -767,25 +775,66 @@ orgOperationsRouter.post('/admin/points/distribute', requireAuth, async (req: Au
   }
 });
 
-// Member-to-member authorized Point Transfer (Atomic Transaction)
+// Member-to-member authorized Point Transfer (Atomic FOR UPDATE + Mandatory Idempotency-Key)
 orgOperationsRouter.post('/points/transfer', requireAuth, async (req: AuthRequest, res) => {
   try {
     const senderUid = req.user!.uid;
+    const idempotencyKey = sanitizeIdempotencyKey(
+      req.headers['idempotency-key'] || req.body?.idempotencyKey,
+    );
+    if (!idempotencyKey) {
+      res.status(400).json({
+        error: 'ডুপ্লিকেট ট্রান্সফার রোধে Idempotency-Key আবশ্যক।',
+        code: 'MISSING_IDEMPOTENCY_KEY',
+      });
+      return;
+    }
+
     const recipientIdentifier = String(req.body?.recipientIdentifier || '').trim();
     const amount = Math.round(Number(req.body?.amount) || 0);
     const note = String(req.body?.note || 'Member Point Transfer').trim().slice(0, 200);
 
-    if (!recipientIdentifier || amount <= 0 || amount > 200000) {
-      res.status(400).json({ error: 'সঠিক প্রাপক আইডি/নম্বর এবং পয়েন্টের পরিমাণ দিন।' });
+    if (!recipientIdentifier || !isValidRecipientIdentifier(recipientIdentifier)) {
+      res.status(400).json({
+        error: 'সঠিক প্রাপক PC-... আইডি বা ডিজিটাল নম্বর দিন।',
+        code: 'INVALID_RECIPIENT',
+      });
+      return;
+    }
+    if (amount <= 0 || amount > 200000) {
+      res.status(400).json({ error: 'সঠিক পয়েন্টের পরিমাণ দিন (১ - ২,০০,০০০)।' });
       return;
     }
 
-    const txRef = `PTR-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+    const payloadHash = hashIdempotencyPayload({
+      recipientIdentifier,
+      amount,
+      note,
+    });
+    const idemCheck = await lookupIdempotencyRecord('points_transfer', senderUid, idempotencyKey, payloadHash);
+    if (idemCheck.state === 'CONFLICT') {
+      res.status(409).json({
+        error: 'একই Idempotency-Key ভিন্ন তথ্য দিয়ে ব্যবহার করা যাবে না।',
+        code: 'IDEMPOTENCY_CONFLICT',
+      });
+      return;
+    }
+    if (idemCheck.state === 'HIT') {
+      res.status(200).json({
+        ...idemCheck.record.responseJson,
+        deduplicated: true,
+      });
+      return;
+    }
+
+    const txRef = buildWalletIdempotencyTxRef(senderUid, idempotencyKey);
 
     const result = await db.transaction(async (tx) => {
+      // Lock sender row first with FOR UPDATE to prevent concurrent double-spend races
+      await tx.execute(sql`SELECT id FROM users WHERE uid = ${senderUid} FOR UPDATE`);
+
       const [sender] = await tx.select().from(users).where(eq(users.uid, senderUid)).limit(1);
       if (!sender) throw new Error('SENDER_NOT_FOUND');
-      if (sender.availablePoints < amount) throw new Error('INSUFFICIENT_POINTS');
 
       const [recipient] = await tx
         .select()
@@ -800,17 +849,36 @@ orgOperationsRouter.post('/points/transfer', requireAuth, async (req: AuthReques
         )
         .limit(1);
 
-      if (!recipient) throw new Error('RECIPIENT_NOT_FOUND');
-      if (recipient.uid === sender.uid) throw new Error('SELF_TRANSFER');
+      if (!recipient) throw new Error('INVALID_RECIPIENT');
+      if (recipient.uid === sender.uid) throw new Error('INVALID_RECIPIENT');
 
-      const nextSenderPts = sender.availablePoints - amount;
-      const nextRecipPts = recipient.availablePoints + amount;
+      // Lock recipient row as well for deterministic balance update
+      await tx.execute(sql`SELECT id FROM users WHERE uid = ${recipient.uid} FOR UPDATE`);
 
-      await tx.update(users).set({ availablePoints: nextSenderPts, updatedAt: new Date() }).where(eq(users.uid, sender.uid));
-      await tx
+      // Strict atomic conditional debit (NO GREATEST(0, ...) clamping)
+      const [debitedSender] = await tx
         .update(users)
-        .set({ availablePoints: nextRecipPts, earnedPoints: recipient.earnedPoints + amount, updatedAt: new Date() })
-        .where(eq(users.uid, recipient.uid));
+        .set({
+          availablePoints: sql`${users.availablePoints} - ${amount}`,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(users.uid, sender.uid), sql`${users.availablePoints} >= ${amount}`))
+        .returning({ availablePoints: users.availablePoints });
+
+      if (!debitedSender) throw new Error('INSUFFICIENT_POINTS');
+
+      const [creditedRecipient] = await tx
+        .update(users)
+        .set({
+          availablePoints: sql`${users.availablePoints} + ${amount}`,
+          earnedPoints: sql`${users.earnedPoints} + ${amount}`,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.uid, recipient.uid))
+        .returning({ availablePoints: users.availablePoints });
+
+      const nextSenderPts = debitedSender.availablePoints;
+      const nextRecipPts = creditedRecipient?.availablePoints ?? recipient.availablePoints + amount;
 
       await tx.insert(financialLedgers).values([
         {
@@ -819,7 +887,7 @@ orgOperationsRouter.post('/points/transfer', requireAuth, async (req: AuthReques
           userUid: sender.uid,
           direction: 'debit',
           amount,
-          previousBalance: sender.availablePoints,
+          previousBalance: nextSenderPts + amount,
           newBalance: nextSenderPts,
           reason: `Sent ${amount} pts to ${recipient.displayName} (${recipient.digitalCommNumber || recipient.companyUserId}): ${note}`,
           adminUid: sender.uid,
@@ -832,7 +900,7 @@ orgOperationsRouter.post('/points/transfer', requireAuth, async (req: AuthReques
           userUid: recipient.uid,
           direction: 'credit',
           amount,
-          previousBalance: recipient.availablePoints,
+          previousBalance: nextRecipPts - amount,
           newBalance: nextRecipPts,
           reason: `Received ${amount} pts from ${sender.displayName} (${sender.digitalCommNumber || sender.companyUserId}): ${note}`,
           adminUid: sender.uid,
@@ -850,12 +918,28 @@ orgOperationsRouter.post('/points/transfer', requireAuth, async (req: AuthReques
       };
     });
 
+    await storeIdempotencyRecord('points_transfer', senderUid, idempotencyKey, payloadHash, 201, result);
     res.status(201).json(result);
   } catch (err) {
     if (err instanceof Error) {
-      if (err.message === 'INSUFFICIENT_POINTS') { res.status(400).json({ error: 'আপনার পর্যাপ্ত উত্তোলনযোগ্য পয়েন্ট নেই।' }); return; }
-      if (err.message === 'RECIPIENT_NOT_FOUND') { res.status(404).json({ error: 'প্রাপক সদস্য খুঁজে পাওয়া যায়নি।' }); return; }
-      if (err.message === 'SELF_TRANSFER') { res.status(400).json({ error: 'নিজের অ্যাকাউন্টে পয়েন্ট পাঠানো যাবে না।' }); return; }
+      if (err.message === 'INSUFFICIENT_POINTS') {
+        res.status(409).json({
+          error: 'আপনার পর্যাপ্ত উত্তোলনযোগ্য পয়েন্ট নেই।',
+          code: 'INSUFFICIENT_BALANCE',
+        });
+        return;
+      }
+      if (err.message === 'INVALID_RECIPIENT') {
+        res.status(400).json({
+          error: 'অকার্যকর প্রাপক আইডি বা নিজের অ্যাকাউন্টে পয়েন্ট পাঠানো যাবে না।',
+          code: 'INVALID_RECIPIENT',
+        });
+        return;
+      }
+      if (err.message === 'SENDER_NOT_FOUND') {
+        res.status(404).json({ error: 'প্রেরক অ্যাকাউন্ট পাওয়া যায়নি।' });
+        return;
+      }
     }
     console.error('points/transfer error:', err);
     res.status(500).json({ error: 'পয়েন্ট ট্রান্সফার সম্পন্ন হয়নি।' });

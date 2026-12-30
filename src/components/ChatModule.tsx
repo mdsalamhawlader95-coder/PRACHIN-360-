@@ -44,7 +44,12 @@ import type {
   ChatThreadDTO,
   ProductDTO,
 } from '../data/services.ts';
-import { optionalAuthFetch } from '../lib/firebase.ts';
+import { auth, optionalAuthFetch } from '../lib/firebase.ts';
+import {
+  DEFAULT_CHAT_DISPLAY_NAME,
+  getChatTheme,
+  type ChatPublicConfig,
+} from '../lib/chatThemes.ts';
 import { ringtoneEngine, type RingtoneDef } from '../lib/ringtoneEngine.ts';
 import {
   PrachinConnectCallOverlay,
@@ -75,6 +80,7 @@ interface ChatModuleProps {
   onOpenProductOrder?: (product: ProductDTO) => void;
   onStartCallType?: 'audio' | 'video' | null;
   onConsumeCallType?: () => void;
+  chatConfig?: ChatPublicConfig | null;
 }
 
 const QUICK_EMOJIS = ['👍', '❤️', '😊', '🙏', '✅', '🎉', '📦', '💰', '📞', '🤝', '🌿', '🔥'];
@@ -126,7 +132,11 @@ export function ChatModule({
   onOpenProductOrder,
   onStartCallType,
   onConsumeCallType,
+  chatConfig,
 }: ChatModuleProps) {
+  const theme = getChatTheme(chatConfig?.chatThemeId);
+  const brandName = (chatConfig?.chatDisplayName || '').trim() || DEFAULT_CHAT_DISPLAY_NAME;
+  const brandLogo = (chatConfig?.chatLogoUrl || '').trim();
   const [subTab, setSubTab] = useState<'chats' | 'status' | 'calls' | 'groups'>(initialSubTab);
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<number | null>(threads[0]?.id ?? null);
@@ -179,6 +189,9 @@ export function ChatModule({
   const [showThreadSearch, setShowThreadSearch] = useState(false);
   const [threadSearchQ, setThreadSearchQ] = useState('');
   const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [chatDisabledNotice, setChatDisabledNotice] = useState('');
+  const [showProductPicker, setShowProductPicker] = useState(false);
+  const [productPickerQ, setProductPickerQ] = useState('');
 
   const [showDirectory, setShowDirectory] = useState(false);
   const [dirQuery, setDirQuery] = useState('');
@@ -238,16 +251,28 @@ export function ChatModule({
 
   // Load ringtone library, user prefs, and register device heartbeat
   useEffect(() => {
+    const handleGateCheck = async (res: Response) => {
+      const d = await res.json().catch(() => ({}));
+      if (res.status === 403 && d?.code === 'CHAT_DISABLED') {
+        setChatDisabledNotice(
+          d.error || 'চ্যাট বর্তমানে বন্ধ (প্রাইভেট) রয়েছে। কেবল অনুমোদিত সুপার অ্যাডমিন ও টেস্টাররাই ব্যবহার করতে পারবেন।',
+        );
+        return null;
+      }
+      return d;
+    };
+
     connectFetch('/api/connect/ringtones')
-      .then((r) => r.json())
+      .then(handleGateCheck)
       .then((d) => {
-        if (Array.isArray(d.ringtones)) setRingtones(d.ringtones);
+        if (d && Array.isArray(d.ringtones)) setRingtones(d.ringtones);
       })
       .catch(() => {});
 
     connectFetch('/api/connect/me')
-      .then((r) => r.json())
+      .then(handleGateCheck)
       .then((d) => {
+        if (!d) return;
         if (d.prefs) setConnectPrefs({ ...DEFAULT_PREFS, ...d.prefs });
         if (d.identity) setMyIdentity(d.identity);
       })
@@ -300,13 +325,15 @@ export function ChatModule({
         socket = new WebSocket(url);
         wsRef.current = socket;
 
-        socket.onopen = () => {
+        socket.onopen = async () => {
           setWsConnected(true);
+          const idToken = await auth.currentUser?.getIdToken().catch(() => undefined);
           socket?.send(
             JSON.stringify({
               type: 'hello',
               userUid: actorUid,
               displayName: actorName,
+              idToken,
             }),
           );
           if (selectedId) {
@@ -317,7 +344,15 @@ export function ChatModule({
         socket.onmessage = (ev) => {
           try {
             const payload = JSON.parse(ev.data);
+            if (payload.type === 'chat:disabled') {
+              setWsConnected(false);
+              setChatDisabledNotice(
+                payload.message || 'চ্যাট বর্তমানে বন্ধ (প্রাইভেট) রয়েছে। কেবল অনুমোদিত সুপার অ্যাডমিন ও টেস্টাররাই ব্যবহার করতে পারবেন।',
+              );
+              return;
+            }
             if (payload.type === 'presence:update') {
+              setChatDisabledNotice('');
               setOnlineCount(Number(payload.onlineCount) || 1);
               if (Array.isArray(payload.onlineUids)) {
                 setOnlineUids(new Set(payload.onlineUids));
@@ -1096,18 +1131,41 @@ export function ChatModule({
     });
   }, [threads, search, subTab]);
 
+  const filteredCatalogProducts = useMemo(() => {
+    const q = productPickerQ.trim().toLowerCase();
+    const list = products.filter((p) => p.active !== false);
+    if (!q) return list.slice(0, 40);
+    return list
+      .filter(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          (p.category || '').toLowerCase().includes(q) ||
+          (p.slug || '').toLowerCase().includes(q) ||
+          String(p.serialNumber || '').includes(q),
+      )
+      .slice(0, 40);
+  }, [products, productPickerQ]);
+
   return (
-    <div className="relative z-10 w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm flex flex-col h-[calc(100dvh-145px)] min-h-[540px] max-h-[860px]">
+    <div className={`relative z-10 w-full rounded-2xl border overflow-hidden shadow-sm flex flex-col h-[calc(100dvh-145px)] min-h-[540px] max-h-[860px] ${theme.shellBg}`}>
       {/* Chat App Header Strip */}
-      <div className="shrink-0 bg-[#0F766E] text-white px-3 sm:px-5 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2 z-20">
+      <div className={`shrink-0 px-3 sm:px-5 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2 z-20 ${theme.headerBg}`}>
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center font-bold shrink-0">
-            <MessageCircle className="w-5 h-5" />
+          <div className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center font-bold shrink-0 overflow-hidden">
+            {brandLogo ? (
+              <img src={brandLogo} alt={brandName} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+            ) : (
+              <MessageCircle className="w-5 h-5" />
+            )}
           </div>
           <div className="min-w-0">
-            <h2 className="text-sm sm:text-base font-bold leading-tight truncate">Prachin Connect</h2>
-            <p className="text-[11px] sm:text-xs text-emerald-100 truncate">
-              {wsConnected ? `লাইভ সংযুক্ত · ${onlineCount} জন অনলাইনে` : 'পুনরায় সংযোগ হচ্ছে...'}
+            <h2 className="text-sm sm:text-base font-bold leading-tight truncate">{brandName}</h2>
+            <p className={`text-[11px] sm:text-xs truncate ${theme.headerSubText}`}>
+              {chatDisabledNotice
+                ? 'প্রাইভেট মোড — অ্যাক্সেস সীমিত'
+                : wsConnected
+                  ? `লাইভ সংযুক্ত · ${onlineCount} জন অনলাইনে`
+                  : 'পুনরায় সংযোগ হচ্ছে...'}
             </p>
           </div>
         </div>
@@ -1152,7 +1210,7 @@ export function ChatModule({
                 setMobileShowPane(false);
               }}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
-                subTab === id ? 'bg-white text-[#0F766E]' : 'text-white/90 hover:bg-white/10'
+                subTab === id ? `bg-white ${theme.tabActiveText}` : 'text-white/90 hover:bg-white/10'
               }`}
             >
               {label}
@@ -1161,6 +1219,13 @@ export function ChatModule({
           </div>
         </div>
       </div>
+
+      {chatDisabledNotice && (
+        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs font-semibold text-amber-900 flex items-center justify-center gap-2">
+          <Lock className="w-4 h-4 shrink-0" />
+          <span>{chatDisabledNotice}</span>
+        </div>
+      )}
 
       {toastMsg && (
         <div className="bg-emerald-50 border-b border-emerald-200 px-4 py-1.5 text-xs font-semibold text-emerald-800 text-center">
@@ -1181,13 +1246,13 @@ export function ChatModule({
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[340px_1fr] overflow-hidden">
         {/* Left Sidebar: Threads / Status / Calls */}
         <aside
-          className={`min-h-0 h-full border-r border-slate-200 flex flex-col bg-white overflow-hidden ${
+          className={`min-h-0 h-full border-r flex flex-col overflow-hidden ${theme.sidebarBg} ${theme.sidebarBorder} ${
             mobileShowPane && (subTab === 'chats' || subTab === 'groups') ? 'hidden lg:flex' : 'flex'
           }`}
         >
           {(subTab === 'chats' || subTab === 'groups') && (
             <>
-              <div className="p-3 border-b border-slate-100 flex items-center gap-2 shrink-0">
+              <div className={`p-3 border-b flex items-center gap-2 shrink-0 ${theme.sidebarBorder}`}>
                 <div className="relative flex-1">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
@@ -1195,7 +1260,7 @@ export function ChatModule({
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="চ্যাট বা গ্রুপ খুঁজুন..."
-                    className="w-full bg-slate-100 rounded-xl pl-9 pr-3 py-2 text-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0F766E]/30"
+                    className={`w-full rounded-xl pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 ${theme.searchInputBg}`}
                   />
                 </div>
                 <button
@@ -1204,7 +1269,7 @@ export function ChatModule({
                     setShowDirectory(true);
                     void searchDirectory(dirQuery);
                   }}
-                  className="w-9 h-9 rounded-xl bg-slate-100 text-[#0F766E] border border-slate-200 flex items-center justify-center hover:bg-emerald-50 shrink-0"
+                  className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${theme.accentSoftBtn}`}
                   title="ডিজিটাল নম্বর ও QR দিয়ে সদস্য খুঁজুন"
                 >
                   <UserSearch className="w-4 h-4" />
@@ -1212,16 +1277,16 @@ export function ChatModule({
                 <button
                   type="button"
                   onClick={() => setShowNewThread(true)}
-                  className="w-9 h-9 rounded-xl bg-[#0F766E] text-white flex items-center justify-center hover:bg-[#0D5C56] shrink-0"
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${theme.primaryBtn}`}
                   title="নতুন চ্যাট বা গ্রুপ"
                 >
                   <Plus className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto thin-scroll divide-y divide-slate-100">
+              <div className={`flex-1 overflow-y-auto thin-scroll divide-y ${theme.isDark ? 'divide-slate-800' : 'divide-slate-100'}`}>
                 {filteredThreads.length === 0 ? (
-                  <p className="p-6 text-sm text-center text-slate-500">কোনো চ্যাট পাওয়া যায়নি।</p>
+                  <p className={`p-6 text-sm text-center ${theme.textMuted}`}>কোনো চ্যাট পাওয়া যায়নি।</p>
                 ) : (
                   filteredThreads.map((t) => {
                     const active = t.id === selectedId;
@@ -1234,25 +1299,25 @@ export function ChatModule({
                           setMobileShowPane(true);
                         }}
                         className={`w-full px-4 py-3 text-left flex items-center gap-3 transition-colors ${
-                          active ? 'bg-[#F0FDFA]' : 'hover:bg-slate-50'
+                          active ? theme.sidebarActiveRow : theme.sidebarHoverRow
                         }`}
                       >
                         <div
                           className="w-11 h-11 rounded-full text-white font-bold text-sm flex items-center justify-center shrink-0"
-                          style={{ backgroundColor: t.avatarColor || '#0f766e' }}
+                          style={{ backgroundColor: t.avatarColor || theme.accentHex }}
                         >
                           {t.avatarText || t.title.slice(0, 2)}
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-baseline justify-between gap-2">
-                            <p className="text-sm font-semibold text-slate-900 truncate">
+                            <p className={`text-sm font-semibold truncate ${theme.textPrimary}`}>
                               {t.title}
                             </p>
-                            <span className="text-[11px] font-mono tabular-nums text-slate-400 shrink-0">
+                            <span className={`text-[11px] font-mono tabular-nums shrink-0 ${theme.textMuted}`}>
                               {formatTime(t.lastMessageAt)}
                             </span>
                           </div>
-                          <p className="text-xs text-slate-500 truncate mt-0.5">
+                          <p className={`text-xs truncate mt-0.5 ${theme.textMuted}`}>
                             {t.lastMessageText || t.subtitle}
                           </p>
                         </div>
@@ -1292,7 +1357,7 @@ export function ChatModule({
                   </div>
                   <button
                     type="submit"
-                    className="px-4 py-1.5 rounded-lg bg-[#0F766E] text-white text-xs font-semibold hover:bg-[#0D5C56]"
+                    className={`px-4 py-1.5 rounded-lg text-xs font-semibold ${theme.primaryBtn}`}
                   >
                     পোস্ট করুন
                   </button>
@@ -1303,7 +1368,7 @@ export function ChatModule({
                   <div
                     key={st.id}
                     className="rounded-xl p-4 text-white space-y-2"
-                    style={{ backgroundColor: st.bgTone || '#0f766e' }}
+                    style={{ backgroundColor: st.bgTone || theme.accentHex }}
                   >
                     <p className="text-xs font-semibold text-white/90">{st.authorName}</p>
                     <p className="text-sm font-medium leading-relaxed">{st.content}</p>
@@ -1320,14 +1385,14 @@ export function ChatModule({
           )}
 
           {subTab === 'calls' && (
-            <div className="flex-1 overflow-y-auto thin-scroll divide-y divide-slate-100">
-              <div className="p-4 bg-slate-50 flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-600">কল ইতিহাস ও দ্রুত কল</span>
+            <div className={`flex-1 overflow-y-auto thin-scroll divide-y ${theme.isDark ? 'divide-slate-800' : 'divide-slate-100'}`}>
+              <div className={`p-4 flex items-center justify-between ${theme.isDark ? 'bg-slate-800/70' : 'bg-slate-50'}`}>
+                <span className={`text-xs font-semibold ${theme.textMuted}`}>কল ইতিহাস ও দ্রুত কল</span>
                 <div className="flex gap-2">
                   <button
                     type="button"
                     onClick={() => startCall('audio', selectedThread?.title || 'প্রাচীন ৩৬০ সাপোর্ট', selectedId)}
-                    className="px-2.5 py-1.5 rounded-lg bg-[#0F766E] text-white text-xs font-semibold flex items-center gap-1"
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 ${theme.primaryBtn}`}
                   >
                     <Phone className="w-3.5 h-3.5" /> অডিও
                   </button>
@@ -1343,7 +1408,7 @@ export function ChatModule({
               {calls.map((c) => (
                 <div key={c.id} className="px-4 py-3 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-full bg-emerald-50 text-[#0F766E] flex items-center justify-center shrink-0">
+                    <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${theme.accentSoftBtn}`}>
                       {c.callType === 'video' ? (
                         <Video className="w-4 h-4" />
                       ) : (
@@ -1351,8 +1416,8 @@ export function ChatModule({
                       )}
                     </div>
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-900 truncate">{c.calleeName}</p>
-                      <p className="text-xs text-slate-500 font-mono tabular-nums">
+                      <p className={`text-sm font-semibold truncate ${theme.textPrimary}`}>{c.calleeName}</p>
+                      <p className={`text-xs font-mono tabular-nums ${theme.textMuted}`}>
                         {c.direction === 'incoming' ? 'ইনকামিং' : 'আউটগোয়িং'} · {formatDuration(c.durationSeconds)}
                       </p>
                     </div>
@@ -1360,7 +1425,7 @@ export function ChatModule({
                   <button
                     type="button"
                     onClick={() => startCall(c.callType === 'video' ? 'video' : 'audio', c.calleeName, c.threadId)}
-                    className="p-2 rounded-lg text-[#0F766E] hover:bg-emerald-50"
+                    className={`p-2 rounded-lg ${theme.accentText} ${theme.sidebarHoverRow}`}
                     title="আবার কল করুন"
                   >
                     {c.callType === 'video' ? <Video className="w-4 h-4" /> : <Phone className="w-4 h-4" />}
@@ -1373,34 +1438,34 @@ export function ChatModule({
 
         {/* Right Conversation Pane */}
         <section
-          className={`min-h-0 h-full flex flex-col bg-[#EFEAE2] overflow-hidden ${
+          className={`min-h-0 h-full flex flex-col overflow-hidden ${theme.paneBg} ${
             !mobileShowPane ? 'hidden lg:flex' : 'flex'
           }`}
         >
           {selectedThread ? (
             <>
               {/* Thread Header */}
-              <div className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between gap-3 shrink-0">
+              <div className={`border-b px-4 py-3 flex items-center justify-between gap-3 shrink-0 ${theme.threadHeaderBg}`}>
                 <div className="flex items-center gap-3 min-w-0">
                   <button
                     type="button"
                     onClick={() => setMobileShowPane(false)}
-                    className="lg:hidden p-2 -ml-2 rounded-lg text-slate-600 hover:bg-slate-100"
+                    className={`lg:hidden p-2 -ml-2 rounded-lg ${theme.textMuted} ${theme.sidebarHoverRow}`}
                     aria-label="তালিকায় ফিরুন"
                   >
                     <ArrowLeft className="w-5 h-5" />
                   </button>
                   <div
                     className="w-10 h-10 rounded-full text-white font-bold text-sm flex items-center justify-center shrink-0"
-                    style={{ backgroundColor: selectedThread.avatarColor || '#0f766e' }}
+                    style={{ backgroundColor: selectedThread.avatarColor || theme.accentHex }}
                   >
                     {selectedThread.avatarText || selectedThread.title.slice(0, 2)}
                   </div>
                   <div className="min-w-0">
-                    <h3 className="text-sm font-bold text-slate-900 truncate">
+                    <h3 className={`text-sm font-bold truncate ${theme.textPrimary}`}>
                       {selectedThread.title}
                     </h3>
-                    <p className="text-xs text-slate-500 truncate">
+                    <p className={`text-xs truncate ${theme.textMuted}`}>
                       {typingUser ? `${typingUser} টাইপ করছেন...` : selectedThread.subtitle}
                     </p>
                   </div>
@@ -1494,7 +1559,7 @@ export function ChatModule({
                     if (m.msgType === 'system') {
                       return (
                         <div key={m.clientMsgId} className="text-center py-1">
-                          <span className="inline-block bg-white/85 text-slate-600 text-xs px-3 py-1 rounded-lg">
+                          <span className={`inline-block text-xs px-3 py-1 rounded-lg ${theme.systemPillBg}`}>
                             {m.body}
                           </span>
                         </div>
@@ -1522,12 +1587,12 @@ export function ChatModule({
                         <div
                           className={`group relative max-w-[82%] sm:max-w-[70%] rounded-2xl px-3.5 py-2 shadow-xs ${
                             mine
-                              ? 'bg-[#D9FDD3] text-slate-900 rounded-tr-xs'
-                              : 'bg-white text-slate-900 rounded-tl-xs'
+                              ? `${theme.bubbleOut} rounded-tr-xs`
+                              : `${theme.bubbleIn} rounded-tl-xs`
                           }`}
                         >
                           {!mine && (
-                            <p className="text-[11px] font-bold text-[#0F766E] mb-0.5">
+                            <p className={`text-[11px] font-bold mb-0.5 ${theme.senderNameText}`}>
                               {m.senderName}
                             </p>
                           )}
@@ -1600,11 +1665,13 @@ export function ChatModule({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const match =
-                                    products.find((p) => p.slug === m.metaJson?.slug) || products[0];
+                                  const match = m.metaJson?.slug
+                                    ? products.find((p) => p.slug === m.metaJson?.slug)
+                                    : products[0];
                                   if (match && onOpenProductOrder) onOpenProductOrder(match);
+                                  else showToast('পণ্যটি বর্তমানে ক্যাটালগে পাওয়া যায়নি।');
                                 }}
-                                className="mt-1 w-full py-1.5 rounded-lg bg-[#8E1B31] text-white text-xs font-semibold"
+                                className="mt-1 w-full py-1.5 rounded-lg bg-[#8E1B31] hover:bg-[#6C1223] text-white text-xs font-semibold"
                               >
                                 এখনই অর্ডার করুন
                               </button>
@@ -1723,12 +1790,12 @@ export function ChatModule({
 
               {/* Reply Preview Bar */}
               {replyTo && (
-                <div className="bg-white border-t border-slate-200 px-4 py-2 flex items-center justify-between text-xs">
+                <div className={`border-t px-4 py-2 flex items-center justify-between text-xs ${theme.threadHeaderBg}`}>
                   <div className="truncate pr-3">
-                    <span className="font-semibold text-[#0F766E]">{replyTo.senderName}: </span>
-                    <span className="text-slate-600">{replyTo.body}</span>
+                    <span className={`font-semibold ${theme.accentText}`}>{replyTo.senderName}: </span>
+                    <span className={theme.textMuted}>{replyTo.body}</span>
                   </div>
-                  <button type="button" onClick={() => setReplyTo(null)} className="p-1 text-slate-500">
+                  <button type="button" onClick={() => setReplyTo(null)} className={`p-1 ${theme.textMuted}`}>
                     <X className="w-4 h-4" />
                   </button>
                 </div>
@@ -1818,21 +1885,17 @@ export function ChatModule({
                   >
                     <MapPin className="w-4 h-4 text-rose-600" /> লোকেশন
                   </button>
-                  {products[0] && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        sendMessage('product', `${products[0].name} - ৳${products[0].price}`, {
-                          name: products[0].name,
-                          price: products[0].price,
-                          slug: products[0].slug,
-                        })
-                      }
-                      className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800 flex items-center gap-1.5"
-                    >
-                      <ShoppingBag className="w-4 h-4 text-[#8E1B31]" /> পণ্য কার্ড
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProductPickerQ('');
+                      setShowProductPicker(true);
+                      setShowAttach(false);
+                    }}
+                    className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-xs font-semibold text-[#8E1B31] border border-rose-200 flex items-center gap-1.5"
+                  >
+                    <ShoppingBag className="w-4 h-4 text-[#8E1B31]" /> পণ্য ক্যাটালগ ({products.length})
+                  </button>
                   <button
                     type="button"
                     onClick={() => sendMessage('payment', '৳৫৭৬ পেমেন্ট অনুরোধ')}
@@ -1850,7 +1913,7 @@ export function ChatModule({
               )}
 
               {/* Composer */}
-              <div className="bg-[#F0F2F5] px-3 py-2.5 flex items-center gap-1.5 shrink-0">
+              <div className={`px-3 py-2.5 flex items-center gap-1.5 shrink-0 ${theme.composerBg}`}>
                 <input ref={fileInputRef} type="file" accept="image/*" onChange={handleImagePick} className="hidden" />
                 <input ref={mediaInputRef} type="file" accept="video/*" onChange={handleImagePick} className="hidden" />
                 <input ref={docInputRef} type="file" accept=".pdf,.doc,.docx,.txt,audio/*" onChange={handleDocPick} className="hidden" />
@@ -1861,7 +1924,7 @@ export function ChatModule({
                     setShowAttach(false);
                     setShowGifPicker(false);
                   }}
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-slate-600 hover:bg-slate-200"
+                  className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full ${theme.textMuted} ${theme.sidebarHoverRow}`}
                   aria-label="ইমোজি"
                 >
                   <Smile className="w-5 h-5" />
@@ -1873,7 +1936,7 @@ export function ChatModule({
                     setShowEmoji(false);
                     setShowGifPicker(false);
                   }}
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-slate-600 hover:bg-slate-200"
+                  className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full ${theme.textMuted} ${theme.sidebarHoverRow}`}
                   aria-label="ফাইল সংযুক্তি"
                 >
                   <Paperclip className="w-5 h-5" />
@@ -1897,14 +1960,14 @@ export function ChatModule({
                         ? 'শুনছি... বাংলায় বলুন'
                         : 'মেসেজ লিখুন...'
                   }
-                  className="flex-1 bg-white rounded-full px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30"
+                  className={`flex-1 rounded-full px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 ${theme.composerInputBg}`}
                 />
 
                 <button
                   type="button"
                   onClick={handleVoiceTyping}
                   className={`min-h-[38px] min-w-[38px] rounded-full flex items-center justify-center shrink-0 transition-colors ${
-                    voiceTyping ? 'bg-amber-500 text-slate-950 animate-pulse' : 'text-slate-600 hover:bg-slate-200'
+                    voiceTyping ? 'bg-amber-500 text-slate-950 animate-pulse' : `${theme.textMuted} ${theme.sidebarHoverRow}`
                   }`}
                   title="বাংলা ভয়েস টাইপিং"
                 >
@@ -1915,7 +1978,7 @@ export function ChatModule({
                   <button
                     type="button"
                     onClick={() => sendMessage('text', draft)}
-                    className="min-h-[42px] min-w-[42px] rounded-full bg-[#0F766E] text-white flex items-center justify-center hover:bg-[#0D5C56] shrink-0"
+                    className={`min-h-[42px] min-w-[42px] rounded-full flex items-center justify-center shrink-0 ${theme.primaryBtn}`}
                     aria-label="পাঠান"
                   >
                     <Send className="w-4 h-4" />
@@ -1925,7 +1988,7 @@ export function ChatModule({
                     type="button"
                     onClick={handleToggleRecording}
                     className={`min-h-[42px] min-w-[42px] rounded-full text-white flex items-center justify-center shrink-0 transition-colors ${
-                      recording ? 'bg-rose-600 hover:bg-rose-700' : 'bg-[#0F766E] hover:bg-[#0D5C56]'
+                      recording ? 'bg-rose-600 hover:bg-rose-700' : theme.primaryBtn
                     }`}
                     aria-label="ভয়েস নোট"
                     title={recording ? 'রেকর্ড থামিয়ে পাঠান' : 'ভয়েস মেসেজ রেকর্ড করুন'}
@@ -1936,10 +1999,10 @@ export function ChatModule({
               </div>
             </>
           ) : (
-            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-slate-600">
-              <MessageCircle className="w-12 h-12 text-[#0F766E]/50 mb-3" />
-              <p className="font-semibold text-slate-800">একটি চ্যাট নির্বাচন করুন</p>
-              <p className="text-sm text-slate-500 mt-1">
+            <div className={`flex-1 flex flex-col items-center justify-center p-8 text-center ${theme.textMuted}`}>
+              <MessageCircle className={`w-12 h-12 opacity-60 mb-3 ${theme.accentText}`} />
+              <p className={`font-semibold ${theme.textPrimary}`}>একটি চ্যাট নির্বাচন করুন</p>
+              <p className="text-sm mt-1">
                 মেসেজ, ভয়েস নোট, ছবি, লোকেশন ও অডিও/ভিডিও কল শুরু করতে বাম দিক থেকে চ্যাট খুলুন।
               </p>
             </div>
@@ -2156,6 +2219,113 @@ export function ChatModule({
                   {t.title}
                 </button>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Searchable Live Product Catalog Picker for In-Chat Cards & Direct Orders */}
+      {showProductPicker && (
+        <div
+          className="fixed inset-0 z-[95] bg-slate-950/55 flex items-center justify-center p-4"
+          onClick={() => setShowProductPicker(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xl rounded-2xl bg-white p-4 sm:p-5 shadow-2xl max-h-[82vh] flex flex-col space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h4 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
+                  <ShoppingBag className="w-4 h-4 text-[#8E1B31]" /> চ্যাটে পণ্য পাঠান বা অর্ডার করুন
+                </h4>
+                <p className="text-[11px] text-slate-500">
+                  মোট {products.length} টি লাইভ পণ্য থেকে খুঁজে কার্ড পাঠান অথবা সরাসরি অর্ডার করুন।
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowProductPicker(false)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                autoFocus
+                value={productPickerQ}
+                onChange={(e) => setProductPickerQ(e.target.value)}
+                placeholder="পণ্যের নাম, ক্যাটাগরি বা SKU লিখে খুঁজুন..."
+                className="w-full rounded-xl border border-slate-300 pl-9 pr-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#8E1B31]/30"
+              />
+            </div>
+
+            <div className="flex-1 overflow-y-auto thin-scroll divide-y divide-slate-100 pr-1">
+              {filteredCatalogProducts.length === 0 ? (
+                <p className="py-8 text-center text-xs text-slate-500">কোনো পণ্য পাওয়া যায়নি।</p>
+              ) : (
+                filteredCatalogProducts.map((p) => (
+                  <div key={p.id} className="py-2.5 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-11 h-11 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
+                        {p.imageUrls?.[0] ? (
+                          <img
+                            src={p.imageUrls[0]}
+                            alt={p.name}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <ShoppingBag className="w-4 h-4 text-slate-400" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">{p.name}</p>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {p.category || 'সাধারণ পণ্য'} ·{' '}
+                          <span className="font-mono font-bold text-[#8E1B31]">৳{p.price}</span>
+                          {p.oldPrice > p.price ? (
+                            <span className="ml-1 font-mono line-through text-slate-400">৳{p.oldPrice}</span>
+                          ) : null}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void sendMessage('product', `${p.name} - ৳${p.price}`, {
+                            name: p.name,
+                            price: p.price,
+                            slug: p.slug,
+                            productId: p.id,
+                          });
+                          setShowProductPicker(false);
+                        }}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold ${theme.primaryBtn}`}
+                      >
+                        কার্ড পাঠান
+                      </button>
+                      {onOpenProductOrder && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowProductPicker(false);
+                            onOpenProductOrder(p);
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#8E1B31] hover:bg-[#6C1223] text-white text-[11px] font-semibold"
+                        >
+                          অর্ডার
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>

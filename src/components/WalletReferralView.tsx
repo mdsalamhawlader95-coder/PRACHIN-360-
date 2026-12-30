@@ -354,12 +354,18 @@ export function WalletReferralView({
     setErr('');
     setMsg('');
     try {
+      const idempotencyKey =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `ptr-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
       const res = await optionalAuthFetch('/api/platform/points/transfer', {
         method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
         body: JSON.stringify({
           recipientIdentifier: transferTo,
           amount: Number(transferAmt),
           note: transferNote || 'Member Point Transfer',
+          idempotencyKey,
         }),
       });
       const d = await res.json();

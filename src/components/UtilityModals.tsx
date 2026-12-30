@@ -809,10 +809,12 @@ export function HealthModal({
   title,
   onBookInChat,
   onClose,
+  chatEnabled = true,
 }: {
   title: string;
   onBookInChat: (msg: string) => void;
   onClose: () => void;
+  chatEnabled?: boolean;
 }) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -820,6 +822,7 @@ export function HealthModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!chatEnabled) return;
     onBookInChat(
       `স্বাস্থ্য সিরিয়াল অনুরোধ (${dept}): নাম: ${name || 'উল্লেখ নেই'}, ফোন: ${phone || 'উল্লেখ নেই'}।`,
     );
@@ -831,7 +834,11 @@ export function HealthModal({
       <form onSubmit={handleSubmit} className="space-y-3.5">
         <div className="flex items-center gap-3 p-3.5 bg-rose-50 rounded-xl text-rose-900 text-sm">
           <Stethoscope className="w-5 h-5 shrink-0" />
-          <span>ইউনানী, আয়ুর্বেদিক, হোমিও ও এলোপ্যাথি চিকিৎসকের সাথে সরাসরি চ্যাটে সিরিয়াল বুক করুন।</span>
+          <span>
+            {chatEnabled
+              ? 'ইউনানী, আয়ুর্বেদিক, হোমিও ও এলোপ্যাথি চিকিৎসকের সাথে সরাসরি চ্যাটে সিরিয়াল বুক করুন।'
+              : 'লাইভ চ্যাট বর্তমানে রক্ষণাবেক্ষণ/প্রাইভেট অবস্থায় রয়েছে। ডাক্তার সিরিয়ালের জন্য নিচের হটলাইনে কল করুন।'}
+          </span>
         </div>
         <select
           value={dept}
@@ -846,28 +853,47 @@ export function HealthModal({
           <option value="হাকিম কবিরাজ">হাকিম কবিরাজ</option>
           <option value="ল্যাব টেস্ট">ল্যাব টেস্ট ও হোম স্যাম্পল</option>
         </select>
-        <input
-          required
-          type="text"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="রোগীর নাম"
-          className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm"
-        />
-        <input
-          required
-          type="tel"
-          value={phone}
-          onChange={(e) => setPhone(e.target.value)}
-          placeholder="মোবাইল নম্বর"
-          className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm"
-        />
-        <button
-          type="submit"
-          className="w-full py-3 rounded-xl bg-[#0B7A62] hover:bg-[#085E4B] text-white font-semibold text-sm transition-colors"
-        >
-          চ্যাটে সিরিয়াল অনুরোধ পাঠান
-        </button>
+        {chatEnabled ? (
+          <>
+            <input
+              required
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="রোগীর নাম"
+              className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm"
+            />
+            <input
+              required
+              type="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="মোবাইল নম্বর"
+              className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm"
+            />
+            <button
+              type="submit"
+              className="w-full py-3 rounded-xl bg-[#0B7A62] hover:bg-[#085E4B] text-white font-semibold text-sm transition-colors"
+            >
+              চ্যাটে সিরিয়াল অনুরোধ পাঠান
+            </button>
+          </>
+        ) : (
+          <div className="space-y-3">
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 space-y-1">
+              <p className="font-bold">সরাসরি সিরিয়াল হটলাইন</p>
+              <p className="font-mono font-semibold text-sm">01719397864 / 01758401861</p>
+              <p>প্রয়োজনে আমাদের এআই সহায়ক বা বাজার সেকশন ব্যবহার করতে পারেন।</p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-sm transition-colors"
+            >
+              বন্ধ করুন
+            </button>
+          </div>
+        )}
       </form>
     </ModalFrame>
   );

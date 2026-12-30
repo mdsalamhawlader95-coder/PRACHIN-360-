@@ -1,5 +1,6 @@
 import express from 'express';
 import { db } from '../db/index.ts';
+import { vendors } from '../db/schema.ts';
 import { aiChatAuditLogs, aiKnowledgeBases, aiProviderKeys } from '../db/platformSchema.ts';
 import {
   ASSISTANT_NAME,
@@ -13,6 +14,7 @@ import {
   logAudit,
   maskApiKey,
 } from '../lib/saas/prachinAiChatService.ts';
+import { routeAiRequest } from '../lib/saas/aiRouter.ts';
 import { ai, DEFAULT_GEMINI_MODEL } from '../lib/gemini.ts';
 import {
   isSuperAdminUser,
@@ -25,15 +27,159 @@ import { eq, desc, and } from 'drizzle-orm';
 
 export const aiAssistantRouter = express.Router();
 
-// 1. Send Message / AI Chat (customer-accessible)
+// Lightweight sliding-window rate limiter per authenticated UID or client IP
+const AI_RATE_WINDOW_MS = 60_000;
+const AI_RATE_MAX_PER_WINDOW = 12;
+const aiRateBuckets = new Map<string, number[]>();
+
+export function checkAiRateLimit(
+  actorKey: string,
+  maxPerWindow = AI_RATE_MAX_PER_WINDOW,
+  windowMs = AI_RATE_WINDOW_MS,
+  now = Date.now(),
+): { allowed: boolean; remaining: number; retryAfterSec: number } {
+  const cutoff = now - windowMs;
+  const recent = (aiRateBuckets.get(actorKey) || []).filter((ts) => ts > cutoff);
+  if (recent.length >= maxPerWindow) {
+    const oldest = recent[0];
+    const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+    aiRateBuckets.set(actorKey, recent);
+    return { allowed: false, remaining: 0, retryAfterSec };
+  }
+  recent.push(now);
+  aiRateBuckets.set(actorKey, recent);
+  if (aiRateBuckets.size > 5000) {
+    const firstKey = aiRateBuckets.keys().next().value;
+    if (firstKey) aiRateBuckets.delete(firstKey);
+  }
+  return { allowed: true, remaining: Math.max(0, maxPerWindow - recent.length), retryAfterSec: 0 };
+}
+
+export function resetAiRateLimitForTests(actorKey?: string): void {
+  if (actorKey) aiRateBuckets.delete(actorKey);
+  else aiRateBuckets.clear();
+}
+
+export async function runAiFallbackChain(params: {
+  primaryCall: () => Promise<string>;
+  routerFallback: () => Promise<{ ok: boolean; reply?: string; provider: string; model: string; status: string; fallbackFrom?: string }>;
+  timeoutMs?: number;
+}): Promise<{
+  reply: string;
+  provider: string;
+  model: string;
+  routerStatus: string;
+  fallbackUsed: boolean;
+  fallbackFrom: string;
+}> {
+  const timeoutMs = params.timeoutMs ?? 12_000;
+  let fallbackFrom = '';
+  try {
+    const timer = new Promise<never>((_resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('PRIMARY_TIMEOUT')), timeoutMs);
+      if (typeof t.unref === 'function') t.unref();
+    });
+    const text = await Promise.race([params.primaryCall(), timer]);
+    if (text && text.trim()) {
+      return {
+        reply: text.trim(),
+        provider: 'gemini_primary',
+        model: DEFAULT_GEMINI_MODEL,
+        routerStatus: 'success',
+        fallbackUsed: false,
+        fallbackFrom: '',
+      };
+    }
+    fallbackFrom = 'gemini_primary_empty';
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'PRIMARY_ERROR';
+    fallbackFrom = msg.includes('429') ? 'gemini_429' : msg.includes('TIMEOUT') ? 'gemini_timeout' : 'gemini_primary_error';
+  }
+
+  try {
+    const routed = await params.routerFallback();
+    if (routed.ok && routed.reply) {
+      console.warn(`[AI_FALLBACK] fallbackUsed=true from=${fallbackFrom} to=${routed.provider}`);
+      return {
+        reply: routed.reply,
+        provider: routed.provider,
+        model: routed.model,
+        routerStatus: 'fallback_success',
+        fallbackUsed: true,
+        fallbackFrom,
+      };
+    }
+    fallbackFrom = routed.fallbackFrom || fallbackFrom;
+  } catch {
+    fallbackFrom = `${fallbackFrom}->ai_router_error`;
+  }
+
+  console.warn(`[AI_FALLBACK] fallbackUsed=true from=${fallbackFrom} to=hotline_fallback`);
+  return {
+    reply: 'দুঃখিত, এই মুহূর্তে এআই সার্ভারের সাথে সংযোগ স্থাপন করা যাচ্ছে না। অনুগ্রহ করে হটলাইনে কল করুন: 01719397864।',
+    provider: 'hotline_fallback',
+    model: 'static_safe',
+    routerStatus: 'degraded_fallback',
+    fallbackUsed: true,
+    fallbackFrom,
+  };
+}
+
+// 1. Send Message / AI Chat (customer-accessible with rate limit, cross-tenant guard & fallback chain)
 aiAssistantRouter.post('/message', optionalAuth, async (req: AuthRequest, res) => {
   try {
-    const { conversation_id, message, customer_id, voice_provider, speech_rate } = req.body || {};
+    const { conversation_id, message, customer_id, voice_provider, speech_rate, vendorId, vendor_id } = req.body || {};
     if (!conversation_id || !message) {
       return res.status(400).json({ error: 'conversation_id and message are required.' });
     }
 
-    const tenantId = Number(req.headers['x-tenant-id'] || 1);
+    // Strict cross-tenant / vendor-scope isolation guard
+    const rawVendorId = req.headers['x-vendor-id'] ?? vendorId ?? vendor_id;
+    const requestedVendorId = rawVendorId !== undefined && rawVendorId !== null && String(rawVendorId).trim() !== ''
+      ? Number(rawVendorId)
+      : null;
+    if (requestedVendorId !== null) {
+      if (!Number.isInteger(requestedVendorId) || requestedVendorId <= 0) {
+        return res.status(400).json({ error: 'সঠিক ভেন্ডর আইডি নয়।' });
+      }
+      const [vendor] = await db.select().from(vendors).where(eq(vendors.id, requestedVendorId)).limit(1);
+      if (!vendor) {
+        return res.status(404).json({ error: 'ভেন্ডর পাওয়া যায়নি।' });
+      }
+      if (!isSuperAdminUser(req.user) && (!req.user?.uid || vendor.ownerUid !== req.user.uid)) {
+        return res.status(403).json({
+          error: 'অন্য ভেন্ডরের এআই সেশনে প্রবেশের অনুমতি নেই।',
+          code: 'CROSS_TENANT_DENIED',
+        });
+      }
+    }
+
+    const headerTenantId = req.headers['x-tenant-id'];
+    const tenantId = headerTenantId !== undefined ? Number(headerTenantId) : 1;
+    if (!Number.isInteger(tenantId) || tenantId <= 0) {
+      return res.status(400).json({ error: 'সঠিক tenantId নয়।' });
+    }
+    if (tenantId !== 1 && !isSuperAdminUser(req.user)) {
+      return res.status(403).json({
+        error: 'অন্য টেন্যান্টের এআই কনটেক্সটে প্রবেশের অনুমতি নেই।',
+        code: 'CROSS_TENANT_DENIED',
+      });
+    }
+
+    const rateKey = req.user?.uid
+      ? `uid:${req.user.uid}`
+      : `ip:${String(req.ip || req.headers['x-forwarded-for'] || 'unknown').split(',')[0].trim()}`;
+    const rate = checkAiRateLimit(rateKey);
+    res.setHeader('X-RateLimit-Remaining', String(rate.remaining));
+    if (!rate.allowed) {
+      res.setHeader('Retry-After', String(rate.retryAfterSec));
+      return res.status(429).json({
+        error: `অনুগ্রহ করে ${rate.retryAfterSec} সেকেন্ড পর আবার চেষ্টা করুন। (রেট-লিমিট অতিক্রম হয়েছে)`,
+        code: 'RATE_LIMITED',
+        retry_after_sec: rate.retryAfterSec,
+      });
+    }
+
     const sRate = typeof speech_rate === 'number' ? speech_rate : DEFAULT_SPEECH_RATE;
     const vProvider = String(voice_provider || 'web_speech_bn_bd');
 
@@ -65,22 +211,29 @@ aiAssistantRouter.post('/message', optionalAuth, async (req: AuthRequest, res) =
 
     const providerCfg = await activeProviderConfig(tenantId);
     const systemInstruction = await buildSystemInstruction(tenantId);
+    const promptText = String(message).slice(0, 2000);
+    const fullSystem = `${systemInstruction}\n\n${introToDeliver ? `Intro to deliver first time: ${introToDeliver}` : ''}`;
 
-    let aiReply = '';
-    try {
-      const modelName = providerCfg?.modelName || DEFAULT_GEMINI_MODEL;
-      const chat = ai.chats.create({
-        model: modelName,
-        config: {
-          systemInstruction: `${systemInstruction}\n\n${introToDeliver ? `Intro to deliver first time: ${introToDeliver}` : ''}`,
-        },
-      });
-      const result = await chat.sendMessage({ message: String(message).slice(0, 2000) });
-      aiReply = result.text || 'ধন্যবাদ, আপনার বিষয়টি নোট করা হয়েছে।';
-    } catch (err) {
-      console.error('Gemini chat error:', err);
-      aiReply = 'দুঃখিত, এই মুহূর্তে এআই সার্ভারের সাথে সংযোগ স্থাপন করা যাচ্ছে না। অনুগ্রহ করে হটলাইনে কল করুন: 01719397864।';
-    }
+    const chainResult = await runAiFallbackChain({
+      primaryCall: async () => {
+        const modelName = providerCfg?.modelName || DEFAULT_GEMINI_MODEL;
+        const chat = ai.chats.create({
+          model: modelName,
+          config: { systemInstruction: fullSystem },
+        });
+        const result = await chat.sendMessage({ message: promptText });
+        return result.text || '';
+      },
+      routerFallback: () =>
+        routeAiRequest({
+          tenantId,
+          userUid: req.user?.uid || 'guest_assistant',
+          taskType: 'chat_message',
+          prompt: promptText,
+          systemInstructionOverride: fullSystem,
+          includeTenantCatalog: false,
+        }),
+    });
 
     const audit = await logAudit({
       conversationId: String(conversation_id),
@@ -91,16 +244,22 @@ aiAssistantRouter.post('/message', optionalAuth, async (req: AuthRequest, res) =
       speechRate: sRate,
       voiceProvider: vProvider,
       introDelivered: Boolean(introToDeliver),
-      messageStatus: 'delivered',
+      messageStatus: chainResult.fallbackUsed ? 'delivered_fallback' : 'delivered',
     });
 
     return res.json({
       conversation_id,
       assistant_name: ASSISTANT_NAME,
       intro_text: introToDeliver,
-      reply_text: aiReply,
+      reply_text: chainResult.reply,
       style_tag: 'HUMAN_STYLE_BN',
       voice_config: { lang: DEFAULT_LANGUAGE, rate: sRate, pitch: 1.0, auto_play: false },
+      provider: chainResult.provider,
+      model: chainResult.model || undefined,
+      fallbackUsed: chainResult.fallbackUsed,
+      fallback_from: chainResult.fallbackFrom || undefined,
+      router_status: chainResult.routerStatus,
+      rate_limit_remaining: rate.remaining,
       audit_id: audit.id,
     });
   } catch (err) {

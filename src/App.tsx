@@ -56,6 +56,7 @@ import { PublicLandingPageView } from './components/PublicLandingPageView.tsx';
 import { CustomerCatalogView } from './components/CustomerCatalogView.tsx';
 import { ProductDetailModal } from './components/ProductDetailModal.tsx';
 import type { AdminPublicConfigDTO } from './components/admin/adminTypes.ts';
+import type { ChatPublicConfig } from './lib/chatThemes.ts';
 import { getDynText } from './lib/dynamicContent.ts';
 import {
   CATEGORY_ORB_META,
@@ -280,6 +281,8 @@ export default function App() {
   const [showSavingGoal, setShowSavingGoal] = useState(false);
   const [healthTitle, setHealthTitle] = useState<string | null>(null);
   const [infoModal, setInfoModal] = useState<ServiceItem | null>(null);
+  const [chatConfig, setChatConfig] = useState<ChatPublicConfig | null>(null);
+  const canAccessChat = Boolean(chatConfig?.canAccess);
 
   const actorUid = fbUser?.uid || `guest_${guestId}`;
   const actorName = fbUser?.displayName || fbUser?.email?.split('@')[0] || 'আপনি';
@@ -291,6 +294,22 @@ export default function App() {
     });
     return () => unsub();
   }, []);
+
+  // Load Prachin Connect public config (default-OFF gate + theme/branding)
+  useEffect(() => {
+    let cancelled = false;
+    optionalAuthFetch('/api/connect/public-config')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data) setChatConfig(data as ChatPublicConfig);
+      })
+      .catch(() => {
+        if (!cancelled) setChatConfig(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fbUser]);
 
   // Load initial data from PostgreSQL backend
   useEffect(() => {
@@ -464,22 +483,38 @@ export default function App() {
         setWalletModal({ txType: item.txType || 'send_money', serviceName: item.bn });
         break;
       case 'chat':
+        if (!canAccessChat) {
+          setInfoModal(item);
+          break;
+        }
         setChatSubTab('chats');
         setView('chat');
         window.scrollTo({ top: 0, behavior: 'smooth' });
         break;
       case 'status':
+        if (!canAccessChat) {
+          setInfoModal(item);
+          break;
+        }
         setChatSubTab('status');
         setView('chat');
         window.scrollTo({ top: 0, behavior: 'smooth' });
         break;
       case 'call_audio':
+        if (!canAccessChat) {
+          setInfoModal(item);
+          break;
+        }
         setChatSubTab('chats');
         setView('chat');
         setPendingCallType('audio');
         window.scrollTo({ top: 0, behavior: 'smooth' });
         break;
       case 'call_video':
+        if (!canAccessChat) {
+          setInfoModal(item);
+          break;
+        }
         setChatSubTab('chats');
         setView('chat');
         setPendingCallType('video');
@@ -558,16 +593,27 @@ export default function App() {
     amount: number;
     counterparty: string;
     note: string;
+    idempotencyKey?: string;
   }) => {
+    const idempotencyKey =
+      payload.idempotencyKey ||
+      (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `wt-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
     const resp = await optionalAuthFetch('/api/wallet/tx', {
       method: 'POST',
-      headers: { 'x-guest-id': guestId },
-      body: JSON.stringify({ ...payload, guestId }),
+      headers: {
+        'x-guest-id': guestId,
+        'Idempotency-Key': idempotencyKey,
+      },
+      body: JSON.stringify({ ...payload, idempotencyKey, guestId }),
     });
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || 'লেনদেন ব্যর্থ হয়েছে।');
     if (typeof data.balance === 'number') setWalletBalance(data.balance);
-    if (data.transaction) setTransactions((prev) => [data.transaction, ...prev]);
+    if (data.transaction && !data.deduplicated) {
+      setTransactions((prev) => [data.transaction, ...prev]);
+    }
     return data.transaction as WalletTxDTO;
   };
 
@@ -1345,27 +1391,44 @@ export default function App() {
             )}
 
             {/* ==================== WHATSAPP-STYLE CHAT ("চ্যাট") ==================== */}
-            {view === 'chat' && (
-              <ChatModule
-                threads={threads}
-                setThreads={setThreads}
-                statuses={statuses}
-                setStatuses={setStatuses}
-                calls={calls}
-                setCalls={setCalls}
-                products={products}
-                actorUid={actorUid}
-                actorName={actorName}
-                guestId={guestId}
-                initialSubTab={chatSubTab}
-                pendingAutoMessage={pendingChatMsg}
-                preferredThreadTitle={preferredChatThread}
-                onConsumeAutoMessage={() => setPendingChatMsg(null)}
-                onOpenProductOrder={(p) => setOrderProduct(p)}
-                onStartCallType={pendingCallType}
-                onConsumeCallType={() => setPendingCallType(null)}
-              />
-            )}
+            {view === 'chat' &&
+              (canAccessChat ? (
+                <ChatModule
+                  threads={threads}
+                  setThreads={setThreads}
+                  statuses={statuses}
+                  setStatuses={setStatuses}
+                  calls={calls}
+                  setCalls={setCalls}
+                  products={products}
+                  actorUid={actorUid}
+                  actorName={actorName}
+                  guestId={guestId}
+                  initialSubTab={chatSubTab}
+                  pendingAutoMessage={pendingChatMsg}
+                  preferredThreadTitle={preferredChatThread}
+                  onConsumeAutoMessage={() => setPendingChatMsg(null)}
+                  onOpenProductOrder={(p) => setOrderProduct(p)}
+                  onStartCallType={pendingCallType}
+                  onConsumeCallType={() => setPendingCallType(null)}
+                  chatConfig={chatConfig}
+                />
+              ) : (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-6 sm:p-10 text-center space-y-3 my-4">
+                  <MessageCircle className="w-10 h-10 text-amber-700 mx-auto" />
+                  <h2 className="text-lg font-bold text-slate-900">চ্যাট সেবা বর্তমানে প্রাইভেট অবস্থায় রয়েছে</h2>
+                  <p className="text-sm text-slate-600 max-w-md mx-auto">
+                    এই কমিউনিকেশন হাবটি বর্তমানে কেবল অনুমোদিত সুপার অ্যাডমিন ও টেস্টারদের জন্য উন্মুক্ত। জরুরি সহায়তায় আমাদের হটলাইনে কল করুন: <strong className="font-mono">{settings.hotline}</strong>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setView('home')}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0B7A62] hover:bg-[#085E4B] text-white text-sm font-semibold"
+                  >
+                    হোমে ফিরুন
+                  </button>
+                </div>
+              ))}
 
             {/* ==================== BUILDER, AI AGENT, ORDERS & ADMIN ==================== */}
             {view === 'tools' && (
@@ -1563,18 +1626,20 @@ export default function App() {
           <span className="text-[11px] font-bold leading-none mt-0.5">QR</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            setChatSubTab('chats');
-            setView('chat');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
-          className={`p360-tab text-[#0B7A62] ${view === 'chat' ? 'font-bold' : 'opacity-80'}`}
-        >
-          <MessageCircle className="w-6 h-6" />
-          <span>চ্যাট</span>
-        </button>
+        {canAccessChat && (
+          <button
+            type="button"
+            onClick={() => {
+              setChatSubTab('chats');
+              setView('chat');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className={`p360-tab text-[#0B7A62] ${view === 'chat' ? 'font-bold' : 'opacity-80'}`}
+          >
+            <MessageCircle className="w-6 h-6" />
+            <span>চ্যাট</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -1790,6 +1855,7 @@ export default function App() {
       {healthTitle && (
         <HealthModal
           title={healthTitle}
+          chatEnabled={canAccessChat}
           onBookInChat={(msg) => {
             setChatSubTab('chats');
             setView('chat');
@@ -1811,26 +1877,32 @@ export default function App() {
             </p>
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs text-slate-600 space-y-1">
               <p>হটলাইন: {settings.hotline}</p>
-              <p>সরাসরি সহায়তা ও অর্ডারের জন্য নিচের চ্যাট বাটনে ক্লিক করুন।</p>
+              <p>
+                {canAccessChat
+                  ? 'সরাসরি সহায়তা ও অর্ডারের জন্য নিচের চ্যাট বাটনে ক্লিক করুন।'
+                  : 'লাইভ চ্যাট বর্তমানে প্রাইভেট অবস্থায় রয়েছে। সরাসরি সহায়তার জন্য হটলাইনে কল করুন।'}
+              </p>
             </div>
             <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const title = infoModal.bn;
-                  setInfoModal(null);
-                  setChatSubTab('chats');
-                  setView('chat');
-                  setPendingChatMsg(`${title} সেবা সম্পর্কে জানতে চাই।`);
-                }}
-                className="flex-1 py-2.5 rounded-xl bg-[#0B7A62] hover:bg-[#085E4B] text-white text-sm font-semibold transition-colors"
-              >
-                চ্যাটে জিজ্ঞাসা করুন
-              </button>
+              {canAccessChat && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const title = infoModal.bn;
+                    setInfoModal(null);
+                    setChatSubTab('chats');
+                    setView('chat');
+                    setPendingChatMsg(`${title} সেবা সম্পর্কে জানতে চাই।`);
+                  }}
+                  className="flex-1 py-2.5 rounded-xl bg-[#0B7A62] hover:bg-[#085E4B] text-white text-sm font-semibold transition-colors"
+                >
+                  চ্যাটে জিজ্ঞাসা করুন
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setInfoModal(null)}
-                className="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold"
+                className={`${canAccessChat ? 'px-5' : 'flex-1'} py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold`}
               >
                 বন্ধ
               </button>
