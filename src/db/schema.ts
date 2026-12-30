@@ -146,7 +146,7 @@ export const orders = pgTable('orders', {
   customerAddress: text('customer_address').notNull(),
   issueNote: text('issue_note').notNull().default(''),
   paymentMethod: text('payment_method').notNull().default('Cash on Delivery'),
-  status: text('status').notNull().default('Pending'), // Pending | Confirmed (24-72h) | Courier Booked | Delivered
+  status: text('status').notNull().default('Pending'), // Pending | Pending Confirmation | Pending Payment | Confirmed | Confirmed (24-72h) | Courier Booked | Delivered | Cancelled
   courier: text('courier').notNull().default(''),
   trackingId: text('tracking_id').notNull().default(''),
   idempotencyKey: text('idempotency_key').notNull().default(''),

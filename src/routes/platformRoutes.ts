@@ -39,6 +39,30 @@ import { createCourierQueueController, type CourierProvider } from '../lib/couri
 import { REAL_COURIER_ADAPTERS } from '../lib/courierAdapters.ts';
 import { createRecycleBinController } from '../lib/recycleBinController.ts';
 import {
+  KV_KEYS,
+  evaluateVendorAccess,
+  getCourierStateMap,
+  getRecycleBinItems,
+  getStorageControls,
+  getVendorControlMap,
+  getVendorEvents,
+  kvSet,
+  normalizeVendorHostname,
+  pushRecycleBinItem,
+  pushVendorEvent,
+  resolveVendorDeleteRequestEvent,
+  saveRecycleBinItems,
+  saveStorageControls,
+  setAccountStatus,
+  setCourierState,
+  setVendorControlPatch,
+  setVendorLock,
+  type VendorAccessMode,
+  type VendorBillingStatus,
+  type VendorPlanTier,
+} from '../lib/kvStore.ts';
+import { getAllVendorsLedgerMap, getVendorLedgerSummary } from '../lib/vendorLedger.ts';
+import {
   isSuperAdminUser,
   optionalAuth,
   requireAuth,
@@ -312,6 +336,7 @@ platformRouter.get('/public-config', async (_req, res) => {
 
     const dynamicContent: Record<string, string> = {};
     for (const c of contentRows) {
+      if (c.category === 'system_kv') continue;
       dynamicContent[c.contentKey] = c.valueText;
     }
 
@@ -2224,7 +2249,7 @@ platformRouter.get('/verify-integrity', optionalAuth, requireSuperAdmin, async (
 // ==================== CUSTOMER/VENDOR DIRECTORY FOR ADMIN CRM ====================
 platformRouter.get('/admin/crm', optionalAuth, requireSuperAdmin, async (_req: AuthRequest, res) => {
   try {
-    const [userRows, vendorRows] = await Promise.all([
+    const [userRows, vendorRows, prodCounts, vendorControls, vendorEvents] = await Promise.all([
       db
         .select({
           id: users.id,
@@ -2241,11 +2266,580 @@ platformRouter.get('/admin/crm', optionalAuth, requireSuperAdmin, async (_req: A
         .orderBy(desc(users.createdAt))
         .limit(150),
       db.select().from(vendors).orderBy(desc(vendors.createdAt)).limit(150),
+      db
+        .select({
+          vendorId: products.vendorId,
+          cnt: sql<number>`count(*)::int`,
+        })
+        .from(products)
+        .where(sql`${products.vendorId} IS NOT NULL AND ${products.publishStatus} <> 'archived'`)
+        .groupBy(products.vendorId),
+      getVendorControlMap(),
+      getVendorEvents(),
     ]);
-    res.json({ users: userRows, vendors: vendorRows });
+    const prodCountMap = new Map(prodCounts.map((r) => [Number(r.vendorId), Number(r.cnt || 0)]));
+    const ledgerMap = await getAllVendorsLedgerMap(
+      vendorRows.map((v) => v.id),
+      vendorControls,
+    );
+    const pendingDelMap = new Map<number, number>();
+    for (const ev of vendorEvents) {
+      if (
+        ev.eventType === 'vendor.delete_request' &&
+        ev.vendorId != null &&
+        ev.status !== 'approved' &&
+        ev.status !== 'rejected'
+      ) {
+        pendingDelMap.set(ev.vendorId, (pendingDelMap.get(ev.vendorId) || 0) + 1);
+      }
+    }
+    const enrichedVendors = vendorRows.map((v) => {
+      const ctrl = vendorControls[String(v.id)];
+      const access = evaluateVendorAccess(ctrl);
+      return {
+        ...v,
+        locked: access.locked,
+        manualLocked: access.manualLocked,
+        autoExpired: access.autoExpired,
+        isPendingApproval: access.isPendingApproval,
+        accessMode: access.accessMode,
+        planTier: access.planTier,
+        billingStatus: access.billingStatus,
+        commissionRatePercent: access.commissionRatePercent,
+        monthlyFeeBdt: access.monthlyFeeBdt,
+        paidUntilNote: access.paidUntilNote,
+        approvedAt: access.approvedAt,
+        expiresAt: access.expiresAt,
+        daysRemaining: access.daysRemaining,
+        leaseNote: access.leaseNote,
+        customDomain: access.customDomain,
+        lockReason: access.lockReason,
+        lockedAt: access.lockedAt,
+        village: ctrl?.village || '',
+        bazar: ctrl?.bazar || '',
+        thana: ctrl?.thana || '',
+        area: ctrl?.area || '',
+        district: ctrl?.district || '',
+        productCount: prodCountMap.get(v.id) ?? 0,
+        pendingDeleteCount: pendingDelMap.get(v.id) ?? 0,
+        ledger: ledgerMap.get(v.id),
+      };
+    });
+    res.json({ users: userRows, vendors: enrichedVendors });
   } catch (err) {
     console.error('admin crm error:', err);
     res.status(500).json({ error: 'CRM তথ্য লোড করা যায়নি।' });
+  }
+});
+
+platformRouter.patch('/admin/vendors/:id/lock', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'সঠিক ভেন্ডর আইডি নয়।' });
+      return;
+    }
+    const [vendor] = await db.select().from(vendors).where(eq(vendors.id, id)).limit(1);
+    if (!vendor) {
+      res.status(404).json({ error: 'ভেন্ডর পাওয়া যায়নি।' });
+      return;
+    }
+    const locked = Boolean(req.body?.locked);
+    const reason = String(req.body?.reason || '').trim().slice(0, 200);
+    const entry = await setVendorControlPatch(
+      id,
+      {
+        locked,
+        lockReason: locked ? reason || 'কোম্পানির সাথে যোগাযোগ করুন' : '',
+        billingStatus: locked ? 'locked' : 'active',
+      },
+      req.user?.uid || 'super_admin',
+    );
+    const access = evaluateVendorAccess(entry);
+
+    await Promise.allSettled([
+      pushVendorEvent({
+        eventType: locked ? 'vendor.lock' : 'vendor.unlock',
+        vendorId: id,
+        shopNameBn: vendor.shopNameBn,
+        actorUid: req.user?.uid || 'super_admin',
+        actorRole: 'super_admin',
+        summary: `${vendor.shopNameBn} শপ ${locked ? 'লক' : 'আনলক'} করা হয়েছে${entry.lockReason ? ` (${entry.lockReason})` : ''}`,
+      }),
+      logPlatformAudit({
+        actorUid: req.user?.uid || 'super_admin',
+        actorRole: 'super_admin',
+        eventType: locked ? 'vendor.lock' : 'vendor.unlock',
+        resourceType: 'vendor',
+        resourceId: String(id),
+        summary: `${vendor.shopNameBn} শপ ${locked ? 'লক' : 'আনলক'} করা হয়েছে`,
+        metadata: { locked, lockReason: entry.lockReason, billingStatus: access.billingStatus, shopNameBn: vendor.shopNameBn },
+      }),
+    ]);
+
+    res.json({
+      vendor: {
+        ...vendor,
+        locked: access.locked,
+        manualLocked: access.manualLocked,
+        autoExpired: access.autoExpired,
+        isPendingApproval: access.isPendingApproval,
+        accessMode: access.accessMode,
+        planTier: access.planTier,
+        billingStatus: access.billingStatus,
+        commissionRatePercent: access.commissionRatePercent,
+        monthlyFeeBdt: access.monthlyFeeBdt,
+        expiresAt: access.expiresAt,
+        daysRemaining: access.daysRemaining,
+        leaseNote: access.leaseNote,
+        customDomain: access.customDomain,
+        lockReason: access.lockReason,
+        lockedAt: access.lockedAt,
+      },
+    });
+  } catch (err) {
+    console.error('vendor lock error:', err);
+    res.status(500).json({ error: 'ভেন্ডর লক স্ট্যাটাস পরিবর্তন করা যায়নি।' });
+  }
+});
+
+platformRouter.patch('/admin/vendors/:id/access', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'সঠিক ভেন্ডর আইডি নয়।' });
+      return;
+    }
+    const [vendor] = await db.select().from(vendors).where(eq(vendors.id, id)).limit(1);
+    if (!vendor) {
+      res.status(404).json({ error: 'ভেন্ডর পাওয়া যায়নি।' });
+      return;
+    }
+
+    const body = req.body || {};
+    const patch: Record<string, unknown> = {};
+    const modeRaw = body.accessMode;
+    let nextMode: VendorAccessMode | undefined;
+    if (modeRaw !== undefined) {
+      if (modeRaw !== 'permanent' && modeRaw !== 'demo' && modeRaw !== 'lease') {
+        res.status(400).json({ error: 'সঠিক অ্যাক্সেস মোড দিন (permanent, demo অথবা lease)।' });
+        return;
+      }
+      nextMode = modeRaw;
+      patch.accessMode = nextMode;
+    }
+
+    if (body.planTier !== undefined) {
+      const t = String(body.planTier);
+      if (t !== 'free' && t !== 'starter' && t !== 'growth' && t !== 'enterprise') {
+        res.status(400).json({ error: 'সঠিক প্ল্যান টিয়ার দিন।' });
+        return;
+      }
+      patch.planTier = t as VendorPlanTier;
+    }
+
+    if (body.billingStatus !== undefined) {
+      const bs = String(body.billingStatus);
+      if (!['pending_approval', 'active', 'past_due', 'locked', 'expired'].includes(bs)) {
+        res.status(400).json({ error: 'সঠিক বিলিং স্ট্যাটাস দিন।' });
+        return;
+      }
+      patch.billingStatus = bs as VendorBillingStatus;
+      // Sync 1-click lock switch automatically with billing status
+      if (bs === 'locked') {
+        patch.locked = true;
+        if (!body.lockReason) patch.lockReason = 'বিলিং/সাবস্ক্রিপশন লক — কোম্পানির সাথে যোগাযোগ করুন';
+      } else if (bs === 'active') {
+        patch.locked = false;
+        patch.lockReason = '';
+      }
+    }
+
+    if (body.commissionRatePercent !== undefined) {
+      const r = Number(body.commissionRatePercent);
+      if (!Number.isFinite(r) || r < 0 || r > 50) {
+        res.status(400).json({ error: 'কমিশন রেট ০% থেকে ৫০% এর মধ্যে হতে হবে।' });
+        return;
+      }
+      patch.commissionRatePercent = Math.round(r);
+    }
+
+    if (body.monthlyFeeBdt !== undefined) {
+      const f = Number(body.monthlyFeeBdt);
+      if (!Number.isFinite(f) || f < 0) {
+        res.status(400).json({ error: 'সঠিক মাসিক ফি দিন।' });
+        return;
+      }
+      patch.monthlyFeeBdt = Math.round(f);
+    }
+
+    if (body.paidUntilNote !== undefined) {
+      patch.paidUntilNote = String(body.paidUntilNote || '').trim().slice(0, 180);
+    }
+
+    if (body.expiresAt !== undefined) {
+      if (body.expiresAt === null || body.expiresAt === '') {
+        patch.expiresAt = null;
+      } else {
+        const ms = Date.parse(String(body.expiresAt));
+        if (!Number.isFinite(ms)) {
+          res.status(400).json({ error: 'সঠিক মেয়াদের তারিখ দিন।' });
+          return;
+        }
+        patch.expiresAt = new Date(ms).toISOString();
+      }
+    }
+
+    if (body.leaseNote !== undefined) {
+      patch.leaseNote = String(body.leaseNote || '').trim().slice(0, 240);
+    }
+
+    let domainChanged = false;
+    let nextDomain: string | undefined;
+    if (body.customDomain !== undefined) {
+      const rawDom = String(body.customDomain || '').trim();
+      if (!rawDom) {
+        nextDomain = '';
+        patch.customDomain = '';
+        domainChanged = true;
+      } else {
+        const normalized = normalizeVendorHostname(rawDom);
+        if (!normalized) {
+          res.status(400).json({ error: 'সঠিক ডোমেইন নাম দিন (যেমন: shop.example.com)।' });
+          return;
+        }
+        const controls = await getVendorControlMap();
+        const takenBy = Object.keys(controls).find(
+          (k) => Number(k) !== id && normalizeVendorHostname(controls[k]?.customDomain) === normalized,
+        );
+        if (takenBy) {
+          res.status(409).json({ error: 'এই কাস্টম ডোমেইনটি ইতিমধ্যে অন্য একটি শপে যুক্ত আছে।' });
+          return;
+        }
+        nextDomain = normalized;
+        patch.customDomain = normalized;
+        domainChanged = true;
+      }
+    }
+
+    if (body.unlockIfExtended === true) {
+      patch.locked = false;
+      patch.lockReason = '';
+      if (patch.billingStatus === undefined || patch.billingStatus === 'locked' || patch.billingStatus === 'expired') {
+        patch.billingStatus = 'active';
+      }
+    }
+
+    const entry = await setVendorControlPatch(id, patch, req.user?.uid || 'super_admin');
+    const access = evaluateVendorAccess(entry);
+    const ledger = await getVendorLedgerSummary(id, entry, false);
+    const modeLabel =
+      access.accessMode === 'demo' ? 'ডেমো' : access.accessMode === 'lease' ? 'লিজ' : 'স্থায়ী';
+    const expiryLabel = access.expiresAt
+      ? new Date(access.expiresAt).toLocaleDateString('bn-BD')
+      : 'মেয়াদহীন';
+
+    await Promise.allSettled([
+      pushVendorEvent({
+        eventType: domainChanged && nextMode === undefined && body.expiresAt === undefined && body.billingStatus === undefined
+          ? 'vendor.domain_updated'
+          : 'vendor.lease_updated',
+        vendorId: id,
+        shopNameBn: vendor.shopNameBn,
+        actorUid: req.user?.uid || 'super_admin',
+        actorRole: 'super_admin',
+        summary: domainChanged && nextMode === undefined && body.expiresAt === undefined && body.billingStatus === undefined
+          ? `${vendor.shopNameBn} শপের কাস্টম ডোমেইন আপডেট: ${nextDomain || 'মুছে ফেলা হয়েছে'}`
+          : `${vendor.shopNameBn} শপের প্ল্যান/মেয়াদ আপডেট: ${modeLabel} · ${access.planTier} · ${access.billingStatus} · মেয়াদ: ${expiryLabel}${access.leaseNote ? ` (${access.leaseNote})` : ''}`,
+      }),
+      logPlatformAudit({
+        actorUid: req.user?.uid || 'super_admin',
+        actorRole: 'super_admin',
+        eventType: 'vendor.lease_updated',
+        resourceType: 'vendor',
+        resourceId: String(id),
+        summary: `${vendor.shopNameBn} শপের সাবস্ক্রিপশন ও অ্যাক্সেস আপডেট (${access.planTier} / ${access.billingStatus})`,
+        metadata: {
+          accessMode: access.accessMode,
+          planTier: access.planTier,
+          billingStatus: access.billingStatus,
+          commissionRatePercent: access.commissionRatePercent,
+          monthlyFeeBdt: access.monthlyFeeBdt,
+          expiresAt: access.expiresAt,
+          customDomain: access.customDomain,
+          locked: access.locked,
+        },
+      }),
+    ]);
+
+    res.json({
+      vendor: {
+        ...vendor,
+        locked: access.locked,
+        manualLocked: access.manualLocked,
+        autoExpired: access.autoExpired,
+        isPendingApproval: access.isPendingApproval,
+        accessMode: access.accessMode,
+        planTier: access.planTier,
+        billingStatus: access.billingStatus,
+        commissionRatePercent: access.commissionRatePercent,
+        monthlyFeeBdt: access.monthlyFeeBdt,
+        paidUntilNote: access.paidUntilNote,
+        approvedAt: access.approvedAt,
+        expiresAt: access.expiresAt,
+        daysRemaining: access.daysRemaining,
+        leaseNote: access.leaseNote,
+        customDomain: access.customDomain,
+        lockReason: access.lockReason,
+        lockedAt: access.lockedAt,
+        ledger,
+      },
+    });
+  } catch (err) {
+    console.error('vendor access update error:', err);
+    res.status(500).json({ error: 'ভেন্ডর অ্যাক্সেস ও মেয়াদ আপডেট করা যায়নি।' });
+  }
+});
+
+platformRouter.post(
+  '/admin/vendors/:id/approve-payment',
+  optionalAuth,
+  requireSuperAdmin,
+  async (req: AuthRequest, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'সঠিক ভেন্ডর আইডি নয়।' });
+        return;
+      }
+      const [vendor] = await db.select().from(vendors).where(eq(vendors.id, id)).limit(1);
+      if (!vendor) {
+        res.status(404).json({ error: 'ভেন্ডর পাওয়া যায়নি।' });
+        return;
+      }
+      const extendDaysRaw = Number(req.body?.extendDays);
+      const extendDays = Number.isFinite(extendDaysRaw) ? Math.min(730, Math.max(0, Math.round(extendDaysRaw))) : 30;
+      const planTierRaw = req.body?.planTier;
+      const note = String(req.body?.note || '').trim().slice(0, 180);
+      const now = new Date();
+      const expiresAt =
+        extendDays > 0
+          ? new Date(now.getTime() + extendDays * 86400000).toISOString()
+          : undefined;
+      const patch: Record<string, unknown> = {
+        locked: false,
+        lockReason: '',
+        billingStatus: 'active',
+        approvedAt: now.toISOString(),
+        approvedByUid: req.user?.uid || 'super_admin',
+        ...(note ? { paidUntilNote: note } : {}),
+        ...(expiresAt ? { expiresAt, accessMode: 'lease' } : {}),
+        ...(planTierRaw && ['free', 'starter', 'growth', 'enterprise'].includes(String(planTierRaw))
+          ? { planTier: planTierRaw }
+          : {}),
+      };
+
+      const entry = await setVendorControlPatch(id, patch, req.user?.uid || 'super_admin');
+      const access = evaluateVendorAccess(entry);
+      const ledger = await getVendorLedgerSummary(id, entry, false);
+
+      await Promise.allSettled([
+        pushVendorEvent({
+          eventType: 'vendor.payment_approved',
+          vendorId: id,
+          shopNameBn: vendor.shopNameBn,
+          actorUid: req.user?.uid || 'super_admin',
+          actorRole: 'super_admin',
+          summary: `${vendor.shopNameBn} শপের পেমেন্ট অনুমোদিত ও আনলক করা হয়েছে${extendDays > 0 ? ` (+${extendDays} দিন মেয়াদ)` : ''}${note ? ` — ${note}` : ''}`,
+        }),
+        logPlatformAudit({
+          actorUid: req.user?.uid || 'super_admin',
+          actorRole: 'super_admin',
+          eventType: 'vendor.payment_approved',
+          resourceType: 'vendor',
+          resourceId: String(id),
+          summary: `পেমেন্ট অনুমোদন ও শপ সক্রিয়: ${vendor.shopNameBn}`,
+          metadata: { extendDays, planTier: access.planTier, expiresAt: access.expiresAt, note },
+        }),
+      ]);
+
+      res.json({
+        ok: true,
+        message: `"${vendor.shopNameBn}" শপের পেমেন্ট অনুমোদিত ও পোর্টাল সক্রিয় করা হয়েছে${extendDays > 0 ? ` (+${extendDays} দিন)` : ''}।`,
+        vendor: {
+          ...vendor,
+          locked: access.locked,
+          manualLocked: access.manualLocked,
+          autoExpired: access.autoExpired,
+          isPendingApproval: access.isPendingApproval,
+          accessMode: access.accessMode,
+          planTier: access.planTier,
+          billingStatus: access.billingStatus,
+          commissionRatePercent: access.commissionRatePercent,
+          monthlyFeeBdt: access.monthlyFeeBdt,
+          approvedAt: access.approvedAt,
+          expiresAt: access.expiresAt,
+          daysRemaining: access.daysRemaining,
+          customDomain: access.customDomain,
+          lockReason: access.lockReason,
+          ledger,
+        },
+      });
+    } catch (err) {
+      console.error('approve payment error:', err);
+      res.status(500).json({ error: 'পেমেন্ট অনুমোদন সম্পন্ন করা যায়নি।' });
+    }
+  },
+);
+
+platformRouter.post(
+  '/admin/vendors/delete-requests/:eventId/resolve',
+  optionalAuth,
+  requireSuperAdmin,
+  async (req: AuthRequest, res) => {
+    try {
+      const eventId = String(req.params.eventId || '').trim();
+      const rawDecision = String(req.body?.decision || '').trim().toLowerCase();
+      const note = String(req.body?.note || '').trim().slice(0, 240);
+      if (!eventId || (rawDecision !== 'approve' && rawDecision !== 'reject')) {
+        res.status(400).json({ error: 'সঠিক অনুরোধ আইডি এবং সিদ্ধান্ত (approve/reject) দিন।' });
+        return;
+      }
+
+      const decision = rawDecision === 'approve' ? 'approved' : 'rejected';
+      const actorUid = req.user?.uid || 'super_admin';
+      const resolved = await resolveVendorDeleteRequestEvent(eventId, decision, actorUid, note);
+      if (!resolved.ok) {
+        if (resolved.code === 'NOT_FOUND') {
+          res.status(404).json({ error: 'ডিলিট অনুরোধটি পাওয়া যায়নি।' });
+          return;
+        }
+        res.status(409).json({ error: 'এই ডিলিট অনুরোধটি ইতিমধ্যে নিষ্পত্তি করা হয়েছে।' });
+        return;
+      }
+
+      const reqEv = resolved.event;
+      let archived = false;
+      if (decision === 'approved' && reqEv.productId) {
+        const [prod] = await db.select().from(products).where(eq(products.id, reqEv.productId)).limit(1);
+        if (prod) {
+          await db
+            .update(products)
+            .set({ publishStatus: 'archived', active: false, updatedAt: new Date() })
+            .where(eq(products.id, prod.id));
+          await pushRecycleBinItem({
+            tenantId: 1,
+            entityType: 'product',
+            entityId: prod.id,
+            entityUid: String(prod.id),
+            titleSnapshot: prod.name,
+            subtitleSnapshot: `${reqEv.shopNameBn} · ৳${prod.price}`,
+            originalParentPath: '/marketplace',
+            snapshotJson: prod as unknown as Record<string, unknown>,
+            deletedByUid: actorUid,
+            deletedByRole: 'super_admin',
+          }).catch(() => {});
+          archived = true;
+        }
+      }
+
+      await Promise.allSettled([
+        pushVendorEvent({
+          eventType: decision === 'approved' ? 'vendor.delete_approved' : 'vendor.delete_rejected',
+          vendorId: reqEv.vendorId ?? null,
+          shopNameBn: reqEv.shopNameBn,
+          productId: reqEv.productId ?? null,
+          productName: reqEv.productName,
+          actorUid,
+          actorRole: 'super_admin',
+          summary:
+            decision === 'approved'
+              ? `"${reqEv.productName || 'পণ্য'}" ডিলিট অনুরোধ অনুমোদিত হয়েছে ও রিসাইকেল বিনে আর্কাইভ করা হয়েছে${note ? ` — ${note}` : ''}`
+              : `"${reqEv.productName || 'পণ্য'}" ডিলিট অনুরোধ প্রত্যাখ্যান করা হয়েছে (পণ্য লাইভ রাখা হয়েছে)${note ? ` — কারণ: ${note}` : ''}`,
+        }),
+        logPlatformAudit({
+          actorUid,
+          actorRole: 'super_admin',
+          eventType: decision === 'approved' ? 'vendor.delete_approved' : 'vendor.delete_rejected',
+          resourceType: 'product',
+          resourceId: String(reqEv.productId ?? eventId),
+          summary:
+            decision === 'approved'
+              ? `ভেন্ডরের ডিলিট অনুরোধ অনুমোদন ও আর্কাইভ: ${reqEv.productName || eventId}`
+              : `ভেন্ডরের ডিলিট অনুরোধ প্রত্যাখ্যান: ${reqEv.productName || eventId}`,
+          metadata: { eventId, decision, archived, note, vendorId: reqEv.vendorId, shopNameBn: reqEv.shopNameBn },
+        }),
+      ]);
+
+      res.json({
+        ok: true,
+        decision,
+        archived,
+        event: reqEv,
+        message:
+          decision === 'approved'
+            ? archived
+              ? 'ডিলিট অনুরোধ অনুমোদিত হয়েছে এবং পণ্যটি নিরাপদে রিসাইকেল বিনে আর্কাইভ করা হয়েছে।'
+              : 'ডিলিট অনুরোধ অনুমোদিত হয়েছে (পণ্যটি ইতিমধ্যে সিস্টেমে নেই)।'
+            : 'ডিলিট অনুরোধ প্রত্যাখ্যান করা হয়েছে। পণ্যটি আগের মতো লাইভ রয়েছে।',
+      });
+    } catch (err) {
+      console.error('resolve delete request error:', err);
+      res.status(500).json({ error: 'ডিলিট অনুরোধ নিষ্পত্তি করা যায়নি।' });
+    }
+  },
+);
+
+platformRouter.get('/admin/vendors/history', optionalAuth, requireSuperAdmin, async (_req: AuthRequest, res) => {
+  try {
+    const existing = await getVendorEvents();
+    const registeredIds = new Set(
+      existing.filter((e) => e.eventType === 'vendor.registered' && e.vendorId != null).map((e) => Number(e.vendorId)),
+    );
+    const [allVendors, controls, prodCounts] = await Promise.all([
+      db.select().from(vendors).orderBy(desc(vendors.createdAt)).limit(150),
+      getVendorControlMap(),
+      db
+        .select({
+          vendorId: products.vendorId,
+          cnt: sql<number>`count(*)::int`,
+        })
+        .from(products)
+        .where(sql`${products.vendorId} IS NOT NULL AND ${products.publishStatus} <> 'archived'`)
+        .groupBy(products.vendorId),
+    ]);
+    const countMap = new Map(prodCounts.map((r) => [Number(r.vendorId), Number(r.cnt || 0)]));
+
+    const missingBackfill = allVendors
+      .filter((v) => !registeredIds.has(v.id))
+      .map((v) => {
+        const cnt = countMap.get(v.id) ?? 0;
+        const locked = Boolean(controls[String(v.id)]?.locked);
+        return {
+          id: `bf-reg-${v.id}`,
+          eventType: 'vendor.registered' as const,
+          vendorId: v.id,
+          shopNameBn: v.shopNameBn,
+          actorUid: v.ownerUid,
+          actorRole: 'vendor',
+          summary: `পূর্ববর্তী নিবন্ধিত শপ (ব্যাকফিল): ${v.shopNameBn} (${v.category} · ${v.address}) — ${cnt}টি পণ্য${locked ? ' · লকড' : ''}`,
+          createdAt: v.createdAt ? new Date(v.createdAt).toISOString() : new Date().toISOString(),
+        };
+      });
+
+    const merged = [...existing, ...missingBackfill]
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, 250);
+
+    if (missingBackfill.length > 0) {
+      // Persist complete merged history once so subsequent reads are instant and idempotent
+      await kvSet(KV_KEYS.VENDOR_EVENTS, merged, 'Vendor Activity History', 'system_backfill').catch(() => {});
+    }
+
+    res.json({ events: merged, backfilledCount: missingBackfill.length });
+  } catch (err) {
+    console.error('vendor history error:', err);
+    res.status(500).json({ error: 'ভেন্ডর হিস্ট্রি লোড করা যায়নি।' });
   }
 });
 
@@ -2948,7 +3542,18 @@ const courierController = createCourierQueueController({
       note: ord.issueNote || '',
     };
   },
-  claimQueueItemForBooking: async () => true,
+  claimQueueItemForBooking: async (queueId) => {
+    const [ord] = await db
+      .select({ id: orders.id, status: orders.status })
+      .from(orders)
+      .where(eq(orders.id, queueId))
+      .limit(1);
+    if (!ord || ord.status === 'Courier Booked' || ord.status === 'Cancelled') return false;
+    const states = await getCourierStateMap();
+    if (states[String(queueId)]?.courierStatus === 'booking_in_progress') return false;
+    await setCourierState(queueId, 'booking_in_progress', '');
+    return true;
+  },
   markQueueBooked: async (params) => {
     await db
       .update(orders)
@@ -2959,8 +3564,12 @@ const courierController = createCourierQueueController({
         updatedAt: new Date(),
       })
       .where(eq(orders.id, params.orderId));
+    await setCourierState(params.orderId, 'booked', '');
   },
-  markQueueFailed: async () => {},
+  markQueueFailed: async (params) => {
+    const errText = String(params.providerResponse?.error || 'Courier booking failed').slice(0, 300);
+    await setCourierState(params.queueId, 'failed', errText);
+  },
   writeAuditLog: async (entry) => {
     await logPlatformAudit({
       tenantId: 1,
@@ -2975,28 +3584,79 @@ const courierController = createCourierQueueController({
 });
 
 const recycleBinController = createRecycleBinController({
-  getItem: async (id) => ({
-    id,
-    entity_type: 'product',
-    entity_id: id,
-    title_snapshot: 'Archived Item',
-    original_parent_path: '/products',
-    snapshot_json: {},
-    deleted_by_user_id: 1,
-    deleted_by_role: 'admin',
-    restored_at: null,
-    purged_at: null,
-  }),
-  checkSlugOrSkuConflict: async () => false,
+  getItem: async (id) => {
+    await ensurePlatformSeed();
+    const items = await getRecycleBinItems();
+    const row = items.find((it) => it.id === id);
+    if (!row) return null;
+    const entityType = (
+      ['product', 'category', 'specialist', 'campaign_job'].includes(row.entityType)
+        ? row.entityType
+        : 'product'
+    ) as 'product' | 'category' | 'specialist' | 'campaign_job';
+    return {
+      id: row.id,
+      entity_type: entityType,
+      entity_id: row.entityId,
+      title_snapshot: row.titleSnapshot,
+      original_parent_path: row.originalParentPath,
+      snapshot_json: row.snapshotJson || {},
+      deleted_by_user_id: null,
+      deleted_by_role: row.deletedByRole,
+      restored_at: row.restoredAt,
+      purged_at: row.purgedAt,
+    };
+  },
+  checkSlugOrSkuConflict: async ({ entityType, entityId, snapshot, overrideSlug }) => {
+    if (entityType !== 'product') return false;
+    const targetSlug = (overrideSlug || String(snapshot.slug || '')).trim();
+    if (!targetSlug) return false;
+    const existing = await db
+      .select({ id: products.id })
+      .from(products)
+      .where(and(eq(products.slug, targetSlug), sql`${products.id} <> ${entityId}`))
+      .limit(1);
+    return existing.length > 0;
+  },
   restoreEntityFromSnapshot: async (params) => {
-    if (params.item.entity_type === 'product') {
-      await db.update(products).set({ active: true, updatedAt: new Date() }).where(eq(products.id, params.item.entity_id));
+    const items = await getRecycleBinItems();
+    const binRow = items.find((it) => it.id === params.item.id);
+    if (!binRow) return;
+
+    if (binRow.entityType === 'product') {
+      const prevPub = String(binRow.snapshotJson?.previousPublishStatus || 'published');
+      const nextSlug = params.overrideSlug?.trim();
+      await db
+        .update(products)
+        .set({
+          active: true,
+          publishStatus: prevPub === 'archived' ? 'published' : prevPub,
+          ...(nextSlug ? { slug: nextSlug } : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(products.id, binRow.entityId));
+    } else if (binRow.entityType === 'account' && binRow.entityUid) {
+      await setAccountStatus(binRow.entityUid, 'active', 'super_admin');
+      await db.update(users).set({ updatedAt: new Date() }).where(eq(users.uid, binRow.entityUid));
     }
+
+    const updated = items.map((it) =>
+      it.id === binRow.id ? { ...it, restoredAt: new Date().toISOString() } : it,
+    );
+    await saveRecycleBinItems(updated);
   },
   purgeEntityPermanently: async (params) => {
-    if (params.item.entity_type === 'product') {
-      await db.delete(products).where(eq(products.id, params.item.entity_id));
+    const items = await getRecycleBinItems();
+    const binRow = items.find((it) => it.id === params.item.id);
+    if (!binRow) return;
+
+    if (binRow.entityType === 'product') {
+      await db.delete(products).where(eq(products.id, binRow.entityId));
     }
+    const updated = items.map((it) =>
+      it.id === binRow.id ? { ...it, purgedAt: new Date().toISOString() } : it,
+    );
+    await saveRecycleBinItems(updated);
   },
   writeAuditLog: async (entry) => {
     await logPlatformAudit({
@@ -3079,6 +3739,33 @@ platformRouter.post(
   courierController.bookCourierItem
 );
 
+platformRouter.get(
+  '/super-admin/recycle-bin',
+  optionalAuth,
+  requireSuperAdmin,
+  async (_req: AuthRequest, res) => {
+    try {
+      await ensurePlatformSeed();
+      const rows = (await getRecycleBinItems()).filter((r) => !r.restoredAt && !r.purgedAt);
+      res.json({
+        items: rows.map((r) => ({
+          recycleBinId: r.id,
+          entity: r.entityType,
+          id: r.entityId,
+          title: r.titleSnapshot,
+          subtitle: r.subtitleSnapshot || r.originalParentPath,
+          deletedAt: r.deletedAt,
+          expiresAt: r.expiresAt,
+          deletedBy: r.deletedByUid,
+        })),
+      });
+    } catch (err) {
+      console.error('GET /super-admin/recycle-bin error:', err);
+      res.status(500).json({ error: 'প্ল্যাটফর্ম রিসাইকেল বিন লোড করা যায়নি।' });
+    }
+  },
+);
+
 platformRouter.post(
   '/super-admin/recycle-bin/:id/restore',
   optionalAuth,
@@ -3093,6 +3780,159 @@ platformRouter.delete(
   security.enforceSystemState,
   security.requireSuperAdmin,
   recycleBinController.permanentDeleteItem
+);
+
+// ==================== SUPER ADMIN DATA-STORAGE CONTROLS ====================
+platformRouter.get(
+  '/admin/storage-controls',
+  optionalAuth,
+  requireSuperAdmin,
+  async (_req: AuthRequest, res) => {
+    try {
+      await ensurePlatformSeed();
+      const [controls, allBin, countRows] = await Promise.all([
+        getStorageControls(),
+        getRecycleBinItems(),
+        db.execute(sql`
+          SELECT
+            (SELECT count(*)::int FROM users) AS users_count,
+            (SELECT count(*)::int FROM products) AS products_count,
+            (SELECT count(*)::int FROM orders) AS orders_count,
+            (SELECT count(*)::int FROM vendors) AS vendors_count,
+            (SELECT count(*)::int FROM financial_ledgers) AS ledgers_count,
+            (SELECT count(*)::int FROM landing_pages) AS landing_pages_count
+        `),
+      ]);
+      const c = (countRows.rows[0] || {}) as Record<string, number>;
+      const nowMs = Date.now();
+      const activeBin = allBin.filter((r) => !r.restoredAt && !r.purgedAt);
+      const expiredBin = activeBin.filter((r) => new Date(r.expiresAt).getTime() <= nowMs);
+
+      res.json({
+        controls,
+        counts: {
+          users: Number(c.users_count ?? 0),
+          products: Number(c.products_count ?? 0),
+          orders: Number(c.orders_count ?? 0),
+          vendors: Number(c.vendors_count ?? 0),
+          financialLedgers: Number(c.ledgers_count ?? 0),
+          landingPages: Number(c.landing_pages_count ?? 0),
+          activeRecycleBin: activeBin.length,
+          expiredRecycleBin: expiredBin.length,
+        },
+      });
+    } catch (err) {
+      console.error('GET /admin/storage-controls error:', err);
+      res.status(500).json({ error: 'ডেটা-স্টোরেজ কন্ট্রোল লোড করা যায়নি।' });
+    }
+  },
+);
+
+platformRouter.put(
+  '/admin/storage-controls',
+  optionalAuth,
+  requireSuperAdmin,
+  async (req: AuthRequest, res) => {
+    try {
+      await ensurePlatformSeed();
+      const updated = await saveStorageControls(
+        {
+          storageRetentionDays: Number(req.body?.storageRetentionDays),
+          autoPurgeExpiredBin: Boolean(req.body?.autoPurgeExpiredBin),
+        },
+        req.user!.uid,
+      );
+      res.json({ controls: updated });
+    } catch (err) {
+      console.error('PUT /admin/storage-controls error:', err);
+      res.status(500).json({ error: 'স্টোরেজ সেটিংস সংরক্ষণ করা যায়নি।' });
+    }
+  },
+);
+
+platformRouter.post(
+  '/admin/storage-controls/purge-expired',
+  optionalAuth,
+  requireSuperAdmin,
+  async (req: AuthRequest, res) => {
+    try {
+      await ensurePlatformSeed();
+      const items = await getRecycleBinItems();
+      const nowMs = Date.now();
+      let purgedCount = 0;
+      const nextItems = [];
+
+      for (const item of items) {
+        const isExpired =
+          !item.restoredAt && !item.purgedAt && new Date(item.expiresAt).getTime() <= nowMs;
+        if (isExpired) {
+          if (item.entityType === 'product') {
+            await db.delete(products).where(eq(products.id, item.entityId));
+          }
+          purgedCount += 1;
+          nextItems.push({ ...item, purgedAt: new Date().toISOString() });
+        } else {
+          nextItems.push(item);
+        }
+      }
+
+      if (purgedCount > 0) {
+        await saveRecycleBinItems(nextItems, req.user!.uid);
+      }
+
+      res.json({ ok: true, purgedCount });
+    } catch (err) {
+      console.error('POST /admin/storage-controls/purge-expired error:', err);
+      res.status(500).json({ error: 'মেয়াদোত্তীর্ণ রিসাইকেল বিন পরিষ্কার করা যায়নি।' });
+    }
+  },
+);
+
+platformRouter.get(
+  '/admin/storage-controls/export',
+  optionalAuth,
+  requireSuperAdmin,
+  async (req: AuthRequest, res) => {
+    try {
+      await ensurePlatformSeed();
+      const [allProducts, allOrders, allVendors, allBin, allBranding] = await Promise.all([
+        db.select().from(products),
+        db.select().from(orders),
+        db.select().from(vendors),
+        getRecycleBinItems(),
+        db.select().from(brandingVersions).orderBy(desc(brandingVersions.versionNumber)).limit(5),
+      ]);
+
+      await saveStorageControls(
+        { lastBackupExportAt: new Date().toISOString() },
+        req.user?.uid || 'super_admin',
+      );
+
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        schemaVersion: '1.0',
+        note: 'Non-secret operational data backup export (no credentials or API keys included)',
+        counts: {
+          products: allProducts.length,
+          orders: allOrders.length,
+          vendors: allVendors.length,
+          recycleBinItems: allBin.length,
+        },
+        products: allProducts,
+        orders: allOrders,
+        vendors: allVendors,
+        recycleBinItems: allBin,
+        brandingVersions: allBranding,
+      };
+
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="prachin360-backup-${new Date().toISOString().slice(0, 10)}.json"`);
+      res.send(JSON.stringify(payload, null, 2));
+    } catch (err) {
+      console.error('GET /admin/storage-controls/export error:', err);
+      res.status(500).json({ error: 'ব্যাকআপ এক্সপোর্ট করা যায়নি।' });
+    }
+  },
 );
 
 // ==================== GLOBAL EDIT MODE & UNIVERSAL DYNAMIC CONTENT EDITOR ====================
@@ -3194,6 +4034,19 @@ platformRouter.get('/content/admin', optionalAuth, requireSuperAdmin, async (_re
 platformRouter.put('/content', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
   try {
     await ensurePlatformSeed();
+    const [sec] = await db
+      .select({ globalEditMode: adminSecuritySettings.globalEditMode })
+      .from(adminSecuritySettings)
+      .where(eq(adminSecuritySettings.configKey, 'global'))
+      .limit(1);
+
+    if (!sec?.globalEditMode) {
+      res.status(403).json({
+        error: 'Global Edit Mode বর্তমানে নিষ্ক্রিয় (OFF)। কন্টেন্ট পরিবর্তন করতে প্রথমে Super Admin থেকে গ্লোবাল এডিট মোড চালু (ON) করুন।',
+      });
+      return;
+    }
+
     const updates: Array<{
       contentKey: string;
       valueText: string;
@@ -3330,6 +4183,20 @@ platformRouter.get('/content/:key/versions', optionalAuth, requireSuperAdmin, as
 
 platformRouter.post('/content/versions/:versionId/restore', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
   try {
+    await ensurePlatformSeed();
+    const [sec] = await db
+      .select({ globalEditMode: adminSecuritySettings.globalEditMode })
+      .from(adminSecuritySettings)
+      .where(eq(adminSecuritySettings.configKey, 'global'))
+      .limit(1);
+
+    if (!sec?.globalEditMode) {
+      res.status(403).json({
+        error: 'Global Edit Mode বর্তমানে নিষ্ক্রিয় (OFF)। ভার্সন রিস্টোর করতে প্রথমে Super Admin থেকে গ্লোবাল এডিট মোড চালু (ON) করুন।',
+      });
+      return;
+    }
+
     const versionId = Number(req.params.versionId);
     if (!Number.isInteger(versionId)) {
       res.status(400).json({ error: 'সঠিক ভার্সন আইডি নয়।' });

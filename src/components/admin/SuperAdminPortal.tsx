@@ -17,6 +17,7 @@ import {
   Info,
   Layers,
   Link2,
+  Lock,
   LogOut,
   Menu,
   MessageCircle,
@@ -34,6 +35,7 @@ import {
   Sparkles,
   Stethoscope,
   Truck,
+  Unlock,
   Users,
   Wallet,
   X,
@@ -59,6 +61,13 @@ import { RecycleBinAuditPanel } from './RecycleBinAuditPanel.tsx';
 import { OrgHierarchyAdminPanel } from './OrgHierarchyAdminPanel.tsx';
 import { GlobalContentEditorPanel } from './GlobalContentEditorPanel.tsx';
 import { UnitAdminHubPanel } from './UnitAdminHubPanel.tsx';
+import { PrachinConnectAdminPanel } from './PrachinConnectAdminPanel.tsx';
+import {
+  VendorControlCrmPanel,
+  type CrmUserRow,
+  type CrmVendorEventRow,
+  type CrmVendorRow,
+} from './VendorControlCrmPanel.tsx';
 import { SaasHub } from '../saas/SaasHub.tsx';
 
 type SectionId =
@@ -91,7 +100,8 @@ type SectionId =
   | 'content_editor'
   | 'unit_hub'
   | 'recycle_bin'
-  | 'audit_logs';
+  | 'audit_logs'
+  | 'prachin_connect';
 
 type MainTabId =
   | 'overview'
@@ -108,7 +118,8 @@ type MainTabId =
   | 'content_editor'
   | 'security'
   | 'recycle_bin'
-  | 'audit_logs';
+  | 'audit_logs'
+  | 'prachin_connect';
 
 type InventorySubTab = 'inventory' | 'media' | 'landing_pages' | 'sliders';
 type FinanceSubTab = 'ledgers' | 'points_treasury' | 'wallet' | 'referrals' | 'withdrawals' | 'payroll';
@@ -185,6 +196,7 @@ const NAV_GROUPS: Array<{
       { id: 'security', label: 'ব্র্যান্ডিং, লোগো ও নিরাপত্তা', icon: ShieldCheck, iconClass: 'text-slate-300' },
       { id: 'recycle_bin', label: 'রিসাইকেল বিন (৩০ দিন)', icon: RotateCcw, iconClass: 'text-rose-300' },
       { id: 'audit_logs', label: 'অডিট লগ', icon: History, iconClass: 'text-slate-400' },
+      { id: 'prachin_connect', label: 'Prachin Connect ও রিংটোন', icon: MessageSquare, iconClass: 'text-emerald-400' },
     ],
   },
 ];
@@ -205,6 +217,7 @@ const TAB_TITLES: Record<MainTabId, string> = {
   security: 'ব্র্যান্ডিং ও সিকিউরিটি',
   recycle_bin: 'রিসাইকেল বিন (৩০ দিন রিকভারি)',
   audit_logs: 'সিকিউরিটি অডিট লগ',
+  prachin_connect: 'Prachin Connect – রিংটোন ও কল কন্ট্রোল',
 };
 
 const BN_DAYS = ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহঃ', 'শুক্র', 'শনি'];
@@ -318,12 +331,9 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
   const [serviceFilterCatId, setServiceFilterCatId] = useState(0);
   const [serviceFilterSubId, setServiceFilterSubId] = useState(0);
 
-  const [crmUsers, setCrmUsers] = useState<
-    Array<{ uid: string; displayName: string; email: string; role: string; walletBalance: number }>
-  >([]);
-  const [crmVendors, setCrmVendors] = useState<
-    Array<{ id: number; shopNameBn: string; category: string; phone: string; verified: boolean }>
-  >([]);
+  const [crmUsers, setCrmUsers] = useState<CrmUserRow[]>([]);
+  const [crmVendors, setCrmVendors] = useState<CrmVendorRow[]>([]);
+  const [vendorHistory, setVendorHistory] = useState<CrmVendorEventRow[]>([]);
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastSeq = useRef(1);
@@ -428,17 +438,28 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
     void loadDashboardData();
   }, [fbUser, loadDashboardData]);
 
+  const loadVendorCrmData = useCallback(() => {
+    if (!fbUser) return;
+    optionalAuthFetch('/api/platform/admin/crm')
+      .then((r) => r.json())
+      .then((d) => {
+        setCrmUsers(d.users || []);
+        setCrmVendors(d.vendors || []);
+      })
+      .catch(() => {});
+    optionalAuthFetch('/api/platform/admin/vendors/history')
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d.events)) setVendorHistory(d.events);
+      })
+      .catch(() => {});
+  }, [fbUser]);
+
   useEffect(() => {
     if (activeTab === 'rentals' && rentSub === 'crm' && fbUser) {
-      optionalAuthFetch('/api/platform/admin/crm')
-        .then((r) => r.json())
-        .then((d) => {
-          setCrmUsers(d.users || []);
-          setCrmVendors(d.vendors || []);
-        })
-        .catch(() => {});
+      loadVendorCrmData();
     }
-  }, [activeTab, rentSub, fbUser]);
+  }, [activeTab, rentSub, fbUser, loadVendorCrmData]);
 
   const switchTab = useCallback((tab: MainTabId) => {
     setActiveTab(tab);
@@ -1761,73 +1782,13 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
               {rentSub === 'hierarchy' && <OrgHierarchyAdminPanel onToast={showToast} />}
               {rentSub === 'unit_hub' && <UnitAdminHubPanel mode="super_admin" onToast={showToast} />}
               {rentSub === 'crm' && (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                  <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto shadow-sm">
-                    <div className="p-4 border-b border-slate-100 text-xs font-bold text-slate-800">
-                      কাস্টমার ও অ্যাকাউন্ট ({crmUsers.length})
-                    </div>
-                    <table className="w-full text-xs text-left">
-                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                        <tr>
-                          <th className="p-3">নাম</th>
-                          <th className="p-3">রোল</th>
-                          <th className="p-3 text-right">ওয়ালেট</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {crmUsers.length === 0 ? (
-                          <tr>
-                            <td colSpan={3} className="p-6 text-center text-slate-400">
-                              কোনো ইউজার ডাটা পাওয়া যায়নি
-                            </td>
-                          </tr>
-                        ) : (
-                          crmUsers.map((u) => (
-                            <tr key={u.uid} className="hover:bg-slate-50/70">
-                              <td className="p-3">
-                                <div className="font-bold text-slate-800">{u.displayName}</div>
-                                <div className="text-[10px] text-slate-400">{u.email}</div>
-                              </td>
-                              <td className="p-3">{u.role}</td>
-                              <td className="p-3 text-right font-mono font-bold">৳{u.walletBalance}</td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto shadow-sm">
-                    <div className="p-4 border-b border-slate-100 text-xs font-bold text-slate-800">
-                      ভেন্ডর ও ডিলার ({crmVendors.length})
-                    </div>
-                    <table className="w-full text-xs text-left">
-                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                        <tr>
-                          <th className="p-3">দোকান</th>
-                          <th className="p-3">ক্যাটাগরি</th>
-                          <th className="p-3">ফোন</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {crmVendors.length === 0 ? (
-                          <tr>
-                            <td colSpan={3} className="p-6 text-center text-slate-400">
-                              কোনো ভেন্ডর ডাটা পাওয়া যায়নি
-                            </td>
-                          </tr>
-                        ) : (
-                          crmVendors.map((v) => (
-                            <tr key={v.id} className="hover:bg-slate-50/70">
-                              <td className="p-3 font-bold text-slate-800">{v.shopNameBn}</td>
-                              <td className="p-3">{v.category}</td>
-                              <td className="p-3 font-mono">{v.phone}</td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
+                <VendorControlCrmPanel
+                  users={crmUsers}
+                  vendors={crmVendors}
+                  history={vendorHistory}
+                  onRefresh={loadVendorCrmData}
+                  onToast={showToast}
+                />
               )}
               {rentSub === 'unified' && <UnifiedPrachinAdminPanel />}
             </section>
@@ -1951,6 +1912,20 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
           {activeTab === 'audit_logs' && (
             <section className="p360-admin-fade">
               <RecycleBinAuditPanel mode="audit_logs" onToast={showToast} />
+            </section>
+          )}
+
+          {/* ==================== PRACHIN CONNECT ADMIN ==================== */}
+          {activeTab === 'prachin_connect' && (
+            <section className="p360-admin-fade">
+              <PrachinConnectAdminPanel
+                apiFetch={(path, init) =>
+                  optionalAuthFetch(path, {
+                    ...init,
+                    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+                  })
+                }
+              />
             </section>
           )}
         </main>

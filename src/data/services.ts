@@ -285,6 +285,38 @@ export interface AppSettingsDTO {
   disabledServiceIds: string[];
 }
 
+export type VendorPlanTier = 'free' | 'starter' | 'growth' | 'enterprise';
+export type VendorBillingStatus = 'pending_approval' | 'active' | 'past_due' | 'locked' | 'expired';
+
+export interface VendorLedgerOrderDTO {
+  id: number;
+  productName: string;
+  quantity: number;
+  totalPrice: number;
+  status: string;
+  createdAt: string;
+}
+
+export interface VendorLedgerSummaryDTO {
+  vendorId: number;
+  totalOrders: number;
+  pendingOrders: number;
+  deliveredOrders: number;
+  cancelledOrders: number;
+  grossRevenue: number;
+  deliveredRevenue: number;
+  commissionRatePercent: number;
+  commissionDue: number;
+  netPayable: number;
+  productCount: number;
+  planTier: VendorPlanTier;
+  billingStatus: VendorBillingStatus;
+  monthlyFeeBdt: number;
+  expiresAt: string | null;
+  daysRemaining: number | null;
+  recentOrders?: VendorLedgerOrderDTO[];
+}
+
 export interface VendorDTO {
   id: number;
   ownerUid: string;
@@ -298,6 +330,31 @@ export interface VendorDTO {
   verified: boolean;
   accentHex: string;
   createdAt: string;
+  locked?: boolean;
+  manualLocked?: boolean;
+  autoExpired?: boolean;
+  isPendingApproval?: boolean;
+  accessMode?: 'permanent' | 'demo' | 'lease';
+  planTier?: VendorPlanTier;
+  billingStatus?: VendorBillingStatus;
+  commissionRatePercent?: number;
+  monthlyFeeBdt?: number;
+  paidUntilNote?: string;
+  approvedAt?: string | null;
+  expiresAt?: string | null;
+  daysRemaining?: number | null;
+  leaseNote?: string;
+  customDomain?: string;
+  lockReason?: string;
+  lockedAt?: string | null;
+  productCount?: number;
+  pendingDeleteCount?: number;
+  ledger?: VendorLedgerSummaryDTO;
+  village?: string;
+  bazar?: string;
+  thana?: string;
+  area?: string;
+  district?: string;
 }
 
 export interface ProductDTO {

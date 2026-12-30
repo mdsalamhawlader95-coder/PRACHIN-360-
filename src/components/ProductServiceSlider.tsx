@@ -126,9 +126,11 @@ export function ProductServiceSlider({
             onMouseEnter={() => setPaused(true)}
             onMouseLeave={() => setPaused(false)}
             onTouchStart={(e) => {
+              setPaused(true);
               touchStartX.current = e.touches[0]?.clientX ?? null;
             }}
             onTouchEnd={(e) => {
+              setPaused(false);
               if (touchStartX.current === null || items.length <= 1) return;
               const delta = (e.changedTouches[0]?.clientX ?? 0) - touchStartX.current;
               if (delta > 45) goTo(safeIdx - 1);

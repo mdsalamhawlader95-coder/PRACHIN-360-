@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -11,6 +11,7 @@ import {
   LogIn,
   LogOut,
   QrCode,
+  Rocket,
   Send,
   Shield,
   ShieldCheck,
@@ -340,29 +341,83 @@ export function WalletReferralView({
     }
   };
 
-  const handlePointTransfer = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const [holdProgress, setHoldProgress] = useState(0);
+  const [isHolding, setIsHolding] = useState(false);
+  const [rocketLaunching, setRocketLaunching] = useState(false);
+  const holdIntervalRef = useRef<NodeJS.Timeout | null>(null);
+
+  const executePointTransfer = async () => {
     if (!isSignedIn) {
       onRequireSignIn();
       return;
     }
     setErr('');
     setMsg('');
-    const res = await optionalAuthFetch('/api/platform/points/transfer', {
-      method: 'POST',
-      body: JSON.stringify({
-        recipientIdentifier: transferTo,
-        amount: Number(transferAmt),
-        note: transferNote || 'Member Point Transfer',
-      }),
-    });
-    const d = await res.json();
-    if (!res.ok) return setErr(d.error || 'পয়েন্ট ট্রান্সফার করা যায়নি।');
-    setTransferTo('');
-    setTransferAmt('');
-    setTransferNote('');
-    setMsg(`${d.recipientName} (${d.recipientDigitalNumber})-কে ${d.amount} পয়েন্ট পাঠানো হয়েছে। Ref: ${d.txRef}`);
-    await loadData();
+    try {
+      const res = await optionalAuthFetch('/api/platform/points/transfer', {
+        method: 'POST',
+        body: JSON.stringify({
+          recipientIdentifier: transferTo,
+          amount: Number(transferAmt),
+          note: transferNote || 'Member Point Transfer',
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        setErr(d.error || 'পয়েন্ট ট্রান্সফার করা যায়নি।');
+        return;
+      }
+      setTransferTo('');
+      setTransferAmt('');
+      setTransferNote('');
+      setMsg(`${d.recipientName} (${d.recipientDigitalNumber})-কে ${d.amount} পয়েন্ট সফলভাবে পাঠানো হয়েছে 🚀। Ref: ${d.txRef}`);
+      await loadData();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'পয়েন্ট ট্রান্সফার ব্যর্থ');
+    } finally {
+      setHoldProgress(0);
+      setIsHolding(false);
+      setTimeout(() => setRocketLaunching(false), 900);
+    }
+  };
+
+  const startHoldTransfer = () => {
+    if (!transferTo.trim() || Number(transferAmt) <= 0) {
+      setErr('অনুগ্রহ করে প্রাপক আইডি এবং সঠিক পয়েন্টের পরিমাণ (ন্যূনতম ১) দিন।');
+      return;
+    }
+    setErr('');
+    setIsHolding(true);
+    let p = 0;
+    if (holdIntervalRef.current) clearInterval(holdIntervalRef.current);
+    holdIntervalRef.current = setInterval(() => {
+      p += 4;
+      if (p >= 100) {
+        clearInterval(holdIntervalRef.current!);
+        holdIntervalRef.current = null;
+        setHoldProgress(100);
+        setRocketLaunching(true);
+        void executePointTransfer();
+      } else {
+        setHoldProgress(p);
+      }
+    }, 45);
+  };
+
+  const cancelHoldTransfer = () => {
+    if (holdIntervalRef.current) {
+      clearInterval(holdIntervalRef.current);
+      holdIntervalRef.current = null;
+    }
+    if (!rocketLaunching) {
+      setIsHolding(false);
+      setHoldProgress(0);
+    }
+  };
+
+  const handlePointTransfer = (e: React.FormEvent) => {
+    e.preventDefault();
+    // Handled by Hold-to-Transfer button
   };
 
   const handleRoleUpgradeApply = async (e: React.FormEvent) => {
@@ -945,9 +1000,48 @@ export function WalletReferralView({
               placeholder="ট্রান্সফার নোট (ঐচ্ছিক)"
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
             />
-            <button type="submit" className="w-full py-2.5 rounded-xl bg-[#0F766E] text-white text-xs font-bold">
-              পয়েন্ট পাঠান
-            </button>
+            <div className="relative pt-2">
+              <button
+                type="button"
+                onMouseDown={startHoldTransfer}
+                onMouseUp={cancelHoldTransfer}
+                onMouseLeave={cancelHoldTransfer}
+                onTouchStart={startHoldTransfer}
+                onTouchEnd={cancelHoldTransfer}
+                className="relative w-full py-3.5 rounded-xl bg-gradient-to-r from-[#0F766E] to-emerald-700 text-white text-xs sm:text-sm font-bold shadow-md overflow-hidden select-none active:scale-[0.99] transition-all cursor-pointer flex items-center justify-center"
+              >
+                {/* Hold Progress Fill */}
+                <div
+                  className="absolute inset-y-0 left-0 bg-teal-400/40 transition-all ease-linear"
+                  style={{ width: `${holdProgress}%` }}
+                />
+
+                {/* Animated Rocket and Text */}
+                <div className="relative z-10 flex items-center justify-center gap-2">
+                  <div
+                    className={`transition-all duration-700 ease-out ${
+                      rocketLaunching
+                        ? '-translate-y-24 scale-150 opacity-0'
+                        : isHolding
+                          ? 'scale-110 -translate-y-0.5 animate-bounce'
+                          : ''
+                    }`}
+                  >
+                    <Rocket className={`w-5 h-5 text-amber-300 transition-transform ${isHolding ? '-rotate-45' : ''}`} />
+                  </div>
+                  <span>
+                    {rocketLaunching
+                      ? 'রকেট উড়ছে... পয়েন্ট পাঠানো হচ্ছে!'
+                      : isHolding
+                        ? `চেপে ধরে রাখুন (${Math.round(holdProgress)}%)`
+                        : 'পয়েন্ট পাঠাতে চেপে ধরে রাখুন 🚀'}
+                  </span>
+                </div>
+              </button>
+              <p className="text-[10px] text-center text-slate-400 mt-1">
+                ভুল ট্রান্সফার রোধে বাটনটি দেড় (১.৫) সেকেন্ড চেপে ধরে রাখুন
+              </p>
+            </div>
           </form>
 
           {/* Role Upgrade / Ownership Application (Preserves ID, KYC & History) */}

@@ -1,34 +1,40 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  Camera,
+  Check,
   CheckCheck,
+  Copy,
   CreditCard,
+  Edit3,
   Eye,
   EyeOff,
+  FileText,
+  Film,
+  Forward,
   Image as ImageIcon,
   Lock,
   MapPin,
   MessageCircle,
   Mic,
-  MicOff,
   Paperclip,
   Phone,
   PhoneCall,
-  PhoneOff,
+  Pin,
   Plus,
   QrCode,
   Reply,
   Search,
   Send,
+  Settings,
   ShoppingBag,
   Smile,
   Square,
+  Star,
+  Trash2,
+  UserPlus,
   UserSearch,
   Users,
   Video,
-  VideoOff,
-  Volume2,
   X,
 } from 'lucide-react';
 import type {
@@ -39,6 +45,17 @@ import type {
   ProductDTO,
 } from '../data/services.ts';
 import { optionalAuthFetch } from '../lib/firebase.ts';
+import { ringtoneEngine, type RingtoneDef } from '../lib/ringtoneEngine.ts';
+import {
+  PrachinConnectCallOverlay,
+  type ActiveCallSession,
+  type WaitingCallNotice,
+} from './connect/PrachinConnectCallOverlay.tsx';
+import {
+  PrachinConnectPanel,
+  type ConnectPrefs,
+  type ConnectPublicProfile,
+} from './connect/PrachinConnectPanel.tsx';
 
 interface ChatModuleProps {
   threads: ChatThreadDTO[];
@@ -53,6 +70,7 @@ interface ChatModuleProps {
   guestId: string;
   initialSubTab?: 'chats' | 'status' | 'calls' | 'groups';
   pendingAutoMessage?: string | null;
+  preferredThreadTitle?: string | null;
   onConsumeAutoMessage?: () => void;
   onOpenProductOrder?: (product: ProductDTO) => void;
   onStartCallType?: 'audio' | 'video' | null;
@@ -60,6 +78,35 @@ interface ChatModuleProps {
 }
 
 const QUICK_EMOJIS = ['👍', '❤️', '😊', '🙏', '✅', '🎉', '📦', '💰', '📞', '🤝', '🌿', '🔥'];
+const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '🙏', '✅'];
+const QUICK_GIFS = [
+  { label: 'ধন্যবাদ', emoji: '🙏✨', tone: 'from-emerald-500 to-teal-600' },
+  { label: 'স্বাগতম', emoji: '👋🌿', tone: 'from-sky-500 to-indigo-600' },
+  { label: 'অর্ডার কনফার্মড', emoji: '📦✅', tone: 'from-amber-500 to-orange-600' },
+  { label: 'শুভ সকাল', emoji: '☀️🌸', tone: 'from-rose-500 to-pink-600' },
+];
+const DEFAULT_PREFS: ConnectPrefs = {
+  username: '',
+  bio: '',
+  mobilePublic: false,
+  mobileNumber: '',
+  showOnline: true,
+  showLastSeen: true,
+  callRingtoneId: 'rt-natural-breeze',
+  messageSoundId: 'rt-msg-ping',
+  vibrateOnCall: true,
+  vibrateOnMessage: true,
+  flashAlertEnabled: false,
+  nightModeEnabled: false,
+  nightCallRingtoneId: 'rt-islamic-soft',
+  nightMessageSoundId: 'rt-silent',
+  nightVibrateOnly: false,
+  wakeScreenOnCall: true,
+  proximityDimEnabled: true,
+  quranRecitationConsent: false,
+  silentMode: false,
+  avatarUrl: '',
+};
 
 export function ChatModule({
   threads,
@@ -74,6 +121,7 @@ export function ChatModule({
   guestId,
   initialSubTab = 'chats',
   pendingAutoMessage,
+  preferredThreadTitle,
   onConsumeAutoMessage,
   onOpenProductOrder,
   onStartCallType,
@@ -98,16 +146,40 @@ export function ChatModule({
   const [typingUser, setTypingUser] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
   const [recordSecs, setRecordSecs] = useState(0);
-  const [activeCall, setActiveCall] = useState<{
-    type: 'audio' | 'video';
-    calleeName: string;
-    threadId: number | null;
-    seconds: number;
-    muted: boolean;
-    videoOn: boolean;
-  } | null>(null);
+  const [voiceTyping, setVoiceTyping] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [toastMsg, setToastMsg] = useState('');
+
+  // Prachin Connect states
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [connectTab, setConnectTab] = useState<'search' | 'contacts' | 'settings'>('search');
+  const [ringtones, setRingtones] = useState<RingtoneDef[]>([]);
+  const [connectPrefs, setConnectPrefs] = useState<ConnectPrefs>(DEFAULT_PREFS);
+  const [myIdentity, setMyIdentity] = useState<{
+    displayName: string;
+    companyUserId?: string;
+    digitalCommNumber?: string;
+    qrToken?: string;
+  }>({ displayName: actorName });
+  const [onlineUids, setOnlineUids] = useState<Set<string>>(new Set());
+
+  // Real WebRTC Call states
+  const [callSession, setCallSession] = useState<ActiveCallSession | null>(null);
+  const [waitingCall, setWaitingCall] = useState<WaitingCallNotice | null>(null);
+  const [incomingOfferSdp, setIncomingOfferSdp] = useState<RTCSessionDescriptionInit | null>(null);
+  const [incomingAnswerSdp, setIncomingAnswerSdp] = useState<RTCSessionDescriptionInit | null>(null);
+  const [incomingIceQueue, setIncomingIceQueue] = useState<RTCIceCandidateInit[]>([]);
+
+  // Advanced Chat Feature states (24 features)
+  const [editingMsg, setEditingMsg] = useState<ChatMessageDTO | null>(null);
+  const [forwardingMsg, setForwardingMsg] = useState<ChatMessageDTO | null>(null);
+  const [activeActionMsgId, setActiveActionMsgId] = useState<number | null>(null);
+  const [showGifPicker, setShowGifPicker] = useState(false);
+  const [showThreadSearch, setShowThreadSearch] = useState(false);
+  const [threadSearchQ, setThreadSearchQ] = useState('');
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+
   const [showDirectory, setShowDirectory] = useState(false);
   const [dirQuery, setDirQuery] = useState('');
   const [dirMembers, setDirMembers] = useState<
@@ -134,10 +206,72 @@ export function ChatModule({
   const wsRef = useRef<WebSocket | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaInputRef = useRef<HTMLInputElement | null>(null);
+  const docInputRef = useRef<HTMLInputElement | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordChunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const callSessionRef = useRef<ActiveCallSession | null>(null);
+  const ringtonesRef = useRef<RingtoneDef[]>([]);
+  const prefsRef = useRef<ConnectPrefs>(DEFAULT_PREFS);
+
+  useEffect(() => {
+    callSessionRef.current = callSession;
+  }, [callSession]);
+  useEffect(() => {
+    ringtonesRef.current = ringtones;
+  }, [ringtones]);
+  useEffect(() => {
+    prefsRef.current = connectPrefs;
+  }, [connectPrefs]);
+
+  const connectFetch = (path: string, init: RequestInit = {}) =>
+    optionalAuthFetch(path, {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-guest-id': guestId,
+        ...(init.headers || {}),
+      },
+    });
+
+  // Load ringtone library, user prefs, and register device heartbeat
+  useEffect(() => {
+    connectFetch('/api/connect/ringtones')
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d.ringtones)) setRingtones(d.ringtones);
+      })
+      .catch(() => {});
+
+    connectFetch('/api/connect/me')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.prefs) setConnectPrefs({ ...DEFAULT_PREFS, ...d.prefs });
+        if (d.identity) setMyIdentity(d.identity);
+      })
+      .catch(() => {});
+
+    const storedDevId =
+      localStorage.getItem('prachin_connect_device_id') ||
+      `dev-${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem('prachin_connect_device_id', storedDevId);
+    connectFetch('/api/connect/devices/heartbeat', {
+      method: 'POST',
+      body: JSON.stringify({
+        deviceId: storedDevId,
+        label: /Mobi|Android/i.test(navigator.userAgent) ? 'মোবাইল ব্রাউজার' : 'ডেস্কটপ ব্রাউজার',
+        platform: navigator.platform || 'Web',
+      }),
+    }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actorUid]);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    window.setTimeout(() => setToastMsg(''), 2500);
+  };
 
   const selectedThread = useMemo(
     () => threads.find((t) => t.id === selectedId) ?? null,
@@ -185,8 +319,14 @@ export function ChatModule({
             const payload = JSON.parse(ev.data);
             if (payload.type === 'presence:update') {
               setOnlineCount(Number(payload.onlineCount) || 1);
+              if (Array.isArray(payload.onlineUids)) {
+                setOnlineUids(new Set(payload.onlineUids));
+              }
             } else if (payload.type === 'message:new' && payload.message) {
               const incoming = payload.message as ChatMessageDTO;
+              if (incoming.senderUid !== actorUid) {
+                ringtoneEngine.playMessageAlert(ringtonesRef.current, prefsRef.current);
+              }
               setThreads((prev) =>
                 prev
                   .map((t) =>
@@ -198,7 +338,11 @@ export function ChatModule({
                               ? 'ভয়েস মেসেজ'
                               : incoming.msgType === 'image'
                                 ? 'ছবি পাঠানো হয়েছে'
-                                : incoming.body,
+                                : incoming.msgType === 'video'
+                                  ? 'ভিডিও পাঠানো হয়েছে'
+                                  : incoming.msgType === 'pdf'
+                                    ? `PDF: ${incoming.body}`
+                                    : incoming.body,
                           lastMessageAt: incoming.createdAt,
                         }
                       : t,
@@ -216,6 +360,20 @@ export function ChatModule({
                     ? prev
                     : [...prev, incoming],
                 );
+                if (incoming.senderUid !== actorUid) {
+                  void connectFetch(`/api/connect/chat/threads/${selectedId}/read`, { method: 'POST' }).catch(() => {});
+                }
+              }
+            } else if (payload.type === 'message:updated' && payload.message) {
+              const upd = payload.message as ChatMessageDTO;
+              if (upd.threadId === selectedId) {
+                setMessages((prev) => prev.map((m) => (m.id === upd.id ? upd : m)));
+              }
+            } else if (payload.type === 'messages:read' && payload.threadId === selectedId) {
+              if (payload.readerUid !== actorUid) {
+                setMessages((prev) =>
+                  prev.map((m) => (m.senderUid === actorUid ? { ...m, status: 'read' } : m)),
+                );
               }
             } else if (payload.type === 'thread:created' && payload.thread) {
               const th = payload.thread as ChatThreadDTO;
@@ -223,10 +381,62 @@ export function ChatModule({
             } else if (payload.type === 'status:new' && payload.status) {
               const st = payload.status as ChatStatusDTO;
               setStatuses((prev) => (prev.some((s) => s.id === st.id) ? prev : [st, ...prev]));
+            } else if (payload.type === 'call:logged' && payload.call) {
+              const c = payload.call as CallLogDTO;
+              setCalls((prev) => (prev.some((x) => x.id === c.id) ? prev : [c, ...prev]));
             } else if (payload.type === 'typing:update') {
               if (payload.threadId === selectedId && payload.userUid !== actorUid) {
                 setTypingUser(payload.isTyping ? payload.displayName : null);
               }
+            } else if (payload.type === 'call:invite' && payload.fromUid !== actorUid) {
+              if (callSessionRef.current) {
+                setWaitingCall({
+                  callId: String(payload.callId || Date.now()),
+                  fromUid: String(payload.fromUid || ''),
+                  fromName: String(payload.fromName || 'কলকারী'),
+                  callType: payload.callType === 'video' ? 'video' : 'audio',
+                });
+              } else {
+                setIncomingOfferSdp(null);
+                setIncomingAnswerSdp(null);
+                setIncomingIceQueue([]);
+                setCallSession({
+                  callId: String(payload.callId || Date.now()),
+                  direction: 'incoming',
+                  callType: payload.callType === 'video' ? 'video' : 'audio',
+                  peerUid: String(payload.fromUid || ''),
+                  peerName: String(payload.fromName || 'প্রাচীন ৩৬০ সদস্য'),
+                  peerPrachinId: payload.fromPrachinId ? String(payload.fromPrachinId) : undefined,
+                  threadId: typeof payload.threadId === 'number' ? payload.threadId : null,
+                  status: 'ringing',
+                });
+              }
+            } else if (payload.type === 'call:accept') {
+              setCallSession((prev) =>
+                prev && (!payload.callId || prev.callId === payload.callId)
+                  ? { ...prev, status: 'connecting' }
+                  : prev,
+              );
+            } else if (payload.type === 'call:reject' || payload.type === 'call:end') {
+              setCallSession((prev) =>
+                prev && (!payload.callId || prev.callId === payload.callId) ? null : prev,
+              );
+              setWaitingCall(null);
+              if (payload.type === 'call:reject') showToast('কলটি প্রত্যাখ্যান করা হয়েছে।');
+            } else if (payload.type === 'call:unreachable') {
+              setCallSession((prev) =>
+                prev && (!payload.callId || prev.callId === payload.callId)
+                  ? { ...prev, status: 'unreachable' }
+                  : prev,
+              );
+              window.setTimeout(() => setCallSession(null), 2500);
+            } else if (payload.type === 'call:offer' && payload.sdp) {
+              setIncomingOfferSdp(payload.sdp as RTCSessionDescriptionInit);
+            } else if (payload.type === 'call:answer' && payload.sdp) {
+              setIncomingAnswerSdp(payload.sdp as RTCSessionDescriptionInit);
+              setCallSession((prev) => (prev ? { ...prev, status: 'connected' } : prev));
+            } else if (payload.type === 'call:ice' && payload.candidate) {
+              setIncomingIceQueue((q) => [...q, payload.candidate as RTCIceCandidateInit]);
             }
           } catch {
             // ignore bad frame
@@ -266,6 +476,7 @@ export function ChatModule({
       .then((data) => {
         if (!cancelled) {
           setMessages(Array.isArray(data.messages) ? data.messages : []);
+          void connectFetch(`/api/connect/chat/threads/${selectedId}/read`, { method: 'POST' }).catch(() => {});
         }
       })
       .catch(() => {
@@ -285,7 +496,24 @@ export function ChatModule({
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length]);
 
-  // Auto-send message from Health Serial / quick chat links
+  // Select target vendor/shop thread when opened from Marketplace or Service Grid
+  useEffect(() => {
+    if (!preferredThreadTitle || threads.length === 0) return;
+    const needle = preferredThreadTitle.trim().toLowerCase();
+    const match = threads.find(
+      (t) =>
+        t.title.trim().toLowerCase() === needle ||
+        t.title.toLowerCase().includes(needle) ||
+        t.slug.toLowerCase().includes(needle.replace(/\s+/g, '-')),
+    );
+    if (match) {
+      setSelectedId(match.id);
+      setSubTab('chats');
+      setMobileShowPane(true);
+    }
+  }, [preferredThreadTitle, threads]);
+
+  // Auto-send message from Health Serial / vendor chat links
   useEffect(() => {
     if (pendingAutoMessage && selectedId) {
       sendMessage('text', pendingAutoMessage);
@@ -304,15 +532,6 @@ export function ChatModule({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onStartCallType]);
 
-  // Active call timer
-  useEffect(() => {
-    if (!activeCall) return;
-    const t = setInterval(() => {
-      setActiveCall((prev) => (prev ? { ...prev, seconds: prev.seconds + 1 } : null));
-    }, 1000);
-    return () => clearInterval(t);
-  }, [activeCall]);
-
   const sendMessage = async (
     msgType: string,
     body: string,
@@ -320,6 +539,31 @@ export function ChatModule({
   ) => {
     if (!selectedId) return;
     if (msgType === 'text' && !body.trim()) return;
+
+    // Handle Edit mode cleanly
+    if (editingMsg && msgType === 'text') {
+      const targetId = editingMsg.id;
+      const nextText = body.trim();
+      setEditingMsg(null);
+      setDraft('');
+      try {
+        const resp = await connectFetch(`/api/connect/chat/messages/${targetId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ body: nextText }),
+        });
+        const data = await resp.json();
+        if (resp.ok && data.message) {
+          setMessages((prev) => prev.map((m) => (m.id === targetId ? data.message : m)));
+          showToast('মেসেজ এডিট করা হয়েছে।');
+        } else {
+          setErrorMsg(data.error || 'মেসেজ এডিট করা যায়নি।');
+        }
+      } catch {
+        setErrorMsg('মেসেজ এডিট করা যায়নি।');
+      }
+      return;
+    }
+
     const clientMsgId = `c-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     const optimistic: ChatMessageDTO = {
@@ -341,6 +585,7 @@ export function ChatModule({
     setDraft('');
     setReplyTo(null);
     setShowEmoji(false);
+    setShowGifPicker(false);
     setShowAttach(false);
 
     try {
@@ -389,22 +634,160 @@ export function ChatModule({
     }
   };
 
+  const handleFileUpload = async (file: File, forcedType?: string) => {
+    if (file.size > 15 * 1024 * 1024) {
+      setErrorMsg('ফাইলের আকার সর্বোচ্চ ১৫MB হতে পারে।');
+      return;
+    }
+    setUploadingMedia(true);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('read failed'));
+        reader.readAsDataURL(file);
+      });
+      const resp = await connectFetch('/api/connect/upload', {
+        method: 'POST',
+        body: JSON.stringify({ dataUrl, mimeType: file.type, fileName: file.name }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.url) {
+        setErrorMsg(data.error || 'ফাইল আপলোড করা যায়নি।');
+        return;
+      }
+      const kind = forcedType || data.kind || 'file';
+      await sendMessage(kind, file.name, {
+        url: data.url,
+        fileName: file.name,
+        mime: data.mime,
+        size: data.size,
+      });
+    } catch {
+      setErrorMsg('ফাইল আপলোড ব্যর্থ হয়েছে।');
+    } finally {
+      setUploadingMedia(false);
+    }
+  };
+
   const handleImagePick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 2 * 1024 * 1024) {
-      setErrorMsg('ছবির সাইজ ২MB এর মধ্যে হতে হবে।');
+    void handleFileUpload(file, file.type.startsWith('video/') ? 'video' : 'image');
+    e.target.value = '';
+  };
+
+  const handleDocPick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const kind =
+      file.type === 'application/pdf'
+        ? 'pdf'
+        : file.type.startsWith('audio/')
+          ? 'audio'
+          : 'file';
+    void handleFileUpload(file, kind);
+    e.target.value = '';
+  };
+
+  const handleVoiceTyping = () => {
+    const SpeechRec =
+      (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
+        .SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setErrorMsg('এই ব্রাউজারে বাংলা ভয়েস টাইপিং সমর্থিত নয়। ভয়েস নোট ব্যবহার করুন।');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result || '');
-      if (dataUrl.startsWith('data:image/')) {
-        sendMessage('image', file.name, { dataUrl });
+    try {
+      const rec = new SpeechRec() as {
+        lang: string;
+        interimResults: boolean;
+        onresult: (ev: { results: ArrayLike<{ 0: { transcript: string } }> }) => void;
+        onerror: () => void;
+        onend: () => void;
+        start: () => void;
+      };
+      rec.lang = 'bn-BD';
+      rec.interimResults = false;
+      setVoiceTyping(true);
+      rec.onresult = (ev) => {
+        const text = ev.results?.[0]?.[0]?.transcript || '';
+        if (text) setDraft((d) => (d ? `${d} ${text}` : text));
+      };
+      rec.onerror = () => setVoiceTyping(false);
+      rec.onend = () => setVoiceTyping(false);
+      rec.start();
+    } catch {
+      setVoiceTyping(false);
+    }
+  };
+
+  const handleMessageAction = async (
+    action: 'copy' | 'delete' | 'react' | 'pin' | 'star' | 'edit' | 'forward',
+    msg: ChatMessageDTO,
+    extra?: string,
+  ) => {
+    setActiveActionMsgId(null);
+    if (action === 'copy') {
+      try {
+        await navigator.clipboard.writeText(msg.body);
+        showToast('কপি করা হয়েছে।');
+      } catch {
+        showToast('কপি করা যায়নি।');
       }
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+      return;
+    }
+    if (action === 'edit') {
+      setEditingMsg(msg);
+      setDraft(msg.body);
+      return;
+    }
+    if (action === 'forward') {
+      setForwardingMsg(msg);
+      return;
+    }
+    if (msg.id < 0) return;
+    try {
+      if (action === 'delete') {
+        const r = await connectFetch(`/api/connect/chat/messages/${msg.id}`, { method: 'DELETE' });
+        const d = await r.json();
+        if (r.ok && d.message) setMessages((prev) => prev.map((m) => (m.id === msg.id ? d.message : m)));
+        else setErrorMsg(d.error || 'মেসেজ মুছে ফেলা যায়নি।');
+      } else if (action === 'react' && extra) {
+        const r = await connectFetch(`/api/connect/chat/messages/${msg.id}/react`, {
+          method: 'POST',
+          body: JSON.stringify({ emoji: extra }),
+        });
+        const d = await r.json();
+        if (r.ok && d.message) setMessages((prev) => prev.map((m) => (m.id === msg.id ? d.message : m)));
+      } else if (action === 'pin') {
+        const r = await connectFetch(`/api/connect/chat/messages/${msg.id}/pin`, { method: 'POST' });
+        const d = await r.json();
+        if (r.ok && d.message) setMessages((prev) => prev.map((m) => (m.id === msg.id ? d.message : m)));
+      } else if (action === 'star') {
+        const r = await connectFetch(`/api/connect/chat/messages/${msg.id}/star`, { method: 'POST' });
+        const d = await r.json();
+        if (r.ok && d.message) setMessages((prev) => prev.map((m) => (m.id === msg.id ? d.message : m)));
+      }
+    } catch {
+      setErrorMsg('কাজটি সম্পন্ন করা যায়নি।');
+    }
+  };
+
+  const handleForwardSubmit = async (targetThreadId: number) => {
+    if (!forwardingMsg) return;
+    const msgId = forwardingMsg.id;
+    setForwardingMsg(null);
+    try {
+      const r = await connectFetch(`/api/connect/chat/messages/${msgId}/forward`, {
+        method: 'POST',
+        body: JSON.stringify({ targetThreadId, senderName: actorName }),
+      });
+      if (r.ok) showToast('মেসেজ ফরওয়ার্ড হয়েছে।');
+    } catch {
+      setErrorMsg('ফরওয়ার্ড ব্যর্থ হয়েছে।');
+    }
   };
 
   const handleToggleRecording = async () => {
@@ -563,38 +946,108 @@ export function ChatModule({
     }
   };
 
-  const startCall = (type: 'audio' | 'video', calleeName: string, threadId: number | null) => {
-    setActiveCall({ type, calleeName, threadId, seconds: 0, muted: false, videoOn: type === 'video' });
-    wsRef.current?.readyState === WebSocket.OPEN &&
-      wsRef.current.send(
-        JSON.stringify({ type: 'call:signal', callType: type, threadId, signal: 'offer' }),
-      );
+  const sendWsSignal = (payload: Record<string, unknown>) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify(payload));
+    }
   };
 
-  const endCall = async () => {
-    if (!activeCall) return;
-    const ended = activeCall;
-    setActiveCall(null);
-    wsRef.current?.readyState === WebSocket.OPEN &&
-      wsRef.current.send(
-        JSON.stringify({
-          type: 'call:signal',
-          callType: ended.type,
-          threadId: ended.threadId,
-          signal: 'end',
-        }),
-      );
+  const startCall = (
+    type: 'audio' | 'video',
+    calleeName: string,
+    threadId: number | null,
+    targetUid = '',
+    peerPrachinId?: string,
+  ) => {
+    const callId = `call-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setIncomingOfferSdp(null);
+    setIncomingAnswerSdp(null);
+    setIncomingIceQueue([]);
+    setCallSession({
+      callId,
+      direction: 'outgoing',
+      callType: type,
+      peerUid: targetUid,
+      peerName: calleeName,
+      peerPrachinId,
+      threadId,
+      status: 'ringing',
+    });
+    sendWsSignal({
+      type: 'call:invite',
+      callId,
+      targetUid,
+      fromPrachinId: myIdentity.companyUserId,
+      callType: type,
+      threadId,
+    });
+  };
+
+  const acceptIncomingCall = (session: ActiveCallSession) => {
+    setCallSession({ ...session, status: 'connected' });
+    sendWsSignal({
+      type: 'call:accept',
+      callId: session.callId,
+      targetUid: session.peerUid,
+      callType: session.callType,
+      threadId: session.threadId ?? null,
+    });
+  };
+
+  const rejectIncomingCall = async (session: ActiveCallSession) => {
+    setCallSession(null);
+    sendWsSignal({
+      type: 'call:reject',
+      callId: session.callId,
+      targetUid: session.peerUid,
+      callType: session.callType,
+      threadId: session.threadId ?? null,
+    });
     try {
       const resp = await optionalAuthFetch('/api/chat/calls', {
         method: 'POST',
         headers: { 'x-guest-id': guestId },
         body: JSON.stringify({
           guestId,
-          callerName: actorName,
-          calleeName: ended.calleeName,
-          callType: ended.type,
-          durationSeconds: ended.seconds,
-          threadId: ended.threadId,
+          callerName: session.peerName,
+          calleeName: actorName,
+          callType: session.callType,
+          direction: 'missed',
+          status: 'Rejected',
+          durationSeconds: 0,
+          threadId: session.threadId ?? null,
+        }),
+      });
+      const data = await resp.json();
+      if (resp.ok && data.call) setCalls((prev) => [data.call, ...prev]);
+    } catch {
+      // ignore
+    }
+  };
+
+  const endCallSession = async (session: ActiveCallSession, durationSeconds: number) => {
+    setCallSession(null);
+    setWaitingCall(null);
+    sendWsSignal({
+      type: 'call:end',
+      callId: session.callId,
+      targetUid: session.peerUid,
+      callType: session.callType,
+      threadId: session.threadId ?? null,
+    });
+    try {
+      const resp = await optionalAuthFetch('/api/chat/calls', {
+        method: 'POST',
+        headers: { 'x-guest-id': guestId },
+        body: JSON.stringify({
+          guestId,
+          callerName: session.direction === 'outgoing' ? actorName : session.peerName,
+          calleeName: session.direction === 'outgoing' ? session.peerName : actorName,
+          callType: session.callType,
+          direction: session.direction,
+          durationSeconds,
+          status: durationSeconds > 0 ? 'Completed' : 'Cancelled',
+          threadId: session.threadId ?? null,
         }),
       });
       const data = await resp.json();
@@ -604,6 +1057,16 @@ export function ChatModule({
     } catch {
       // ignore call log failure
     }
+  };
+
+  const handleConnectStartDirectChat = async (profile: ConnectPublicProfile) => {
+    setConnectOpen(false);
+    await handleOpenDirectMemberChat(profile.uid);
+  };
+
+  const handleConnectStartCall = (profile: ConnectPublicProfile, callType: 'audio' | 'video') => {
+    setConnectOpen(false);
+    startCall(callType, profile.displayName, selectedId, profile.uid, profile.companyUserId);
   };
 
   const formatTime = (iso: string) => {
@@ -634,22 +1097,45 @@ export function ChatModule({
   }, [threads, search, subTab]);
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+    <div className="relative z-10 w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm flex flex-col h-[calc(100dvh-145px)] min-h-[540px] max-h-[860px]">
       {/* Chat App Header Strip */}
-      <div className="bg-[#0F766E] text-white px-4 sm:px-5 py-3 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+      <div className="shrink-0 bg-[#0F766E] text-white px-3 sm:px-5 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2 z-20">
+        <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center font-bold shrink-0">
             <MessageCircle className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <h2 className="text-base font-bold leading-tight truncate">চ্যাট</h2>
-            <p className="text-xs text-emerald-100 truncate">
+            <h2 className="text-sm sm:text-base font-bold leading-tight truncate">Prachin Connect</h2>
+            <p className="text-[11px] sm:text-xs text-emerald-100 truncate">
               {wsConnected ? `লাইভ সংযুক্ত · ${onlineCount} জন অনলাইনে` : 'পুনরায় সংযোগ হচ্ছে...'}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-1 bg-black/15 p-1 rounded-xl shrink-0">
+        <div className="flex items-center gap-1 shrink-0 overflow-x-auto no-scrollbar max-w-full">
+          <button
+            type="button"
+            onClick={() => {
+              setConnectTab('search');
+              setConnectOpen(true);
+            }}
+            className="p-2 rounded-lg bg-white/15 hover:bg-white/25 text-white"
+            title="Prachin ID / QR দিয়ে খুঁজুন"
+          >
+            <QrCode className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setConnectTab('settings');
+              setConnectOpen(true);
+            }}
+            className="p-2 rounded-lg bg-white/15 hover:bg-white/25 text-white mr-1"
+            title="রিংটোন, ফ্ল্যাশ, নাইট মোড ও প্রাইভেসি সেটিংস"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
+          <div className="flex items-center gap-1 bg-black/15 p-1 rounded-xl shrink-0">
           {(
             [
               ['chats', 'চ্যাট'],
@@ -672,8 +1158,15 @@ export function ChatModule({
               {label}
             </button>
           ))}
+          </div>
         </div>
       </div>
+
+      {toastMsg && (
+        <div className="bg-emerald-50 border-b border-emerald-200 px-4 py-1.5 text-xs font-semibold text-emerald-800 text-center">
+          {toastMsg}
+        </div>
+      )}
 
       {errorMsg && (
         <div className="bg-rose-50 border-b border-rose-200 px-4 py-2 text-xs text-rose-800 flex items-center justify-between">
@@ -685,10 +1178,10 @@ export function ChatModule({
       )}
 
       {/* Main Split Workspace */}
-      <div className="grid grid-cols-1 lg:grid-cols-[360px_1fr] min-h-[580px] max-h-[74vh]">
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[340px_1fr] overflow-hidden">
         {/* Left Sidebar: Threads / Status / Calls */}
         <aside
-          className={`border-r border-slate-200 flex flex-col bg-white overflow-hidden ${
+          className={`min-h-0 h-full border-r border-slate-200 flex flex-col bg-white overflow-hidden ${
             mobileShowPane && (subTab === 'chats' || subTab === 'groups') ? 'hidden lg:flex' : 'flex'
           }`}
         >
@@ -880,7 +1373,7 @@ export function ChatModule({
 
         {/* Right Conversation Pane */}
         <section
-          className={`flex flex-col bg-[#EFEAE2] overflow-hidden ${
+          className={`min-h-0 h-full flex flex-col bg-[#EFEAE2] overflow-hidden ${
             !mobileShowPane ? 'hidden lg:flex' : 'flex'
           }`}
         >
@@ -916,6 +1409,14 @@ export function ChatModule({
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
+                    onClick={() => setShowThreadSearch((v) => !v)}
+                    className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100 transition-colors"
+                    title="এই চ্যাটে মেসেজ খুঁজুন"
+                  >
+                    <Search className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => startCall('audio', selectedThread.title, selectedThread.id)}
                     className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100 transition-colors"
                     title="অডিও কল"
@@ -933,8 +1434,49 @@ export function ChatModule({
                 </div>
               </div>
 
+              {/* In-Thread Search Bar */}
+              {showThreadSearch && (
+                <div className="bg-white border-b border-slate-200 px-4 py-2 flex items-center gap-2">
+                  <Search className="w-3.5 h-3.5 text-slate-400" />
+                  <input
+                    value={threadSearchQ}
+                    onChange={(e) => setThreadSearchQ(e.target.value)}
+                    placeholder="এই কথোপকথনে মেসেজ খুঁজুন..."
+                    className="flex-1 text-xs outline-none"
+                  />
+                  {threadSearchQ && (
+                    <button type="button" onClick={() => setThreadSearchQ('')} className="text-slate-400 hover:text-slate-700">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Pinned Message Banner */}
+              {(() => {
+                const pinned = [...messages]
+                  .reverse()
+                  .find((m) => Boolean((m.metaJson as Record<string, unknown>)?.pinned));
+                if (!pinned) return null;
+                return (
+                  <div className="bg-amber-50 border-b border-amber-200 px-4 py-1.5 flex items-center justify-between gap-2 text-xs text-amber-900">
+                    <span className="flex items-center gap-1.5 truncate">
+                      <Pin className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <strong>পিন করা:</strong> {pinned.body}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleMessageAction('pin', pinned)}
+                      className="text-amber-700 hover:underline shrink-0"
+                    >
+                      আনপিন
+                    </button>
+                  </div>
+                );
+              })()}
+
               {/* Message Feed */}
-              <div className="flex-1 overflow-y-auto thin-scroll p-4 space-y-2.5">
+              <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-3 sm:p-4 space-y-2.5">
                 {loadingMsgs ? (
                   <p className="text-center text-sm text-slate-500 py-8">মেসেজ লোড হচ্ছে...</p>
                 ) : messages.length === 0 ? (
@@ -942,7 +1484,13 @@ export function ChatModule({
                     প্রথম মেসেজ পাঠিয়ে কথোপকথন শুরু করুন।
                   </p>
                 ) : (
-                  messages.map((m) => {
+                  messages
+                    .filter((m) =>
+                      threadSearchQ.trim()
+                        ? m.body.toLowerCase().includes(threadSearchQ.trim().toLowerCase())
+                        : true,
+                    )
+                    .map((m) => {
                     if (m.msgType === 'system') {
                       return (
                         <div key={m.clientMsgId} className="text-center py-1">
@@ -953,6 +1501,19 @@ export function ChatModule({
                       );
                     }
                     const mine = m.senderUid === actorUid;
+                    const meta = (m.metaJson || {}) as Record<string, unknown>;
+                    const mediaUrl =
+                      typeof meta.url === 'string'
+                        ? meta.url
+                        : typeof meta.dataUrl === 'string'
+                          ? meta.dataUrl
+                          : '';
+                    const reactions = (meta.reactions as Record<string, string[]>) || {};
+                    const isStarred =
+                      Array.isArray(meta.starredBy) && (meta.starredBy as string[]).includes(actorUid);
+                    const isPinned = Boolean(meta.pinned);
+                    const isEdited = Boolean(meta.edited);
+                    const isForwarded = Boolean(meta.forwarded);
                     return (
                       <div
                         key={m.clientMsgId}
@@ -977,19 +1538,53 @@ export function ChatModule({
                             </div>
                           )}
 
-                          {m.msgType === 'image' && typeof m.metaJson?.dataUrl === 'string' && (
+                          {isForwarded && (
+                            <p className="text-[10px] italic text-slate-500 mb-0.5 flex items-center gap-1">
+                              <Forward className="w-3 h-3" /> ফরওয়ার্ডকৃত মেসেজ
+                            </p>
+                          )}
+
+                          {m.msgType === 'image' && mediaUrl && (
                             <img
-                              src={m.metaJson.dataUrl}
+                              src={mediaUrl}
                               alt={m.body}
                               referrerPolicy="no-referrer"
                               className="rounded-xl max-h-60 object-cover mb-1.5"
                             />
                           )}
 
-                          {m.msgType === 'audio' && typeof m.metaJson?.dataUrl === 'string' ? (
+                          {m.msgType === 'video' && mediaUrl ? (
                             <div className="space-y-1">
-                              <audio controls src={m.metaJson.dataUrl} className="h-9 max-w-[240px]" />
+                              <video controls src={mediaUrl} className="rounded-xl max-h-64 max-w-[280px]" />
                               <p className="text-xs text-slate-600">{m.body}</p>
+                            </div>
+                          ) : m.msgType === 'audio' && mediaUrl ? (
+                            <div className="space-y-1">
+                              <audio controls src={mediaUrl} className="h-9 max-w-[240px]" />
+                              <p className="text-xs text-slate-600">{m.body}</p>
+                            </div>
+                          ) : (m.msgType === 'pdf' || m.msgType === 'file') && mediaUrl ? (
+                            <a
+                              href={mediaUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="flex items-center gap-2 rounded-xl bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-200"
+                            >
+                              <FileText className="w-4 h-4 text-rose-600 shrink-0" />
+                              <span className="truncate">{String(meta.fileName || m.body)}</span>
+                            </a>
+                          ) : m.msgType === 'gif' ? (
+                            <div className={`rounded-xl bg-gradient-to-br ${String(meta.tone || 'from-emerald-500 to-teal-600')} px-5 py-4 text-center text-white`}>
+                              <p className="text-3xl">{String(meta.emoji || '🎉')}</p>
+                              <p className="mt-1 text-xs font-bold">{m.body}</p>
+                            </div>
+                          ) : m.msgType === 'contact' ? (
+                            <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                              <UserPlus className="w-4 h-4 text-emerald-700 shrink-0" />
+                              <div className="text-xs">
+                                <p className="font-bold text-slate-900">{String(meta.name || m.body)}</p>
+                                <p className="font-mono text-emerald-700">{String(meta.prachinId || '')}</p>
+                              </div>
                             </div>
                           ) : m.msgType === 'product' ? (
                             <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5">
@@ -1025,7 +1620,7 @@ export function ChatModule({
                           ) : m.msgType === 'payment' ? (
                             <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-1">
                               <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-800">
-                                <CreditCard className="w-4 h-4" /> পেমেন্ট রিকোয়েস্ট (ডেমো)
+                                <CreditCard className="w-4 h-4" /> পেমেন্ট রিকোয়েস্ট
                               </div>
                               <p className="text-sm font-bold font-mono tabular-nums text-slate-900">
                                 {m.body}
@@ -1037,17 +1632,74 @@ export function ChatModule({
                             </p>
                           )}
 
+                          {/* Message Reactions Row */}
+                          {Object.keys(reactions).length > 0 && (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {Object.entries(reactions).map(([em, uids]) => (
+                                <button
+                                  key={em}
+                                  type="button"
+                                  onClick={() => void handleMessageAction('react', m, em)}
+                                  className="rounded-full bg-white/90 border border-slate-200 px-1.5 py-0.5 text-[11px] shadow-xs"
+                                >
+                                  {em} {uids.length}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Action Popover */}
+                          {activeActionMsgId === m.id && (
+                            <div className="mt-1.5 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg space-y-1.5">
+                              <div className="flex items-center gap-1 border-b border-slate-100 pb-1">
+                                {REACTION_EMOJIS.map((em) => (
+                                  <button
+                                    key={em}
+                                    type="button"
+                                    onClick={() => void handleMessageAction('react', m, em)}
+                                    className="rounded-lg p-1 text-sm hover:bg-slate-100"
+                                  >
+                                    {em}
+                                  </button>
+                                ))}
+                              </div>
+                              <div className="flex flex-wrap gap-1 text-[11px]">
+                                <button type="button" onClick={() => { setReplyTo(m); setActiveActionMsgId(null); }} className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 hover:bg-slate-200"><Reply className="w-3 h-3" /> রিপ্লাই</button>
+                                <button type="button" onClick={() => void handleMessageAction('copy', m)} className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 hover:bg-slate-200"><Copy className="w-3 h-3" /> কপি</button>
+                                <button type="button" onClick={() => void handleMessageAction('forward', m)} className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 hover:bg-slate-200"><Forward className="w-3 h-3" /> ফরওয়ার্ড</button>
+                                <button type="button" onClick={() => void handleMessageAction('pin', m)} className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 hover:bg-slate-200"><Pin className="w-3 h-3" /> পিন</button>
+                                <button type="button" onClick={() => void handleMessageAction('star', m)} className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 hover:bg-slate-200"><Star className="w-3 h-3" /> স্টার</button>
+                                {mine && m.msgType === 'text' && (
+                                  <button type="button" onClick={() => void handleMessageAction('edit', m)} className="inline-flex items-center gap-1 rounded-lg bg-sky-50 text-sky-700 px-2 py-1 hover:bg-sky-100"><Edit3 className="w-3 h-3" /> এডিট</button>
+                                )}
+                                {mine && (
+                                  <button type="button" onClick={() => void handleMessageAction('delete', m)} className="inline-flex items-center gap-1 rounded-lg bg-rose-50 text-rose-700 px-2 py-1 hover:bg-rose-100"><Trash2 className="w-3 h-3" /> মুছুন</button>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
                           <div className="mt-1 flex items-center justify-end gap-1.5 text-[10px] text-slate-500 font-mono tabular-nums">
+                            {isPinned && <Pin className="w-2.5 h-2.5 text-amber-600" />}
+                            {isStarred && <Star className="w-2.5 h-2.5 text-amber-500 fill-amber-400" />}
+                            {isEdited && <span className="italic">এডিটেড</span>}
                             <button
                               type="button"
-                              onClick={() => setReplyTo(m)}
-                              className="opacity-0 group-hover:opacity-100 transition-opacity hover:text-slate-900"
-                              title="রিপ্লাই"
+                              onClick={() => setActiveActionMsgId(activeActionMsgId === m.id ? null : m.id)}
+                              className="opacity-60 group-hover:opacity-100 transition-opacity hover:text-slate-900 px-1"
+                              title="অপশন"
                             >
-                              <Reply className="w-3 h-3" />
+                              •••
                             </button>
                             <span>{formatTime(m.createdAt)}</span>
-                            {mine && <CheckCheck className="w-3.5 h-3.5 text-sky-600" />}
+                            {mine &&
+                              (m.status === 'read' ? (
+                                <CheckCheck className="w-3.5 h-3.5 text-sky-600" />
+                              ) : m.status === 'delivered' ? (
+                                <CheckCheck className="w-3.5 h-3.5 text-slate-400" />
+                              ) : (
+                                <Check className="w-3.5 h-3.5 text-slate-400" />
+                              ))}
                           </div>
                         </div>
                       </div>
@@ -1056,6 +1708,18 @@ export function ChatModule({
                 )}
                 <div ref={messagesEndRef} />
               </div>
+
+              {/* Editing Preview Bar */}
+              {editingMsg && (
+                <div className="bg-sky-50 border-t border-sky-200 px-4 py-2 flex items-center justify-between text-xs">
+                  <span className="truncate pr-3 text-sky-800">
+                    <strong className="mr-1">এডিট করছেন:</strong> {editingMsg.body}
+                  </span>
+                  <button type="button" onClick={() => { setEditingMsg(null); setDraft(''); }} className="p-1 text-sky-700">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
 
               {/* Reply Preview Bar */}
               {replyTo && (
@@ -1070,7 +1734,7 @@ export function ChatModule({
                 </div>
               )}
 
-              {/* Emoji & Attachment Popovers */}
+              {/* Emoji & GIF Popovers */}
               {showEmoji && (
                 <div className="bg-white border-t border-slate-200 px-4 py-2 flex flex-wrap gap-2">
                   {QUICK_EMOJIS.map((em) => (
@@ -1086,6 +1750,22 @@ export function ChatModule({
                 </div>
               )}
 
+              {showGifPicker && (
+                <div className="bg-white border-t border-slate-200 px-4 py-2 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {QUICK_GIFS.map((g) => (
+                    <button
+                      key={g.label}
+                      type="button"
+                      onClick={() => sendMessage('gif', g.label, { emoji: g.emoji, tone: g.tone })}
+                      className={`rounded-xl bg-gradient-to-br ${g.tone} p-2 text-center text-white text-xs font-bold hover:opacity-90`}
+                    >
+                      <span className="block text-xl">{g.emoji}</span>
+                      {g.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {showAttach && (
                 <div className="bg-white border-t border-slate-200 px-4 py-3 flex flex-wrap gap-2">
                   <button
@@ -1093,7 +1773,43 @@ export function ChatModule({
                     onClick={() => fileInputRef.current?.click()}
                     className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800 flex items-center gap-1.5"
                   >
-                    <ImageIcon className="w-4 h-4 text-emerald-700" /> ছবি পাঠান
+                    <ImageIcon className="w-4 h-4 text-emerald-700" /> ছবি
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => mediaInputRef.current?.click()}
+                    className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800 flex items-center gap-1.5"
+                  >
+                    <Film className="w-4 h-4 text-indigo-700" /> ভিডিও
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => docInputRef.current?.click()}
+                    className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800 flex items-center gap-1.5"
+                  >
+                    <FileText className="w-4 h-4 text-rose-700" /> PDF / ডকুমেন্ট / অডিও
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      sendMessage('contact', myIdentity.displayName || actorName, {
+                        name: myIdentity.displayName || actorName,
+                        prachinId: myIdentity.companyUserId || 'PC-MEMBER',
+                      })
+                    }
+                    className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800 flex items-center gap-1.5"
+                  >
+                    <UserPlus className="w-4 h-4 text-sky-700" /> কন্টাক্ট
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowGifPicker((v) => !v);
+                      setShowAttach(false);
+                    }}
+                    className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800 flex items-center gap-1.5"
+                  >
+                    <Smile className="w-4 h-4 text-amber-600" /> GIF
                   </button>
                   <button
                     type="button"
@@ -1119,7 +1835,7 @@ export function ChatModule({
                   )}
                   <button
                     type="button"
-                    onClick={() => sendMessage('payment', '৳৫৭৬ পেমেন্ট অনুরোধ (ডাই কেয়ার +)')}
+                    onClick={() => sendMessage('payment', '৳৫৭৬ পেমেন্ট অনুরোধ')}
                     className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800 flex items-center gap-1.5"
                   >
                     <CreditCard className="w-4 h-4 text-amber-700" /> পেমেন্ট রিকোয়েস্ট
@@ -1127,20 +1843,23 @@ export function ChatModule({
                 </div>
               )}
 
+              {uploadingMedia && (
+                <div className="bg-emerald-50 border-t border-emerald-200 px-4 py-1 text-center text-xs text-emerald-800">
+                  ফাইল আপলোড হচ্ছে...
+                </div>
+              )}
+
               {/* Composer */}
-              <div className="bg-[#F0F2F5] px-3 py-2.5 flex items-center gap-2 shrink-0">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleImagePick}
-                  className="hidden"
-                />
+              <div className="bg-[#F0F2F5] px-3 py-2.5 flex items-center gap-1.5 shrink-0">
+                <input ref={fileInputRef} type="file" accept="image/*" onChange={handleImagePick} className="hidden" />
+                <input ref={mediaInputRef} type="file" accept="video/*" onChange={handleImagePick} className="hidden" />
+                <input ref={docInputRef} type="file" accept=".pdf,.doc,.docx,.txt,audio/*" onChange={handleDocPick} className="hidden" />
                 <button
                   type="button"
                   onClick={() => {
                     setShowEmoji((s) => !s);
                     setShowAttach(false);
+                    setShowGifPicker(false);
                   }}
                   className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-slate-600 hover:bg-slate-200"
                   aria-label="ইমোজি"
@@ -1152,6 +1871,7 @@ export function ChatModule({
                   onClick={() => {
                     setShowAttach((s) => !s);
                     setShowEmoji(false);
+                    setShowGifPicker(false);
                   }}
                   className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-slate-600 hover:bg-slate-200"
                   aria-label="ফাইল সংযুক্তি"
@@ -1161,6 +1881,7 @@ export function ChatModule({
 
                 <input
                   type="text"
+                  enterKeyHint="send"
                   value={draft}
                   onChange={(e) => handleTyping(e.target.value)}
                   onKeyDown={(e) => {
@@ -1169,9 +1890,26 @@ export function ChatModule({
                       sendMessage('text', draft);
                     }
                   }}
-                  placeholder={recording ? `রেকর্ড হচ্ছে... ${recordSecs}s` : 'মেসেজ লিখুন...'}
+                  placeholder={
+                    recording
+                      ? `রেকর্ড হচ্ছে... ${recordSecs}s`
+                      : voiceTyping
+                        ? 'শুনছি... বাংলায় বলুন'
+                        : 'মেসেজ লিখুন...'
+                  }
                   className="flex-1 bg-white rounded-full px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30"
                 />
+
+                <button
+                  type="button"
+                  onClick={handleVoiceTyping}
+                  className={`min-h-[38px] min-w-[38px] rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                    voiceTyping ? 'bg-amber-500 text-slate-950 animate-pulse' : 'text-slate-600 hover:bg-slate-200'
+                  }`}
+                  title="বাংলা ভয়েস টাইপিং"
+                >
+                  <Edit3 className="w-4 h-4" />
+                </button>
 
                 {draft.trim() ? (
                   <button
@@ -1391,70 +2129,88 @@ export function ChatModule({
         </div>
       )}
 
-      {/* Active Call Overlay */}
-      {activeCall && (
-        <div className="fixed inset-0 z-50 bg-slate-950/92 text-white flex flex-col items-center justify-between p-8">
-          <div className="text-center mt-10 space-y-2">
-            <p className="text-sm text-emerald-300">
-              {activeCall.type === 'video' ? 'ভিডিও কল চলছে (ডেমো)' : 'অডিও কল চলছে (ডেমো)'}
-            </p>
-            <h3 className="text-2xl font-bold">{activeCall.calleeName}</h3>
-            <p className="text-lg font-mono tabular-nums text-slate-300">
-              {formatDuration(activeCall.seconds)}
-            </p>
-          </div>
-
-          <div className="w-32 h-32 rounded-full bg-[#0F766E]/30 border border-emerald-400/40 flex items-center justify-center">
-            {activeCall.type === 'video' && activeCall.videoOn ? (
-              <Camera className="w-12 h-12 text-emerald-200" />
-            ) : (
-              <PhoneCall className="w-12 h-12 text-emerald-200" />
-            )}
-          </div>
-
-          <div className="flex items-center gap-5 mb-8">
-            <button
-              type="button"
-              onClick={() => setActiveCall((c) => (c ? { ...c, muted: !c.muted } : null))}
-              className={`w-14 h-14 rounded-full flex items-center justify-center transition-colors ${
-                activeCall.muted ? 'bg-white text-slate-900' : 'bg-white/15 text-white hover:bg-white/25'
-              }`}
-              title="মিউট"
-            >
-              {activeCall.muted ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
-            </button>
-            {activeCall.type === 'video' && (
-              <button
-                type="button"
-                onClick={() => setActiveCall((c) => (c ? { ...c, videoOn: !c.videoOn } : null))}
-                className={`w-14 h-14 rounded-full flex items-center justify-center transition-colors ${
-                  !activeCall.videoOn
-                    ? 'bg-white text-slate-900'
-                    : 'bg-white/15 text-white hover:bg-white/25'
-                }`}
-                title="ক্যামেরা"
-              >
-                {activeCall.videoOn ? <Video className="w-6 h-6" /> : <VideoOff className="w-6 h-6" />}
+      {/* Forward Message Modal */}
+      {forwardingMsg && (
+        <div
+          className="fixed inset-0 z-[90] bg-slate-950/55 flex items-center justify-center p-4"
+          onClick={() => setForwardingMsg(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl bg-white p-4 shadow-2xl space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h4 className="text-sm font-bold text-slate-900">কোথায় ফরওয়ার্ড করবেন?</h4>
+              <button type="button" onClick={() => setForwardingMsg(null)}>
+                <X className="w-4 h-4 text-slate-500" />
               </button>
-            )}
-            <button
-              type="button"
-              className="w-14 h-14 rounded-full bg-white/15 text-white hover:bg-white/25 flex items-center justify-center"
-              title="স্পিকার"
-            >
-              <Volume2 className="w-6 h-6" />
-            </button>
-            <button
-              type="button"
-              onClick={endCall}
-              className="w-16 h-16 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center"
-              title="কল শেষ করুন"
-            >
-              <PhoneOff className="w-7 h-7" />
-            </button>
+            </div>
+            <div className="max-h-60 overflow-y-auto divide-y divide-slate-100">
+              {threads.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => void handleForwardSubmit(t.id)}
+                  className="w-full py-2.5 text-left text-xs font-semibold text-slate-800 hover:bg-emerald-50 px-2 rounded-lg"
+                >
+                  {t.title}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       )}
+
+      {/* Prachin Connect Search / Contacts / Ringtone / Privacy / Devices Panel */}
+      <PrachinConnectPanel
+        open={connectOpen}
+        initialTab={connectTab}
+        onClose={() => setConnectOpen(false)}
+        apiFetch={connectFetch}
+        ringtones={ringtones}
+        prefs={connectPrefs}
+        onPrefsChange={setConnectPrefs}
+        onlineUids={onlineUids}
+        myIdentity={myIdentity}
+        onStartDirectChat={handleConnectStartDirectChat}
+        onStartCall={handleConnectStartCall}
+      />
+
+      {/* Real WebRTC Audio & Video Call Overlay */}
+      <PrachinConnectCallOverlay
+        session={callSession}
+        waitingCall={waitingCall}
+        ringtones={ringtones}
+        alertPrefs={connectPrefs}
+        onSendSignal={sendWsSignal}
+        onAcceptIncoming={acceptIncomingCall}
+        onRejectIncoming={rejectIncomingCall}
+        onEndCall={endCallSession}
+        onAnswerWaiting={() => {
+          if (!waitingCall) return;
+          const next: ActiveCallSession = {
+            callId: waitingCall.callId,
+            direction: 'incoming',
+            callType: waitingCall.callType,
+            peerUid: waitingCall.fromUid,
+            peerName: waitingCall.fromName,
+            status: 'connected',
+          };
+          setWaitingCall(null);
+          setCallSession(next);
+          sendWsSignal({ type: 'call:accept', callId: next.callId, targetUid: next.peerUid, callType: next.callType });
+        }}
+        onRejectWaiting={() => {
+          if (waitingCall) {
+            sendWsSignal({ type: 'call:reject', callId: waitingCall.callId, targetUid: waitingCall.fromUid });
+          }
+          setWaitingCall(null);
+        }}
+        incomingOfferSdp={incomingOfferSdp}
+        incomingAnswerSdp={incomingAnswerSdp}
+        incomingIceQueue={incomingIceQueue}
+        onClearIceQueue={() => setIncomingIceQueue([])}
+      />
     </div>
   );
 }

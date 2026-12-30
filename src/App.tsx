@@ -143,8 +143,17 @@ export default function App() {
   const [publicConfig, setPublicConfig] = useState<AdminPublicConfigDTO | null>(null);
   const [toolsTab, setToolsTab] = useState<'builder' | 'agent' | 'admin' | 'orders' | 'supplements'>('builder');
   const [marketFocus, setMarketFocus] = useState<'products' | 'vendors'>('products');
+  const [initialVendorSlug, setInitialVendorSlug] = useState<string | null>(() => {
+    const h = window.location.hash || '';
+    const m = h.match(/^#shop\/(.+)$/);
+    return m ? decodeURIComponent(m[1]) : null;
+  });
+  const [autoOpenVendorPortal, setAutoOpenVendorPortal] = useState<'onboarding' | 'dashboard' | null>(() => {
+    return (window.location.hash || '') === '#vendor-dashboard' ? 'dashboard' : null;
+  });
   const [chatSubTab, setChatSubTab] = useState<'chats' | 'status' | 'calls' | 'groups'>('chats');
   const [pendingChatMsg, setPendingChatMsg] = useState<string | null>(null);
+  const [preferredChatThread, setPreferredChatThread] = useState<string | null>(null);
   const [pendingCallType, setPendingCallType] = useState<'audio' | 'video' | null>(null);
   const initialRoute = parseLandingRoute();
   const [landingSlug, setLandingSlug] = useState<string | null>(() => initialRoute.slug);
@@ -152,13 +161,47 @@ export default function App() {
   const [legalDoc, setLegalDoc] = useState<{ title: string; body: string } | null>(null);
 
   useEffect(() => {
-    const handlePopState = () => {
+    const handleHashOrPop = () => {
       const next = parseLandingRoute();
       setLandingSlug(next.slug);
       setLandingVendorSlug(next.vendorSlug);
+      const h = window.location.hash || '';
+      const shopMatch = h.match(/^#shop\/(.+)$/);
+      if (shopMatch) {
+        setInitialVendorSlug(decodeURIComponent(shopMatch[1]));
+        setMarketFocus('vendors');
+        setView('market');
+      } else if (h === '#vendor-dashboard') {
+        setAutoOpenVendorPortal('dashboard');
+        setView('market');
+      }
     };
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
+    if (initialVendorSlug || autoOpenVendorPortal === 'dashboard') {
+      setView('market');
+    } else {
+      const host = (window.location.hostname || '').toLowerCase();
+      const isLocalOrPreview =
+        !host || host === 'localhost' || host === '127.0.0.1' || host.endsWith('.run.app');
+      if (!isLocalOrPreview && !(window.location.hash || '').startsWith('#shop/')) {
+        fetch(`/api/vendors/resolve-host?host=${encodeURIComponent(host)}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            if (d?.matched && d?.slug) {
+              setInitialVendorSlug(String(d.slug));
+              setMarketFocus('vendors');
+              setView('market');
+            }
+          })
+          .catch(() => {});
+      }
+    }
+    window.addEventListener('popstate', handleHashOrPop);
+    window.addEventListener('hashchange', handleHashOrPop);
+    return () => {
+      window.removeEventListener('popstate', handleHashOrPop);
+      window.removeEventListener('hashchange', handleHashOrPop);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const navigateTo = (nextView: AppView) => {
@@ -389,6 +432,30 @@ export default function App() {
     );
   }, [customServices, serviceSearch, activeCatFilter]);
 
+  // Home page shows featured/selected flagship products only (no clutter from every vendor push).
+  // All vendor products appear in Marketplace ("বাজার"), Vendor Shop Pages, and exact Category filters.
+  const filteredHomeProducts = useMemo(() => {
+    if (activeCatFilter === 'all') {
+      const featured = products.filter(
+        (p) =>
+          p.active !== false &&
+          (p.vendorId === 1 || p.discountPercent >= 20),
+      );
+      return featured.length > 0 ? featured : products.slice(0, 12);
+    }
+    const cat = SERVICE_CATEGORIES.find((c) => c.id === activeCatFilter);
+    const catBn = cat?.titleBn?.toLowerCase() || '';
+    const catEn = cat?.titleEn?.toLowerCase() || '';
+    return products.filter((p) => {
+      const pCat = (p.category || '').toLowerCase();
+      return (
+        pCat === activeCatFilter.toLowerCase() ||
+        (catBn && (pCat.includes(catBn) || catBn.includes(pCat))) ||
+        (catEn && (pCat.includes(catEn) || catEn.includes(pCat)))
+      );
+    });
+  }, [products, activeCatFilter]);
+
   const totalServiceCount = TOTAL_BUILTIN_SERVICES + customServices.filter((c) => c.enabled).length;
 
   const handleServiceClick = (item: ServiceItem) => {
@@ -445,6 +512,9 @@ export default function App() {
         break;
       case 'vendors':
         setMarketFocus('vendors');
+        if (item.id === 'vendor_setup' || item.id.startsWith('biz_')) {
+          setAutoOpenVendorPortal('onboarding');
+        }
         navigateTo('market');
         break;
       case 'builder':
@@ -540,6 +610,7 @@ export default function App() {
 
   const handleMessageVendor = (vendorName: string) => {
     setChatSubTab('chats');
+    setPreferredChatThread(vendorName);
     setView('chat');
     setPendingChatMsg(`হ্যালো ${vendorName}, আপনার পণ্য সম্পর্কে জানতে চাই।`);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -871,11 +942,24 @@ export default function App() {
         }}
         onOpenFlashOffer={() => navigateTo('supplements')}
         ordersCount={orders.length}
-        cartCount={products.length > 0 ? Math.min(orders.length, 99) : 0}
+        cartCount={0}
         walletBalance={walletBalance}
         balanceShown={balanceShown}
         showWalletButton={isFeatureOn('digital_wallet_icon')}
-        onToggleBalance={() => setBalanceShown((b) => !b)}
+        onToggleBalance={() => {
+          setBalanceShown((b) => {
+            const next = !b;
+            if (next) {
+              optionalAuthFetch('/api/bootstrap', { headers: { 'x-guest-id': guestId } })
+                .then((r) => r.json())
+                .then((d) => {
+                  if (typeof d.walletBalance === 'number') setWalletBalance(d.walletBalance);
+                })
+                .catch(() => {});
+            }
+            return next;
+          });
+        }}
         isSignedIn={Boolean(fbUser)}
         userName={actorName}
         userSubtitle={fbUser?.email || `ID: ${guestId.slice(0, 6)}`}
@@ -1030,10 +1114,10 @@ export default function App() {
                     }}
                   />
 
-                  {/* Global 4/3/2 Product Grid with Image Zoom Lightbox */}
-                  {products.length > 0 && (
+                  {/* Global 4/3/2 Product Grid with Strict Category Isolation */}
+                  {filteredHomeProducts.length > 0 ? (
                     <div className="product-grid pt-2">
-                      {products.slice(0, 8).map((p) => {
+                      {filteredHomeProducts.slice(0, 12).map((p) => {
                         const firstImg = p.imageUrls?.find((u) => typeof u === 'string' && u.trim().length > 0);
                         return (
                           <article
@@ -1105,7 +1189,11 @@ export default function App() {
                         );
                       })}
                     </div>
-                  )}
+                  ) : activeCatFilter !== 'all' ? (
+                    <div className="rounded-2xl border border-dashed border-slate-300 bg-white/70 p-6 text-center text-xs text-slate-500">
+                      এই ক্যাটাগরিতে সরাসরি কোনো পণ্য নেই — সংশ্লিষ্ট সেবা বিভাগ দেখতে নিচের তালিকা দেখুন।
+                    </div>
+                  ) : null}
                 </section>
 
                 {/* Master Icon: Prachin 360 Entrepreneur Kit (preserved in new visual style) */}
@@ -1195,13 +1283,20 @@ export default function App() {
             {view === 'market' && (
               <MarketplaceView
                 products={products}
+                setProducts={setProducts}
                 vendors={vendors}
                 setVendors={setVendors}
                 guestId={guestId}
                 initialFocus={marketFocus}
+                initialVendorSlug={initialVendorSlug}
+                onConsumeVendorSlug={() => setInitialVendorSlug(null)}
+                autoOpenVendorPortal={autoOpenVendorPortal}
+                onConsumeAutoVendorPortal={() => setAutoOpenVendorPortal(null)}
                 onOrderProduct={(p) => setOrderProduct(p)}
+                onSubmitOrder={handleOrderSubmit}
                 onMessageVendor={handleMessageVendor}
                 onLiveChat={(msg) => {
+                  setPreferredChatThread(null);
                   setChatSubTab('chats');
                   navigateTo('chat');
                   setPendingChatMsg(msg);
@@ -1264,6 +1359,7 @@ export default function App() {
                 guestId={guestId}
                 initialSubTab={chatSubTab}
                 pendingAutoMessage={pendingChatMsg}
+                preferredThreadTitle={preferredChatThread}
                 onConsumeAutoMessage={() => setPendingChatMsg(null)}
                 onOpenProductOrder={(p) => setOrderProduct(p)}
                 onStartCallType={pendingCallType}
@@ -1649,9 +1745,12 @@ export default function App() {
       {detailProduct && (
         <ProductDetailModal
           product={detailProduct}
+          allProducts={products}
           onClose={() => setDetailProduct(null)}
           onOrderProduct={(p) => setOrderProduct(p)}
+          onSubmitOrder={handleOrderSubmit}
           onLiveChat={(msg) => {
+            setPreferredChatThread(null);
             setChatSubTab('chats');
             navigateTo('chat');
             setPendingChatMsg(msg);

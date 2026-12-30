@@ -477,7 +477,11 @@ export function InventoryMediaPanel({ mode }: { mode: 'inventory' | 'media' }) {
                 <input type="number" value={editing.purchasePrice} onChange={(e) => setEditing({ ...editing, purchasePrice: Number(e.target.value) })} className="w-full rounded-xl border border-rose-300 bg-rose-50/40 px-3 py-2 font-mono" />
               </label>
               <label className="space-y-1">
-                <span className="font-semibold text-slate-600">খুচরা মূল্য</span>
+                <span className="font-semibold text-slate-600">MRP / পূর্বের মূল্য</span>
+                <input type="number" value={editing.oldPrice} onChange={(e) => setEditing({ ...editing, oldPrice: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">ডিসকাউন্ট বিক্রয় মূল্য</span>
                 <input type="number" value={editing.price} onChange={(e) => setEditing({ ...editing, price: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" />
               </label>
               <label className="space-y-1">

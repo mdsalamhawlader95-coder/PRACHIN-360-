@@ -25,6 +25,7 @@ interface PaymentStatus {
   label: string;
   mode: 'live' | 'sandbox_pending_verification';
   configured: boolean;
+  liveApiImplemented?: boolean;
   missingVars: string[];
 }
 
@@ -237,19 +238,35 @@ export function OrdersCourierPanel() {
             <ShieldCheck className="w-4 h-4 text-[#8E1B31]" /> পেমেন্ট গেটওয়ে স্ট্যাটাস
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {payments.map((p) => (
-              <span
-                key={p.gateway}
-                title={p.configured ? 'Live Mode' : `Missing: ${p.missingVars.join(', ')}`}
-                className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border ${
-                  p.configured
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    : 'bg-slate-50 text-slate-600 border-slate-200'
-                }`}
-              >
-                {p.label.split(' ')[0]}: {p.configured ? 'Live' : 'Sandbox'}
-              </span>
-            ))}
+            {payments.map((p) => {
+              const isLive = p.configured && p.liveApiImplemented !== false && p.mode === 'live';
+              const badgeLabel = isLive
+                ? 'Live'
+                : p.configured && p.liveApiImplemented === false
+                  ? 'Feature-Flagged'
+                  : 'Sandbox';
+              return (
+                <span
+                  key={p.gateway}
+                  title={
+                    isLive
+                      ? 'Live Mode'
+                      : p.configured && p.liveApiImplemented === false
+                        ? 'Credentials present; awaiting direct gateway SDK handshake'
+                        : `Missing: ${p.missingVars.join(', ')}`
+                  }
+                  className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border ${
+                    isLive
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : badgeLabel === 'Feature-Flagged'
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : 'bg-slate-50 text-slate-600 border-slate-200'
+                  }`}
+                >
+                  {p.label.split(' ')[0]}: {badgeLabel}
+                </span>
+              );
+            })}
           </div>
         </div>
 

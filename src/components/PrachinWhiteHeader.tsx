@@ -1,57 +1,40 @@
 import React, { useRef, useState } from 'react';
 import {
-  BookOpen,
-  Briefcase,
   ChevronDown,
   ChevronRight,
-  ClipboardList,
-  Cross,
-  Eye,
-  EyeOff,
+  ChevronLeft,
   FileText,
   FlaskConical,
   LayoutGrid,
+  LogIn,
   LogOut,
-  MapPin,
   Menu,
+  Newspaper,
   Search,
+  ShoppingBag,
   ShoppingCart,
+  Sparkles,
   Stethoscope,
   Store,
-  User as UserIcon,
+  User,
   Wallet,
   X,
   Zap,
 } from 'lucide-react';
+import { getDynText } from '../lib/dynamicContent.ts';
 import type { ServiceCategory } from '../data/services.ts';
 import type { BrandingConfigDTO } from './admin/adminTypes.ts';
-import { resolveBrandingColors } from '../lib/themePresets.ts';
-import { getDynText } from '../lib/dynamicContent.ts';
 
-type HeaderViewId =
-  | 'home'
-  | 'services'
-  | 'market'
-  | 'supplements'
-  | 'entrepreneur_kit'
-  | 'chat'
-  | 'tools'
-  | 'saas'
-  | 'doctors'
-  | 'health'
-  | 'wallet_referral'
-  | 'landing_page';
-
-interface PrachinWhiteHeaderProps {
-  branding?: Partial<BrandingConfigDTO> | null;
+export interface PrachinWhiteHeaderProps {
+  branding?: BrandingConfigDTO | null;
   dynamicContent?: Record<string, string> | null;
-  activeView: HeaderViewId;
+  activeView: string;
   activeCatFilter: string;
   categories: ServiceCategory[];
   searchValue: string;
   onSearchChange: (val: string) => void;
   onSearchSubmit: () => void;
-  onNavigate: (view: HeaderViewId) => void;
+  onNavigate: (view: 'home' | 'services' | 'market' | 'supplements' | 'doctors' | 'health' | 'tools' | 'saas') => void;
   onSelectCategory: (catId: string) => void;
   onOpenOrders: () => void;
   onOpenFlashOffer: () => void;
@@ -59,26 +42,14 @@ interface PrachinWhiteHeaderProps {
   cartCount: number;
   walletBalance: number;
   balanceShown: boolean;
-  showWalletButton: boolean;
+  showWalletButton?: boolean;
   onToggleBalance: () => void;
   isSignedIn: boolean;
-  userName: string;
-  userSubtitle: string;
-  onSignIn: () => void;
-  onSignOut: () => void;
+  userName?: string;
+  userSubtitle?: string;
+  onSignIn?: () => void;
+  onSignOut?: () => void;
 }
-
-const DELIVERY_AREAS = [
-  'সমগ্র বাংলাদেশ',
-  'ঢাকা মেট্রো',
-  'চট্টগ্রাম',
-  'রাজশাহী',
-  'খুলনা',
-  'সিলেট',
-  'বরিশাল',
-  'রংপুর',
-  'ময়মনসিংহ',
-];
 
 export function PrachinWhiteHeader({
   branding,
@@ -97,605 +68,473 @@ export function PrachinWhiteHeader({
   cartCount,
   walletBalance,
   balanceShown,
-  showWalletButton,
+  showWalletButton = true,
   onToggleBalance,
   isSignedIn,
-  userName,
-  userSubtitle,
+  userName = 'অতিথি ব্যবহারকারী',
+  userSubtitle = 'লগইন করুন',
   onSignIn,
   onSignOut,
 }: PrachinWhiteHeaderProps) {
-  const [deliveryArea, setDeliveryArea] = useState('সমগ্র বাংলাদেশ');
-  const [showAreaMenu, setShowAreaMenu] = useState(false);
-  const [showOrderMenu, setShowOrderMenu] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [logoFailed, setLogoFailed] = useState(false);
-  const catScrollRef = useRef<HTMLDivElement | null>(null);
+  const [userDropdownOpen, setUserDropdownOpen] = useState(false);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
 
-  const colors = resolveBrandingColors(branding);
-  const rawLogoSrc =
-    branding?.lightLogoUrl ||
-    branding?.logoUrl ||
-    branding?.appLogoUrl ||
-    '/assets/aistudio/WhatsApp_Image_2026-11-11_at_9.57.31_AM_a605ca95.jpeg';
-  React.useEffect(() => {
-    setLogoFailed(false);
-  }, [rawLogoSrc]);
-  const logoSrc = !logoFailed ? rawLogoSrc : '';
+  // Dynamic texts with clean Bengali fallbacks
+  const searchPlaceholder = getDynText(
+    dynamicContent,
+    'header.search_placeholder',
+    'পণ্য, স্বাস্থ্যসেবা, সাপ্লিমেন্ট খুঁজুন...',
+  );
+  const flashSaleText = getDynText(
+    dynamicContent,
+    'header.flash_sale',
+    'অফার ও সাপ্লিমেন্ট',
+  );
+  const balanceButtonText = getDynText(
+    dynamicContent,
+    'hero.secondary_cta',
+    'ব্যালেন্স দেখুন',
+  );
 
-  const scrollCategoriesRight = () => {
-    catScrollRef.current?.scrollBy({ left: 240, behavior: 'smooth' });
-  };
-
-  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      onSearchSubmit();
+  const scrollCategories = (direction: 'left' | 'right') => {
+    if (scrollContainerRef.current) {
+      const offset = direction === 'left' ? -240 : 240;
+      scrollContainerRef.current.scrollBy({ left: offset, behavior: 'smooth' });
     }
   };
 
-  const quickTabs: Array<{
-    id: string;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-    isActive: boolean;
-    onClick: () => void;
-  }> = [
-    {
-      id: 'all',
-      label: getDynText(dynamicContent, 'nav.all_tab', 'সব'),
-      icon: LayoutGrid,
-      isActive: activeView === 'home' || activeView === 'services',
-      onClick: () => onNavigate('home'),
-    },
-    {
-      id: 'store',
-      label: getDynText(dynamicContent, 'nav.store_tab', 'স্টোর'),
-      icon: Store,
-      isActive: activeView === 'market',
-      onClick: () => onNavigate('market'),
-    },
-    {
-      id: 'supplements',
-      label: getDynText(dynamicContent, 'nav.supplements_tab', 'সাপ্লিমেন্ট'),
-      icon: FlaskConical,
-      isActive: activeView === 'supplements',
-      onClick: () => onNavigate('supplements'),
-    },
-    {
-      id: 'doctors',
-      label: getDynText(dynamicContent, 'nav.doctors_tab', 'ডাক্তার'),
-      icon: Stethoscope,
-      isActive: activeView === 'doctors',
-      onClick: () => onNavigate('doctors'),
-    },
-    {
-      id: 'entrepreneur',
-      label: getDynText(dynamicContent, 'nav.entrepreneur_tab', 'উদ্যোক্তা কিট'),
-      icon: Briefcase,
-      isActive: activeView === 'entrepreneur_kit',
-      onClick: () => onNavigate('entrepreneur_kit'),
-    },
+  const navTabs = [
+    { id: 'home', label: 'সব', icon: LayoutGrid, view: 'home' as const },
+    { id: 'marketplace', label: 'বাজার', icon: Store, view: 'market' as const },
+    { id: 'health', label: 'স্বাস্থ্য গাইড', icon: FlaskConical, view: 'health' as const },
+    { id: 'doctors', label: 'ডাক্তার', icon: Stethoscope, view: 'doctors' as const },
+    { id: 'supplements', label: 'সাপ্লিমেন্ট', icon: Sparkles, view: 'supplements' as const },
   ];
 
   return (
-    <header className="sticky top-0 z-30 w-full bg-white text-slate-900 border-b border-slate-200 shadow-xs">
-      {/* Row 1: Main White Bar (Logo, Delivery Location, Search, Account, Orders, Cart, Balance) */}
-      <div className="max-w-7xl mx-auto px-3 sm:px-5 lg:px-8 py-2.5 flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 md:gap-4 min-w-0">
-        {/* Left: Hamburger (Mobile/Tablet) + Animated 3D Prachin Logo + Delivery Location */}
-        <div className="flex items-center gap-2 sm:gap-3.5 shrink-0 min-w-0">
+    <header className="sticky top-0 z-40 bg-white border-b border-gray-200 shadow-xs font-sans">
+      {/* ================= Row 1: Brand Logo, Location, Global Search Bar, Account & Cart & Balance ================= */}
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-3 sm:gap-6">
+        {/* Left: Brand Logo + Delivery Location */}
+        <div className="flex items-center gap-3 sm:gap-5 shrink-0">
           <button
-            type="button"
-            onClick={() => setMobileMenuOpen(true)}
-            className="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 shrink-0"
-            aria-label="নেভিগেশন মেনু খুলুন"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-
-          <button
-            type="button"
             onClick={() => onNavigate('home')}
-            className="flex items-center gap-2.5 shrink-0 focus:outline-none group"
-            aria-label="প্রাচীন ৩৬০ হোম"
+            className="flex items-center gap-2 group text-left focus:outline-hidden"
+            title="PRACHIN 360 Home"
           >
-            {logoSrc ? (
-              <div className="flex items-center gap-2.5">
-                <div className="p360-logo-3d-wrap">
-                  <img
-                    src={logoSrc}
-                    alt={branding?.appName || 'প্রাচীন ৩৬০ ডিগ্রি'}
-                    onError={() => setLogoFailed(true)}
-                    className="p360-logo-3d-header h-10 w-10 sm:h-11 sm:w-11 rounded-xl object-cover border border-amber-300/80 shadow-sm bg-[#0B1F3A]"
-                  />
-                </div>
-                <div className="leading-none text-left hidden sm:block">
-                  <span
-                    className="p360-display block text-base sm:text-lg font-bold tracking-tight"
-                    style={{ color: colors.primary }}
-                  >
-                    {branding?.appName?.split('(')[0]?.trim() || 'প্রাচীন ৩৬০'}
-                  </span>
-                  <span className="block text-[10px] font-bold tracking-tight mt-0.5 text-slate-500">
-                    ১১২+ সেবা • ডিজিটাল সুপার অ্যাপ
-                  </span>
-                </div>
-              </div>
+            {branding?.logoUrl || branding?.lightLogoUrl ? (
+              <img
+                src={branding.logoUrl || branding.lightLogoUrl}
+                alt="PRACHIN 360"
+                className="h-10 sm:h-12 w-auto object-contain transition-transform group-hover:scale-105"
+              />
             ) : (
               <div className="flex items-center gap-2">
-                <div
-                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-full border-2 flex items-center justify-center bg-white shrink-0 shadow-xs"
-                  style={{ borderColor: colors.primary }}
-                >
-                  <div
-                    className="w-6 h-6 rounded-md flex items-center justify-center text-white"
-                    style={{ backgroundColor: colors.accent }}
-                  >
-                    <Cross className="w-3.5 h-3.5 stroke-[3]" />
+                <div className="relative w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-emerald-50 border-2 border-emerald-600 flex items-center justify-center text-emerald-700 shadow-xs group-hover:rotate-12 transition-transform duration-300">
+                  <div className="text-center font-black text-[13px] leading-tight text-emerald-800">
+                    ৩৬০°
                   </div>
                 </div>
-                <div className="leading-none text-left">
-                  <span
-                    className="p360-display block text-lg sm:text-[21px] font-bold tracking-tight"
-                    style={{ color: colors.primary }}
-                  >
-                    {branding?.appName?.split('(')[0]?.trim() || 'প্রাচীন'}
-                  </span>
-                  <span
-                    className="block text-[10px] font-bold tracking-tight mt-0.5"
-                    style={{ color: colors.accent }}
-                  >
-                    ৩৬০ ডিগ্রি
-                  </span>
+                <div>
+                  <div className="text-emerald-800 font-black text-base sm:text-lg leading-tight tracking-tight flex items-center gap-1">
+                    <span>প্রাচীন</span>
+                    <span className="text-red-700 font-extrabold text-sm sm:text-base">৩৬০ ডিগ্রি</span>
+                  </div>
+                  <div className="text-[10px] text-gray-500 font-medium tracking-tight">
+                    {branding?.slogan || 'টাকা নয়, সেবাই আমাদের লক্ষ্য'}
+                  </div>
                 </div>
               </div>
             )}
           </button>
+        </div>
 
-          {/* Delivery Location Selector */}
-          <div className="relative hidden sm:block">
+        {/* Center: Search Bar */}
+        <div className="flex-1 max-w-xl mx-auto">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              onSearchSubmit();
+            }}
+            className="relative flex items-center"
+          >
+            <div className="relative w-full">
+              <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchValue}
+                onChange={(e) => onSearchChange(e.target.value)}
+                placeholder={searchPlaceholder}
+                className="w-full pl-9 pr-24 py-2 sm:py-2.5 text-xs sm:text-sm bg-gray-50 hover:bg-gray-100/70 focus:bg-white border border-gray-300 focus:border-emerald-700 focus:ring-1 focus:ring-emerald-700 rounded-lg transition-colors placeholder:text-gray-400 text-gray-800 outline-hidden"
+              />
+              <button
+                type="submit"
+                className="absolute right-1 top-1 bottom-1 px-4 sm:px-5 bg-emerald-800 hover:bg-emerald-900 active:scale-95 text-white text-xs sm:text-sm font-semibold rounded-md transition-all flex items-center justify-center shadow-xs"
+              >
+                খুঁজুন
+              </button>
+            </div>
+          </form>
+        </div>
+
+        {/* Right: Account, Orders, Cart, Balance */}
+        <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+          {/* Account Profile / Login Dropdown */}
+          <div className="relative">
             <button
-              type="button"
-              onClick={() => setShowAreaMenu((prev) => !prev)}
-              className="flex items-center gap-1.5 text-left px-2 py-1 rounded-xl hover:bg-slate-50 transition"
+              onClick={() => {
+                if (!isSignedIn && onSignIn) {
+                  onSignIn();
+                } else {
+                  setUserDropdownOpen((prev) => !prev);
+                }
+              }}
+              className="flex items-center gap-2 text-left hover:bg-gray-50 p-1.5 rounded-lg transition-colors"
             >
-              <MapPin className="w-4 h-4 text-slate-600 shrink-0" />
-              <span className="leading-tight">
-                <span className="block text-[10px] text-slate-500">ডেলিভারি এলাকা</span>
-                <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-800 whitespace-nowrap">
-                  {deliveryArea} <ChevronDown className="w-3 h-3 text-slate-500" />
-                </span>
-              </span>
+              <div className="w-8 h-8 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-800">
+                <User className="w-4 h-4" />
+              </div>
+              <div className="hidden md:block">
+                <div className="text-[10px] text-gray-400 font-medium">অ্যাকাউন্ট</div>
+                <div className="text-xs font-semibold text-gray-800 max-w-[110px] truncate flex items-center gap-0.5">
+                  <span>{userName}</span>
+                  <ChevronDown className="w-3 h-3 text-gray-400 shrink-0" />
+                </div>
+              </div>
             </button>
-            {showAreaMenu && (
-              <div className="absolute left-0 mt-1.5 w-44 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-50">
-                {DELIVERY_AREAS.map((area) => (
+
+            {userDropdownOpen && (
+              <div className="absolute right-0 mt-2 w-56 bg-white rounded-xl shadow-xl border border-gray-100 py-2 z-50 text-xs">
+                <div className="px-3 py-2 border-b border-gray-100">
+                  <div className="font-semibold text-gray-800 truncate">{userName}</div>
+                  <div className="text-[11px] text-gray-500 truncate">{userSubtitle}</div>
+                </div>
+                <button
+                  onClick={() => {
+                    setUserDropdownOpen(false);
+                    onNavigate('tools');
+                  }}
+                  className="w-full px-3 py-2 text-left hover:bg-gray-50 flex items-center gap-2 text-gray-700"
+                >
+                  <FileText className="w-4 h-4 text-gray-500" />
+                  <span>আমার ড্যাশবোর্ড ও প্রোফাইল</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setUserDropdownOpen(false);
+                    onOpenOrders();
+                  }}
+                  className="w-full px-3 py-2 text-left hover:bg-gray-50 flex items-center gap-2 text-gray-700"
+                >
+                  <ShoppingBag className="w-4 h-4 text-gray-500" />
+                  <span>অর্ডার তালিকা ({ordersCount})</span>
+                </button>
+                <div className="border-t border-gray-100 my-1"></div>
+                {isSignedIn ? (
                   <button
-                    key={area}
-                    type="button"
                     onClick={() => {
-                      setDeliveryArea(area);
-                      setShowAreaMenu(false);
+                      setUserDropdownOpen(false);
+                      onSignOut?.();
                     }}
-                    className={`w-full text-left px-3 py-1.5 text-xs hover:bg-slate-50 ${
-                      deliveryArea === area ? 'font-bold' : 'text-slate-700'
-                    }`}
-                    style={deliveryArea === area ? { color: colors.primary } : undefined}
+                    className="w-full px-3 py-2 text-left hover:bg-red-50 text-red-600 flex items-center gap-2 font-medium"
                   >
-                    {area}
+                    <LogOut className="w-4 h-4" />
+                    <span>লগআউট করুন</span>
                   </button>
-                ))}
+                ) : (
+                  <button
+                    onClick={() => {
+                      setUserDropdownOpen(false);
+                      onSignIn?.();
+                    }}
+                    className="w-full px-3 py-2 text-left hover:bg-emerald-50 text-emerald-700 flex items-center gap-2 font-medium"
+                  >
+                    <LogIn className="w-4 h-4" />
+                    <span>লগইন করুন</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
-        </div>
-
-        {/* Center: Search Bar (wraps to full width on tiny phones for crisp usability) */}
-        <div className="order-3 md:order-2 w-full md:flex-1 md:max-w-xl flex items-stretch rounded-xl border border-slate-200 bg-slate-50/70 focus-within:bg-white focus-within:border-slate-300 overflow-hidden transition">
-          <div className="flex items-center pl-3 text-slate-400 shrink-0">
-            <Search className="w-4 h-4" />
-          </div>
-          <input
-            type="text"
-            value={searchValue}
-            onChange={(e) => onSearchChange(e.target.value)}
-            onKeyDown={handleSearchKeyDown}
-            placeholder={getDynText(dynamicContent, 'placeholder.search', 'সাপ্লিমেন্ট, হারবাল, ডাক্তার, স্বাস্থ্যসেবা খুঁজুন...')}
-            className="flex-1 min-w-0 bg-transparent px-2.5 py-2 text-xs sm:text-[13px] text-slate-800 placeholder-slate-400 focus:outline-none"
-          />
-          <button
-            type="button"
-            onClick={onSearchSubmit}
-            className="px-4 sm:px-5 py-2 text-xs sm:text-[13px] font-bold text-white whitespace-nowrap shrink-0 transition hover:opacity-90"
-            style={{ backgroundColor: colors.primary }}
-          >
-            {getDynText(dynamicContent, 'button.search', 'খুঁজুন')}
-          </button>
-        </div>
-
-        {/* Right: Account, Orders, Cart, Balance Pill */}
-        <div className="order-2 md:order-3 flex items-center gap-2 sm:gap-3.5 shrink-0">
-          {/* Account */}
-          {isSignedIn ? (
-            <button
-              type="button"
-              onClick={onSignOut}
-              className="hidden lg:flex items-center gap-2 text-left hover:bg-slate-50 px-2 py-1 rounded-xl transition"
-              title="সাইন আউট করতে ক্লিক করুন"
-            >
-              <UserIcon className="w-5 h-5 text-slate-600 shrink-0" />
-              <span className="leading-tight">
-                <span className="block text-[10px] text-slate-500">অ্যাকাউন্ট</span>
-                <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-800 max-w-[110px] truncate">
-                  {userName} <LogOut className="w-3 h-3 text-slate-400 shrink-0" />
-                </span>
-                <span className="block text-[10px] text-slate-400 truncate max-w-[115px]">{userSubtitle}</span>
-              </span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onSignIn}
-              className="flex items-center gap-1.5 text-left hover:bg-slate-50 px-2 py-1 rounded-xl transition"
-            >
-              <UserIcon className="w-5 h-5 text-slate-700 shrink-0" />
-              <span className="hidden sm:block leading-tight">
-                <span className="block text-[10px] text-slate-500">অ্যাকাউন্ট</span>
-                <span className="block text-xs font-bold text-slate-800 whitespace-nowrap">সাইন ইন</span>
-              </span>
-            </button>
-          )}
 
           {/* Orders */}
           <button
-            type="button"
             onClick={onOpenOrders}
-            className="flex items-center gap-1.5 hover:bg-slate-50 px-2 py-1 rounded-xl transition"
-            aria-label="অর্ডার তালিকা"
+            className="hidden sm:flex items-center gap-1.5 p-1.5 text-gray-700 hover:text-emerald-800 transition-colors"
+            title="অর্ডার তালিকা"
           >
-            <FileText className="w-5 h-5 text-slate-700 shrink-0" />
-            <span className="hidden sm:block leading-tight text-left">
-              <span className="block text-[10px] text-slate-500">অর্ডার</span>
-              <span className="block text-xs font-bold text-slate-900 font-mono tabular-nums">{ordersCount}</span>
-            </span>
+            <FileText className="w-5 h-5 text-gray-600" />
+            <div className="text-left text-xs">
+              <div className="text-[10px] text-gray-400 font-medium">অর্ডার</div>
+              <div className="font-bold text-gray-800">{ordersCount}</div>
+            </div>
           </button>
 
-          {/* Store / Cart */}
+          {/* Market / Cart */}
           <button
-            type="button"
             onClick={() => onNavigate('market')}
-            className="relative flex items-center gap-1.5 hover:bg-slate-50 px-2 py-1 rounded-xl transition"
-            aria-label="মার্কেট ও কার্ট"
+            className="relative flex items-center gap-1.5 p-1.5 text-gray-700 hover:text-emerald-800 transition-colors"
+            title="বাজার"
           >
-            <span className="relative">
-              <ShoppingCart className="w-5 h-5 text-slate-700" />
-              <span
-                className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full text-white text-[9px] font-bold flex items-center justify-center font-mono"
-                style={{ backgroundColor: colors.accent }}
-              >
-                {cartCount}
-              </span>
-            </span>
-            <span className="hidden sm:block leading-tight text-left">
-              <span className="block text-[10px] text-slate-500">স্টোর</span>
-              <span className="block text-xs font-bold text-slate-900 font-mono tabular-nums">{cartCount}</span>
-            </span>
+            <div className="relative">
+              <ShoppingCart className="w-5 h-5 text-gray-700" />
+              {cartCount > 0 && (
+                <span className="absolute -top-1.5 -right-2 bg-red-600 text-white text-[10px] font-black w-4 h-4 rounded-full flex items-center justify-center shadow-xs">
+                  {cartCount}
+                </span>
+              )}
+            </div>
+            <div className="hidden sm:block text-left text-xs">
+              <div className="text-[10px] text-gray-400 font-medium">বাজার</div>
+              <div className="font-bold text-gray-800">{cartCount}</div>
+            </div>
           </button>
 
-          {/* Balance Button */}
+          {/* Magenta Wallet Balance Button */}
           {showWalletButton && (
             <button
-              type="button"
               onClick={onToggleBalance}
-              className="px-3 sm:px-3.5 py-2 rounded-lg text-white text-[11px] sm:text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs transition hover:opacity-90 shrink-0"
-              style={{ backgroundColor: colors.accent }}
-              aria-label="ব্যালেন্স দেখুন"
+              className="flex items-center gap-1.5 px-3 py-1.5 sm:px-4 sm:py-2 rounded-lg bg-[#8E1B31] hover:bg-[#721527] active:scale-95 text-white font-semibold text-xs sm:text-sm shadow-xs transition-all shrink-0"
+              title="ডিজিটাল পয়েন্ট ও ওয়ালেট ব্যালেন্স"
             >
-              {balanceShown ? (
-                <EyeOff className="w-3.5 h-3.5 shrink-0" />
-              ) : (
-                <Wallet className="w-3.5 h-3.5 shrink-0" />
-              )}
-              <span className="font-mono tabular-nums">
-                {balanceShown ? `৳${walletBalance.toLocaleString('en-US')}` : 'ব্যালেন্স দেখুন'}
+              <Wallet className="w-4 h-4 shrink-0" />
+              <span>
+                {balanceShown ? `৳ ${walletBalance.toFixed(2)}` : balanceButtonText}
               </span>
-              {!balanceShown && <Eye className="w-3 h-3 hidden sm:inline opacity-80" />}
             </button>
           )}
+
+          {/* Mobile Hamburger Button */}
+          <button
+            onClick={() => setMobileMenuOpen(true)}
+            className="md:hidden p-1.5 rounded-lg text-gray-600 hover:bg-gray-100 focus:outline-hidden"
+          >
+            <Menu className="w-6 h-6" />
+          </button>
         </div>
       </div>
 
-      {/* Row 2: Quick Feature Strip */}
-      <div className="border-t border-slate-100 bg-white">
-        <div className="max-w-7xl mx-auto px-3 sm:px-5 lg:px-8 flex items-center justify-between gap-3 overflow-x-auto no-scrollbar">
-          {/* Left: Flash Offer */}
+      {/* ================= Row 2: Flash Sale, Main Nav Tabs (All, Store, Lab, Doctor, Protein Care), Blog, Place Order By ================= */}
+      <div className="border-t border-gray-100 bg-white">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 flex items-center justify-between text-xs sm:text-sm font-medium">
+          {/* Left: Flash Sale badge */}
           <button
-            type="button"
             onClick={onOpenFlashOffer}
-            className="hidden md:inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 hover:text-slate-900 py-2.5 whitespace-nowrap shrink-0"
+            className="flex items-center gap-1.5 py-2.5 text-amber-600 font-bold hover:text-amber-700 shrink-0 group transition-colors"
           >
-            <Zap className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />
-            <span>বিশেষ অফার ও ছাড়</span>
+            <Zap className="w-4 h-4 fill-amber-500 text-amber-500 group-hover:scale-110 transition-transform" />
+            <span>{flashSaleText}</span>
           </button>
 
-          {/* Center: Core Prachin Tabs */}
-          <nav className="flex items-center gap-1 sm:gap-2 mx-auto md:mx-0">
-            {quickTabs.map((tab) => {
+          {/* Center Tabs */}
+          <div className="hidden md:flex items-center gap-1 sm:gap-4 lg:gap-8">
+            {navTabs.map((tab) => {
               const Icon = tab.icon;
+              const isActive = activeView === tab.view;
               return (
                 <button
                   key={tab.id}
-                  type="button"
-                  onClick={tab.onClick}
-                  className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2.5 text-xs font-bold whitespace-nowrap border-b-2 transition-colors shrink-0 ${
-                    tab.isActive ? 'text-slate-900' : 'border-transparent text-slate-600 hover:text-slate-900'
+                  onClick={() => onNavigate(tab.view)}
+                  className={`flex items-center gap-1.5 py-2.5 px-2 font-medium border-b-2 transition-all ${
+                    isActive
+                      ? 'border-emerald-700 text-emerald-800 font-bold'
+                      : 'border-transparent text-gray-600 hover:text-emerald-700 hover:border-gray-200'
                   }`}
-                  style={
-                    tab.isActive
-                      ? { borderBottomColor: colors.primary, color: colors.primary }
-                      : undefined
-                  }
                 >
-                  <Icon className="w-4 h-4 shrink-0" />
+                  <Icon className={`w-4 h-4 ${isActive ? 'text-emerald-700' : 'text-gray-400'}`} />
                   <span>{tab.label}</span>
                 </button>
               );
             })}
-          </nav>
+          </div>
 
-          {/* Right: Health Blog + Quick Order */}
-          <div className="hidden lg:flex items-center gap-4 shrink-0 relative">
+          {/* Right: Health Blog */}
+          <div className="hidden sm:flex items-center gap-4 text-gray-600 shrink-0">
             <button
-              type="button"
               onClick={() => onNavigate('health')}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 hover:text-slate-900 whitespace-nowrap"
+              className="flex items-center gap-1 py-2 hover:text-emerald-800 transition-colors"
             >
-              <BookOpen className="w-4 h-4 text-slate-500" />
-              <span>স্বাস্থ্য ব্লগ</span>
+              <Newspaper className="w-4 h-4 text-gray-400" />
+              <span>ব্লগ</span>
             </button>
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setShowOrderMenu((prev) => !prev)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 hover:text-slate-900 whitespace-nowrap"
-              >
-                <ClipboardList className="w-4 h-4 text-slate-500" />
-                <span>অর্ডার করুন</span>
-                <ChevronDown className="w-3 h-3 text-slate-500" />
-              </button>
-              {showOrderMenu && (
-                <div className="absolute right-0 mt-2 w-48 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-50 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowOrderMenu(false);
-                      onNavigate('supplements');
-                    }}
-                    className="w-full text-left px-3 py-2 hover:bg-slate-50 font-medium text-slate-700"
-                  >
-                    ১০০ ফুড সাপ্লিমেন্ট অর্ডার
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowOrderMenu(false);
-                      onNavigate('market');
-                    }}
-                    className="w-full text-left px-3 py-2 hover:bg-slate-50 font-medium text-slate-700"
-                  >
-                    প্রাচীন সুপার শপ থেকে কিনুন
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowOrderMenu(false);
-                      onOpenOrders();
-                    }}
-                    className="w-full text-left px-3 py-2 hover:bg-slate-50 font-medium text-slate-700"
-                  >
-                    অর্ডার ট্র্যাকিং ও কুরিয়ার
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowOrderMenu(false);
-                      onNavigate('chat');
-                    }}
-                    className="w-full text-left px-3 py-2 hover:bg-slate-50 font-medium text-slate-700"
-                  >
-                    চ্যাটে সরাসরি অর্ডার
-                  </button>
-                </div>
-              )}
-            </div>
           </div>
         </div>
       </div>
 
-      {/* Row 3: Horizontal Category Bar (Real Prachin Categories) */}
-      <div className="border-t border-slate-100 bg-white">
-        <div className="max-w-7xl mx-auto px-3 sm:px-5 lg:px-8 flex items-center gap-2">
+      {/* ================= Row 3: Horizontal Scrollable Categories Strip ================= */}
+      <div className="border-t border-gray-100 bg-gray-50/60 relative">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 relative flex items-center">
+          {/* Scroll left button */}
+          <button
+            onClick={() => scrollCategories('left')}
+            className="hidden sm:flex items-center justify-center w-6 h-6 rounded-full bg-white shadow-xs border border-gray-200 text-gray-500 hover:text-gray-800 hover:bg-gray-100 shrink-0 mr-1.5 z-10"
+            aria-label="বামে স্ক্রল করুন"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+          </button>
+
+          {/* Scrollable Container */}
           <div
-            ref={catScrollRef}
-            className="flex-1 flex items-center gap-4 sm:gap-5 overflow-x-auto no-scrollbar py-2"
+            ref={scrollContainerRef}
+            className="flex items-center gap-4 sm:gap-6 overflow-x-auto no-scrollbar py-2 text-xs font-medium text-gray-600 whitespace-nowrap scroll-smooth flex-1"
           >
             <button
-              type="button"
               onClick={() => {
-                onSelectCategory('all');
                 onNavigate('home');
+                onSelectCategory('all');
               }}
-              className={`text-xs font-semibold whitespace-nowrap pb-1 border-b-2 transition-colors shrink-0 ${
-                activeView === 'home' && activeCatFilter === 'all'
-                  ? 'font-bold'
-                  : 'border-transparent text-slate-600 hover:text-slate-900'
+              className={`pb-0.5 transition-colors shrink-0 ${
+                activeCatFilter === 'all'
+                  ? 'text-emerald-800 font-bold border-b-2 border-emerald-700'
+                  : 'hover:text-emerald-700'
               }`}
-              style={
-                activeView === 'home' && activeCatFilter === 'all'
-                  ? { color: colors.primary, borderBottomColor: colors.primary }
-                  : undefined
-              }
             >
               হোম
             </button>
             {categories.map((cat) => {
-              const isSelected = activeCatFilter === cat.id && (activeView === 'home' || activeView === 'services');
+              const isSelected = activeCatFilter === cat.id;
               return (
                 <button
                   key={cat.id}
-                  type="button"
                   onClick={() => onSelectCategory(cat.id)}
-                  className={`text-xs whitespace-nowrap pb-1 border-b-2 transition-colors shrink-0 ${
+                  className={`pb-0.5 transition-colors shrink-0 ${
                     isSelected
-                      ? 'font-bold'
-                      : 'border-transparent text-slate-600 hover:text-slate-900 font-medium'
+                      ? 'text-emerald-800 font-bold border-b-2 border-emerald-700'
+                      : 'hover:text-emerald-700'
                   }`}
-                  style={
-                    isSelected
-                      ? { color: colors.primary, borderBottomColor: colors.primary }
-                      : undefined
-                  }
                 >
-                  {cat.titleBn}
+                  {cat.titleBn || cat.titleEn}
                 </button>
               );
             })}
           </div>
+
+          {/* Scroll right button */}
           <button
-            type="button"
-            onClick={scrollCategoriesRight}
-            className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-600 shrink-0 shadow-xs"
-            aria-label="আরও ক্যাটাগরি দেখুন"
+            onClick={() => scrollCategories('right')}
+            className="hidden sm:flex items-center justify-center w-6 h-6 rounded-full bg-white shadow-xs border border-gray-200 text-gray-500 hover:text-gray-800 hover:bg-gray-100 shrink-0 ml-1.5 z-10"
+            aria-label="ডানে স্ক্রল করুন"
           >
-            <ChevronRight className="w-4 h-4" />
+            <ChevronRight className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
-      {/* Mobile & Tablet Slide-Over Navigation Drawer */}
+      {/* ================= Mobile Drawer Menu ================= */}
       {mobileMenuOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs lg:hidden flex"
-          onClick={() => setMobileMenuOpen(false)}
-        >
+        <div className="fixed inset-0 z-50 flex">
           <div
-            className="w-72 max-w-[85vw] bg-white h-full shadow-2xl flex flex-col overflow-y-auto p-4 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <img
-                  src="/assets/aistudio/WhatsApp_Image_2026-11-11_at_9.57.31_AM_a605ca95.jpeg"
-                  alt="প্রাচীন ৩৬০"
-                  className="w-9 h-9 rounded-xl object-cover border border-amber-300"
-                />
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-slate-900 truncate">প্রাচীন ৩৬০</p>
-                  <p className="text-[11px] text-slate-500">মেনু ও ক্যাটাগরি</p>
-                </div>
-              </div>
+            className="fixed inset-0 bg-black/50 transition-opacity"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <div className="relative w-full max-w-xs bg-white h-full shadow-2xl flex flex-col z-10">
+            {/* Drawer Header */}
+            <div className="p-4 border-b border-gray-100 flex items-center justify-between">
+              <div className="font-bold text-gray-800 text-sm">PRACHIN 360° মেনু</div>
               <button
-                type="button"
                 onClick={() => setMobileMenuOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600"
-                aria-label="মেনু বন্ধ করুন"
+                className="p-1 rounded-md text-gray-400 hover:text-gray-600"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="space-y-1">
-              {quickTabs.map((tab) => {
-                const Icon = tab.icon;
-                return (
+            {/* Drawer Body */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+              {/* Account summary */}
+              <div className="bg-gray-50 p-3 rounded-lg flex items-center justify-between">
+                <div>
+                  <div className="font-semibold text-gray-800">{userName}</div>
+                  <div className="text-gray-500 text-[11px]">{userSubtitle}</div>
+                </div>
+                {isSignedIn ? (
                   <button
-                    key={tab.id}
-                    type="button"
                     onClick={() => {
-                      tab.onClick();
                       setMobileMenuOpen(false);
+                      onSignOut?.();
                     }}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold transition ${
-                      tab.isActive ? 'bg-slate-100 text-slate-900' : 'text-slate-600 hover:bg-slate-50'
-                    }`}
-                    style={tab.isActive ? { color: colors.primary } : undefined}
+                    className="text-red-600 font-medium"
                   >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span>{tab.label}</span>
+                    লগআউট
                   </button>
-                );
-              })}
-              <button
-                type="button"
-                onClick={() => {
-                  onNavigate('health');
-                  setMobileMenuOpen(false);
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-50"
-              >
-                <BookOpen className="w-4 h-4 shrink-0" />
-                <span>স্বাস্থ্য লাইব্রেরি</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenOrders();
-                  setMobileMenuOpen(false);
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-50"
-              >
-                <ClipboardList className="w-4 h-4 shrink-0" />
-                <span>আমার অর্ডার ({ordersCount})</span>
-              </button>
-            </div>
+                ) : (
+                  <button
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onSignIn?.();
+                    }}
+                    className="text-emerald-700 font-semibold"
+                  >
+                    লগইন
+                  </button>
+                )}
+              </div>
 
-            <div className="border-t border-slate-100 pt-3">
-              <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-2 mb-2">
-                সেবা বিভাগসমূহ
-              </p>
+              {/* Navigation Links */}
               <div className="space-y-1">
+                <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider px-2 py-1">
+                  প্রধান সেকশন
+                </div>
+                {navTabs.map((tab) => {
+                  const Icon = tab.icon;
+                  return (
+                    <button
+                      key={tab.id}
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onNavigate(tab.view);
+                      }}
+                      className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-gray-700 hover:bg-gray-50 hover:text-emerald-800 font-medium text-left"
+                    >
+                      <Icon className="w-4 h-4 text-gray-500" />
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onNavigate('health');
+                  }}
+                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-gray-700 hover:bg-gray-50 hover:text-emerald-800 font-medium text-left"
+                >
+                  <Newspaper className="w-4 h-4 text-gray-500" />
+                  <span>স্বাস্থ্য ব্লগ ও আর্টিকেল</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenOrders();
+                  }}
+                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-gray-700 hover:bg-gray-50 hover:text-emerald-800 font-medium text-left"
+                >
+                  <FileText className="w-4 h-4 text-gray-500" />
+                  <span>অর্ডার ({ordersCount})</span>
+                </button>
+              </div>
+
+              {/* Categories */}
+              <div className="space-y-1 pt-2 border-t border-gray-100">
+                <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider px-2 py-1">
+                  সকল সেবা বিভাগ
+                </div>
                 {categories.map((cat) => (
                   <button
                     key={cat.id}
-                    type="button"
                     onClick={() => {
-                      onSelectCategory(cat.id);
                       setMobileMenuOpen(false);
+                      onSelectCategory(cat.id);
                     }}
-                    className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center justify-between"
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-gray-600 hover:bg-gray-50 hover:text-emerald-800 text-left"
                   >
-                    <span>{cat.titleBn}</span>
-                    <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                    <span>{cat.titleBn || cat.titleEn}</span>
+                    <span className="text-[10px] text-gray-400 font-mono">
+                      {cat.items?.length || 0}
+                    </span>
                   </button>
                 ))}
               </div>
-            </div>
-
-            <div className="pt-2 border-t border-slate-100">
-              {isSignedIn ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSignOut();
-                    setMobileMenuOpen(false);
-                  }}
-                  className="w-full py-2.5 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold flex items-center justify-center gap-1.5"
-                >
-                  <LogOut className="w-4 h-4" /> সাইন আউট ({userName})
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSignIn();
-                    setMobileMenuOpen(false);
-                  }}
-                  className="w-full py-2.5 rounded-xl text-white text-xs font-bold"
-                  style={{ backgroundColor: colors.primary }}
-                >
-                  সাইন ইন করুন
-                </button>
-              )}
             </div>
           </div>
         </div>

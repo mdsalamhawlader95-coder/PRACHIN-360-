@@ -13,6 +13,8 @@ import {
   workAttendanceLogs,
 } from '../db/platformSchema.ts';
 import { roles, tenantMemberships } from '../db/saasSchema.ts';
+import { generateNextUserIdentity } from '../lib/idGenerator.ts';
+import { getAccountStatusMap, pushRecycleBinItem, setAccountStatus } from '../lib/kvStore.ts';
 import { logPlatformAudit } from '../lib/saas/tenantContext.ts';
 import {
   isSuperAdminUser,
@@ -1698,16 +1700,30 @@ orgOperationsRouter.patch('/admin/accounts/recovery/:id', requireAuth, async (re
       return;
     }
 
-    const [updated] = await db
-      .update(accountRecoveryRequests)
-      .set({
-        status,
-        reviewNote,
-        reviewedByUid: req.user!.uid,
-        decidedAt: new Date(),
-      })
-      .where(eq(accountRecoveryRequests.id, id))
-      .returning();
+    const updated = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(accountRecoveryRequests)
+        .set({
+          status,
+          reviewNote,
+          reviewedByUid: req.user!.uid,
+          decidedAt: new Date(),
+        })
+        .where(eq(accountRecoveryRequests.id, id))
+        .returning();
+
+      if (!row) return null;
+      return row;
+    });
+
+    // Actually reactivate matched account in KV lifecycle map when recovery request is approved
+    if (updated && status === 'approved' && updated.matchedUserUid) {
+      await setAccountStatus(updated.matchedUserUid, 'active', req.user!.uid);
+      await db
+        .update(users)
+        .set({ updatedAt: new Date() })
+        .where(eq(users.uid, updated.matchedUserUid));
+    }
 
     if (!updated) {
       res.status(404).json({ error: 'পুনরুদ্ধার অনুরোধ পাওয়া যায়নি।' });
@@ -1721,13 +1737,80 @@ orgOperationsRouter.patch('/admin/accounts/recovery/:id', requireAuth, async (re
       resourceType: 'account_recovery_request',
       resourceId: String(id),
       summary: `Recovery ${updated.recoveryCode} for ${updated.matchedCompanyUserId} marked ${status}`,
-      metadata: { matchedUserUid: updated.matchedUserUid, status },
+      metadata: { matchedUserUid: updated.matchedUserUid, status, accountReactivated: status === 'approved' },
     });
 
-    res.json({ request: updated });
+    res.json({ request: updated, accountReactivated: status === 'approved' });
   } catch (err) {
     console.error('PATCH /admin/accounts/recovery/:id error:', err);
     res.status(500).json({ error: 'পুনরুদ্ধার সিদ্ধান্ত সংরক্ষণ করা যায়নি।' });
+  }
+});
+
+// Core Account Lifecycle Status (active | inactive | archived -> snapshots into recycle_bin_items)
+orgOperationsRouter.patch('/admin/accounts/:uid/status', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    if (!isSuperAdminUser(req.user)) {
+      res.status(403).json({ error: 'কেবল সুপার অ্যাডমিন অ্যাকাউন্ট স্ট্যাটাস পরিবর্তন করতে পারবেন।' });
+      return;
+    }
+    const targetUid = String(req.params.uid || '').trim();
+    const nextStatus = String(req.body?.status || '').trim();
+    if (!['active', 'inactive', 'archived'].includes(nextStatus)) {
+      res.status(400).json({ error: 'স্ট্যাটাস অবশ্যই active, inactive অথবা archived হতে হবে।' });
+      return;
+    }
+
+    const [existing] = await db.select().from(users).where(eq(users.uid, targetUid)).limit(1);
+    if (!existing) {
+      res.status(404).json({ error: 'সদস্য অ্যাকাউন্ট পাওয়া যায়নি।' });
+      return;
+    }
+
+    const statusMap = await getAccountStatusMap();
+    const prevStatus = statusMap[targetUid]?.status ?? 'active';
+    const nextEntry = await setAccountStatus(
+      targetUid,
+      nextStatus as 'active' | 'inactive' | 'archived',
+      req.user!.uid,
+    );
+    await db.update(users).set({ updatedAt: new Date() }).where(eq(users.uid, targetUid));
+
+    let recycleBinId: number | null = null;
+    if (nextStatus === 'archived') {
+      const bin = await pushRecycleBinItem({
+        tenantId: 1,
+        entityType: 'account',
+        entityId: existing.id,
+        entityUid: existing.uid,
+        titleSnapshot: existing.displayName || existing.email,
+        subtitleSnapshot: existing.companyUserId || existing.email,
+        originalParentPath: '/accounts',
+        snapshotJson: {
+          id: existing.id,
+          uid: existing.uid,
+          email: existing.email,
+          companyUserId: existing.companyUserId,
+          hierarchyTier: existing.hierarchyTier,
+          previousAccountStatus: prevStatus,
+        },
+        deletedByUid: req.user!.uid,
+        deletedByRole: 'super_admin',
+      });
+      recycleBinId = bin.id;
+    }
+
+    res.json({
+      user: {
+        ...existing,
+        accountStatus: nextEntry.status,
+        archivedAt: nextEntry.archivedAt,
+      },
+      recycleBinId,
+    });
+  } catch (err) {
+    console.error('PATCH /admin/accounts/:uid/status error:', err);
+    res.status(500).json({ error: 'অ্যাকাউন্ট স্ট্যাটাস পরিবর্তন করা যায়নি।' });
   }
 });
 
@@ -1773,12 +1856,7 @@ orgOperationsRouter.post('/admin/accounts/create', requireAuth, async (req: Auth
 
     const uid = `admin_created_${crypto.randomBytes(6).toString('hex')}`;
     const [created] = await db.transaction(async (tx) => {
-      const [maxIdRow] = await tx.select({ m: sql<number>`coalesce(max(${users.id}), 0)::int` }).from(users);
-      const seqNum = (maxIdRow?.m ?? 0) + 1;
-      const year = new Date().getFullYear();
-      const companyUserId = `PC-${year}-${String(seqNum).padStart(6, '0')}`;
-      const digitalCommNumber = `PCN-${String(seqNum).padStart(6, '0')}`;
-      const qrToken = `PQR-${companyUserId}`;
+      const { companyUserId, digitalCommNumber, qrToken } = await generateNextUserIdentity(tx);
       const tierObj = HIERARCHY_TIERS.find((t) => t.key === hierarchyTier)!;
 
       return tx

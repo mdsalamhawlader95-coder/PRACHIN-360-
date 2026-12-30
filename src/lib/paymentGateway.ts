@@ -7,6 +7,7 @@ export interface PaymentGatewayStatus {
   label: string;
   mode: 'live' | 'sandbox_pending_verification';
   configured: boolean;
+  liveApiImplemented: boolean;
   missingVars: string[];
 }
 
@@ -68,11 +69,13 @@ export function getPaymentGatewayStatuses(): PaymentGatewayStatus[] {
   return GATEWAY_DEFS.map((d) => {
     const missingVars = d.required.filter((k) => !isSet(k));
     const configured = missingVars.length === 0;
+    const liveApiImplemented = d.gateway === 'sslcommerz';
     return {
       gateway: d.gateway,
       label: d.label,
-      mode: configured ? 'live' : 'sandbox_pending_verification',
+      mode: configured && liveApiImplemented ? 'live' : 'sandbox_pending_verification',
       configured,
+      liveApiImplemented,
       missingVars,
     };
   });
@@ -155,16 +158,16 @@ export async function initiatePayment(input: PaymentInitRequest): Promise<Paymen
       };
     }
 
-    // For bKash/Nagad/Rocket/ShurjoPay: credentials are present, ready for gateway handshake
+    // For bKash/Nagad/Rocket/ShurjoPay: direct server API handshake is feature-flagged until merchant SDK integration is enabled.
+    // Never emit a synthetic live transaction reference.
     return {
       ok: true,
-      mode: 'live',
+      mode: 'sandbox_pending_verification',
       gateway: input.gateway,
       orderCode: input.orderCode,
       amount: input.amount,
       status: 'pending_verification',
-      transactionRef: `${input.gateway.toUpperCase()}-${input.orderCode}`,
-      message: `${statusObj.label} ক্রেডেনশিয়াল কনফিগার আছে। কলব্যাক/ওয়েবহুক ভেরিফিকেশনের পর অর্ডার Confirmed হবে।`,
+      message: `${statusObj.label} ফিচার-ফ্ল্যাগড ম্যানুয়াল যাচাই মোডে রয়েছে। ওয়েবহুক বা অ্যাডমিন যাচাইয়ের পর অর্ডার Confirmed হবে।`,
     };
   } catch (err) {
     console.error('Payment init error:', err);

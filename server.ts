@@ -27,14 +27,36 @@ import { ensureSeedData, seedAllSupplements } from './src/db/seed.ts';
 import { ensureSaasSeed } from './src/db/saasSeed.ts';
 import { ensurePlatformSeed } from './src/db/platformSeed.ts';
 import { saasRouter } from './src/routes/saasRoutes.ts';
-import { landingPageEvents, landingPages } from './src/db/platformSchema.ts';
+import {
+  adminSecuritySettings,
+  landingPageEvents,
+  landingPages,
+} from './src/db/platformSchema.ts';
+import { generateNextUserIdentity } from './src/lib/idGenerator.ts';
+import {
+  evaluateVendorAccess,
+  getVendorControl,
+  getVendorControlMap,
+  KV_KEYS,
+  kvGet,
+  kvSet,
+  normalizeVendorHostname,
+  pushRecycleBinItem,
+  pushVendorEvent,
+  setCourierState,
+  setVendorLock,
+} from './src/lib/kvStore.ts';
+import { logPlatformAudit } from './src/lib/saas/tenantContext.ts';
 import {
   platformRouter,
   stripInternalProductFields,
   UPLOADS_ROOT,
 } from './src/routes/platformRoutes.ts';
+import { createPrachinConnectRouter } from './src/routes/prachinConnectRoutes.ts';
 import { aiAssistantRouter } from './src/routes/aiAssistantController.ts';
 import { prachin360Router } from './src/routes/prachin360Routes.ts';
+import { multiAgentRouter } from './src/routes/multiAgentRouterRoutes.ts';
+import { getVendorLedgerSummary } from './src/lib/vendorLedger.ts';
 import { paymentRouter } from './src/routes/paymentRoutes.ts';
 import { masterCatalogRouter } from './src/routes/masterCatalogRoutes.ts';
 import { canUsersCommunicateByHierarchy } from './src/routes/orgOperationsRoutes.ts';
@@ -72,6 +94,7 @@ app.use('/api/platform', platformRouter);
 app.use('/api/prachin-ai', aiAssistantRouter);
 app.use('/api/v1/prachin-ai', aiAssistantRouter);
 app.use('/api/prachin360', prachin360Router);
+app.use('/api/multi-agent', multiAgentRouter);
 app.use('/api/payments', paymentRouter);
 app.use('/api/master-catalog', masterCatalogRouter);
 
@@ -87,20 +110,20 @@ async function upsertUser(uid: string, email: string, displayName?: string) {
   const isSuperEmail = email.toLowerCase() === 'mdsalamhawlader95@gmail.com';
   const role = isSuperEmail ? 'admin' : 'customer';
   const hierarchyTier = isSuperEmail ? 'company_ownership' : 'customer';
-  const suffix = String(crypto.randomInt(100000, 999999));
-  const companyUserId = `PC-${new Date().getFullYear()}-${suffix}`;
-  const digitalCommNumber = `PCN-${suffix}`;
-  const qrToken = `PQR-${companyUserId}`;
   const [existing] = await db.select().from(users).where(eq(users.uid, uid)).limit(1);
   if (existing) {
     const patch: Record<string, unknown> = { email, updatedAt: new Date() };
-    if (!existing.companyUserId) patch.companyUserId = companyUserId;
-    if (!existing.digitalCommNumber) patch.digitalCommNumber = digitalCommNumber;
-    if (!existing.qrToken) patch.qrToken = `PQR-${existing.companyUserId || companyUserId}`;
+    if (!existing.companyUserId || !existing.digitalCommNumber || !existing.qrToken) {
+      const generated = await generateNextUserIdentity();
+      if (!existing.companyUserId) patch.companyUserId = generated.companyUserId;
+      if (!existing.digitalCommNumber) patch.digitalCommNumber = generated.digitalCommNumber;
+      if (!existing.qrToken) patch.qrToken = `PQR-${existing.companyUserId || generated.companyUserId}`;
+    }
     if (isSuperEmail && existing.hierarchyTier === 'customer') patch.hierarchyTier = 'company_ownership';
     const [updated] = await db.update(users).set(patch).where(eq(users.uid, uid)).returning();
     return updated;
   }
+  const { companyUserId, digitalCommNumber, qrToken } = await generateNextUserIdentity();
   const result = await db
     .insert(users)
     .values({
@@ -186,11 +209,12 @@ function sanitizeLangMode(raw: unknown): 'bn' | 'en' | 'bn_en_mix' {
   return 'bn_en_mix';
 }
 
-// ==================== WEBSOCKET HUB ====================
+// ==================== WEBSOCKET HUB (PRACHIN CONNECT) ====================
 interface WsClientMeta {
   ws: WebSocket;
   userUid: string;
   displayName: string;
+  deviceId: string;
   threadId: number | null;
 }
 
@@ -198,14 +222,44 @@ const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 const wsClients = new Set<WsClientMeta>();
 
+function isUserOnline(uid: string): boolean {
+  for (const c of wsClients) {
+    if (c.userUid === uid && c.ws.readyState === WebSocket.OPEN) return true;
+  }
+  return false;
+}
+
+function getOnlineUids(): string[] {
+  const set = new Set<string>();
+  for (const c of wsClients) {
+    if (c.ws.readyState === WebSocket.OPEN) set.add(c.userUid);
+  }
+  return Array.from(set);
+}
+
+function recordLastSeen(uid: string) {
+  if (!uid || uid.startsWith('guest_')) return;
+  kvGet<Record<string, string>>(KV_KEYS.CONNECT_LAST_SEEN, {})
+    .then((map) => {
+      const next = { ...(map && typeof map === 'object' ? map : {}), [uid]: new Date().toISOString() };
+      return kvSet(KV_KEYS.CONNECT_LAST_SEEN, next, 'Connect Last Seen', 'system');
+    })
+    .catch(() => {
+      // non-fatal presence timestamp write
+    });
+}
+
 function broadcastPresence() {
   const uniqueUsers = new Map<string, string>();
   for (const c of wsClients) {
-    uniqueUsers.set(c.userUid, c.displayName);
+    if (c.ws.readyState === WebSocket.OPEN) {
+      uniqueUsers.set(c.userUid, c.displayName);
+    }
   }
   const payload = JSON.stringify({
     type: 'presence:update',
     onlineCount: Math.max(uniqueUsers.size, 1),
+    onlineUids: Array.from(uniqueUsers.keys()),
     users: Array.from(uniqueUsers.entries()).map(([uid, name]) => ({ uid, name })),
   });
   for (const c of wsClients) {
@@ -215,24 +269,45 @@ function broadcastPresence() {
   }
 }
 
-function broadcastEvent(event: Record<string, unknown>, targetThreadId?: number | null) {
+function broadcastEvent(event: Record<string, unknown>, _targetThreadId?: number | null) {
   const raw = JSON.stringify(event);
   for (const c of wsClients) {
-    if (c.ws.readyState !== WebSocket.OPEN) continue;
-    if (targetThreadId !== undefined && targetThreadId !== null) {
-      // Send thread events to everyone so thread list previews update live
-      c.ws.send(raw);
-    } else {
+    if (c.ws.readyState === WebSocket.OPEN) {
       c.ws.send(raw);
     }
   }
 }
+
+function sendToUser(targetUid: string, event: Record<string, unknown>): boolean {
+  if (!targetUid) return false;
+  const raw = JSON.stringify(event);
+  let sent = false;
+  for (const c of wsClients) {
+    if (c.userUid === targetUid && c.ws.readyState === WebSocket.OPEN) {
+      c.ws.send(raw);
+      sent = true;
+    }
+  }
+  return sent;
+}
+
+// Mount Prachin Connect router with live WebSocket hub dependencies
+app.use(
+  '/api/connect',
+  createPrachinConnectRouter({
+    broadcastEvent,
+    sendToUser,
+    isUserOnline,
+    getOnlineUids,
+  }),
+);
 
 wss.on('connection', (ws) => {
   const meta: WsClientMeta = {
     ws,
     userUid: 'guest_' + crypto.randomBytes(3).toString('hex'),
     displayName: 'ভিজিটর',
+    deviceId: '',
     threadId: null,
   };
   wsClients.add(meta);
@@ -242,8 +317,9 @@ wss.on('connection', (ws) => {
     try {
       const msg = JSON.parse(data.toString());
       if (msg.type === 'hello') {
-        meta.userUid = String(msg.userUid || meta.userUid).slice(0, 64);
+        meta.userUid = String(msg.userUid || meta.userUid).slice(0, 80);
         meta.displayName = String(msg.displayName || 'ভিজিটর').slice(0, 60);
+        meta.deviceId = String(msg.deviceId || '').slice(0, 64);
         broadcastPresence();
       } else if (msg.type === 'thread:join') {
         meta.threadId = typeof msg.threadId === 'number' ? msg.threadId : null;
@@ -255,15 +331,54 @@ wss.on('connection', (ws) => {
           displayName: meta.displayName,
           isTyping: Boolean(msg.isTyping),
         });
-      } else if (msg.type === 'call:signal') {
-        broadcastEvent({
-          type: 'call:signal',
+      } else if (
+        typeof msg.type === 'string' &&
+        (msg.type === 'call:invite' ||
+          msg.type === 'call:accept' ||
+          msg.type === 'call:reject' ||
+          msg.type === 'call:end' ||
+          msg.type === 'call:busy' ||
+          msg.type === 'call:offer' ||
+          msg.type === 'call:answer' ||
+          msg.type === 'call:ice' ||
+          msg.type === 'call:signal')
+      ) {
+        const targetUid = typeof msg.targetUid === 'string' ? msg.targetUid.trim().slice(0, 80) : '';
+        const envelope: Record<string, unknown> = {
+          type: msg.type,
+          callId: typeof msg.callId === 'string' ? msg.callId.slice(0, 80) : undefined,
           fromUid: meta.userUid,
           fromName: meta.displayName,
+          fromPrachinId: typeof msg.fromPrachinId === 'string' ? msg.fromPrachinId.slice(0, 40) : undefined,
+          targetUid: targetUid || undefined,
           threadId: msg.threadId ?? null,
           callType: msg.callType === 'video' ? 'video' : 'audio',
+          sdp: msg.sdp,
+          candidate: msg.candidate,
           signal: msg.signal,
-        });
+          reason: typeof msg.reason === 'string' ? msg.reason.slice(0, 80) : undefined,
+        };
+        if (targetUid) {
+          const delivered = sendToUser(targetUid, envelope);
+          if (!delivered && msg.type === 'call:invite') {
+            ws.send(
+              JSON.stringify({
+                type: 'call:unreachable',
+                callId: envelope.callId,
+                targetUid,
+                reason: 'offline',
+              }),
+            );
+          }
+        } else {
+          // Thread-level fallback (excluding sender)
+          const raw = JSON.stringify(envelope);
+          for (const c of wsClients) {
+            if (c !== meta && c.ws.readyState === WebSocket.OPEN) {
+              c.ws.send(raw);
+            }
+          }
+        }
       }
     } catch {
       // ignore malformed socket frame
@@ -272,6 +387,7 @@ wss.on('connection', (ws) => {
 
   ws.on('close', () => {
     wsClients.delete(meta);
+    recordLastSeen(meta.userUid);
     broadcastPresence();
   });
 
@@ -341,8 +457,12 @@ app.get('/api/bootstrap', optionalAuth, async (req: AuthRequest, res) => {
       .orderBy(desc(walletTransactions.createdAt))
       .limit(40);
 
-    // Compute guest balance dynamically if not signed in
-    let walletBalance = profile?.walletBalance ?? 12500;
+    // Compute authoritative balance dynamically (1 Point = 1 BDT for digital point accounts)
+    let walletBalance = profile
+      ? (typeof profile.availablePoints === 'number' && profile.availablePoints > 0
+          ? profile.availablePoints
+          : profile.walletBalance)
+      : 12500;
     if (!profile) {
       for (const tx of txRows) {
         if (tx.direction === 'credit') walletBalance += tx.amount;
@@ -455,32 +575,397 @@ app.put('/api/me', requireAuth, async (req: AuthRequest, res) => {
 app.get('/api/vendors', async (_req, res) => {
   try {
     await ensureSeedData();
-    const rows = await db.select().from(vendors).orderBy(desc(vendors.createdAt));
-    res.json({ vendors: rows });
+    const [rows, controls, prodCounts] = await Promise.all([
+      db.select().from(vendors).orderBy(desc(vendors.createdAt)),
+      getVendorControlMap(),
+      db
+        .select({
+          vendorId: products.vendorId,
+          cnt: sql<number>`count(*)::int`,
+        })
+        .from(products)
+        .where(sql`${products.vendorId} IS NOT NULL AND ${products.publishStatus} <> 'archived'`)
+        .groupBy(products.vendorId),
+    ]);
+    const countMap = new Map(prodCounts.map((r) => [Number(r.vendorId), Number(r.cnt || 0)]));
+    res.json({
+      vendors: rows.map((v) => {
+        const ctrl = controls[String(v.id)];
+        const access = evaluateVendorAccess(ctrl);
+        return {
+          ...v,
+          locked: access.locked,
+          manualLocked: access.manualLocked,
+          autoExpired: access.autoExpired,
+          accessMode: access.accessMode,
+          expiresAt: access.expiresAt,
+          daysRemaining: access.daysRemaining,
+          lockReason: access.lockReason,
+          lockedAt: access.lockedAt,
+          customDomain: access.customDomain,
+          village: ctrl?.village || '',
+          bazar: ctrl?.bazar || '',
+          thana: ctrl?.thana || '',
+          area: ctrl?.area || '',
+          district: ctrl?.district || '',
+          productCount: countMap.get(v.id) ?? 0,
+        };
+      }),
+    });
   } catch (err) {
     handleServerError(res, err, 'ভেন্ডর তালিকা লোড করা যায়নি।');
+  }
+});
+
+app.get('/api/vendors/resolve-host', async (req, res) => {
+  try {
+    await ensureSeedData();
+    const rawCandidate = String(req.query.host || req.headers['x-forwarded-host'] || req.headers.host || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    const cleanRaw = rawCandidate.replace(/:\d+$/, '').replace(/\.$/, '');
+    const reserved = new Set(['www', 'admin', 'api', 'app', 'mail', 'ftp', 'cdn', 'static']);
+    if (!cleanRaw || cleanRaw.endsWith('.run.app') || cleanRaw === 'localhost' || cleanRaw === '127.0.0.1') {
+      res.json({ matched: false, host: cleanRaw, mode: 'hash_fallback', exampleUrl: '/#shop/<vendor-slug>' });
+      return;
+    }
+    const normalized = normalizeVendorHostname(cleanRaw);
+    if (!normalized) {
+      res.json({ matched: false, host: cleanRaw, mode: 'hash_fallback', exampleUrl: '/#shop/<vendor-slug>' });
+      return;
+    }
+
+    // 1. Check exact custom domain binding saved in Super Admin vendor controls
+    const controls = await getVendorControlMap();
+    const customMatchIdStr = Object.keys(controls).find(
+      (k) => normalizeVendorHostname(controls[k]?.customDomain) === normalized,
+    );
+    if (customMatchIdStr) {
+      const customVendorId = Number(customMatchIdStr);
+      if (Number.isInteger(customVendorId) && customVendorId > 0) {
+        const [customVendor] = await db.select().from(vendors).where(eq(vendors.id, customVendorId)).limit(1);
+        if (customVendor) {
+          const access = evaluateVendorAccess(controls[customMatchIdStr]);
+          res.json({
+            matched: true,
+            host: normalized,
+            mode: 'custom_domain',
+            slug: customVendor.slug,
+            vendor: {
+              id: customVendor.id,
+              slug: customVendor.slug,
+              shopNameBn: customVendor.shopNameBn,
+              shopNameEn: customVendor.shopNameEn,
+              category: customVendor.category,
+              locked: access.locked,
+              autoExpired: access.autoExpired,
+              accessMode: access.accessMode,
+              lockReason: access.lockReason,
+            },
+          });
+          return;
+        }
+      }
+    }
+
+    // 2. Fallback to wildcard subdomain (<vendor-slug>.prachin360.com)
+    const parts = normalized.split('.');
+    const sub = parts[0] || '';
+    if (!sub || reserved.has(sub) || parts.length < 3) {
+      res.json({ matched: false, host: normalized, mode: 'primary_domain' });
+      return;
+    }
+    const [vendor] = await db.select().from(vendors).where(eq(vendors.slug, sub)).limit(1);
+    if (!vendor) {
+      res.json({ matched: false, host: normalized, mode: 'subdomain', candidateSlug: sub });
+      return;
+    }
+    const access = evaluateVendorAccess(controls[String(vendor.id)]);
+    res.json({
+      matched: true,
+      host: normalized,
+      mode: 'subdomain',
+      slug: vendor.slug,
+      vendor: {
+        id: vendor.id,
+        slug: vendor.slug,
+        shopNameBn: vendor.shopNameBn,
+        shopNameEn: vendor.shopNameEn,
+        category: vendor.category,
+        locked: access.locked,
+        autoExpired: access.autoExpired,
+        accessMode: access.accessMode,
+        lockReason: access.lockReason,
+      },
+    });
+  } catch (err) {
+    handleServerError(res, err, 'হোস্ট যাচাই করা যায়নি।');
+  }
+});
+
+app.get('/api/vendors/slug/:slug', async (req, res) => {
+  try {
+    await ensureSeedData();
+    const slug = String(req.params.slug || '').trim().toLowerCase();
+    const [vendor] = await db.select().from(vendors).where(eq(vendors.slug, slug)).limit(1);
+    if (!vendor) {
+      res.status(404).json({ error: 'ভেন্ডর শপ পাওয়া যায়নি।' });
+      return;
+    }
+    const [ctrl, vendorProds] = await Promise.all([
+      getVendorControl(vendor.id),
+      db
+        .select()
+        .from(products)
+        .where(eq(products.vendorId, vendor.id))
+        .orderBy(desc(products.updatedAt)),
+    ]);
+    const access = evaluateVendorAccess(ctrl);
+    const liveProducts = vendorProds
+      .filter((p) => p.publishStatus !== 'archived' && p.publishStatus !== 'draft' && p.active !== false)
+      .map((p) => stripInternalProductFields({ ...p, vendorName: vendor.shopNameBn }));
+    res.json({
+      vendor: {
+        ...vendor,
+        locked: access.locked,
+        manualLocked: access.manualLocked,
+        autoExpired: access.autoExpired,
+        accessMode: access.accessMode,
+        expiresAt: access.expiresAt,
+        daysRemaining: access.daysRemaining,
+        lockReason: access.lockReason,
+        lockedAt: access.lockedAt,
+        customDomain: access.customDomain,
+        village: ctrl.village || '',
+        bazar: ctrl.bazar || '',
+        thana: ctrl.thana || '',
+        area: ctrl.area || '',
+        district: ctrl.district || '',
+        productCount: liveProducts.length,
+      },
+      products: liveProducts,
+    });
+  } catch (err) {
+    handleServerError(res, err, 'ভেন্ডর শপ লোড করা যায়নি।');
+  }
+});
+
+app.get('/api/vendors/mine', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeedData();
+    const uid = req.user!.uid;
+    const isAdmin = isSuperAdminUser(req.user);
+    const [rows, controls] = await Promise.all([
+      isAdmin
+        ? db.select().from(vendors).orderBy(desc(vendors.createdAt)).limit(50)
+        : db.select().from(vendors).where(eq(vendors.ownerUid, uid)).orderBy(desc(vendors.createdAt)),
+      getVendorControlMap(),
+    ]);
+    const vendorIds = new Set(rows.map((v) => v.id));
+    const allProds = await db.select().from(products).orderBy(desc(products.updatedAt));
+    const myProducts = allProds
+      .filter((p) => (p.vendorId && vendorIds.has(p.vendorId)) || (!isAdmin && p.ownerUid === uid))
+      .map((p) => stripInternalProductFields(p));
+
+    const enriched = rows.map((v) => {
+      const ctrl = controls[String(v.id)];
+      const access = evaluateVendorAccess(ctrl);
+      return {
+        ...v,
+        locked: access.locked,
+        manualLocked: access.manualLocked,
+        autoExpired: access.autoExpired,
+        isPendingApproval: access.isPendingApproval,
+        accessMode: access.accessMode,
+        planTier: access.planTier,
+        billingStatus: access.billingStatus,
+        commissionRatePercent: access.commissionRatePercent,
+        monthlyFeeBdt: access.monthlyFeeBdt,
+        paidUntilNote: access.paidUntilNote,
+        approvedAt: access.approvedAt,
+        expiresAt: access.expiresAt,
+        daysRemaining: access.daysRemaining,
+        leaseNote: access.leaseNote,
+        customDomain: access.customDomain,
+        lockReason: access.lockReason,
+        lockedAt: access.lockedAt,
+        village: ctrl?.village || '',
+        bazar: ctrl?.bazar || '',
+        thana: ctrl?.thana || '',
+        area: ctrl?.area || '',
+        district: ctrl?.district || '',
+        productCount: myProducts.filter((p) => p.vendorId === v.id).length,
+      };
+    });
+
+    res.json({ vendors: enriched, products: myProducts });
+  } catch (err) {
+    handleServerError(res, err, 'আপনার ভেন্ডর ড্যাশবোর্ড লোড করা যায়নি।');
+  }
+});
+
+app.get('/api/vendors/:id/portal-summary', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeedData();
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'সঠিক ভেন্ডর আইডি নয়।' });
+      return;
+    }
+    const [vendor] = await db.select().from(vendors).where(eq(vendors.id, id)).limit(1);
+    if (!vendor) {
+      res.status(404).json({ error: 'ভেন্ডর শপ পাওয়া যায়নি।' });
+      return;
+    }
+    const isAdmin = isSuperAdminUser(req.user);
+    if (!isAdmin && vendor.ownerUid !== req.user!.uid) {
+      res.status(403).json({
+        error: 'অন্য ভেন্ডরের পোর্টাল তথ্যে প্রবেশের অনুমতি নেই।',
+        code: 'CROSS_TENANT_DENIED',
+      });
+      return;
+    }
+    const ctrl = await getVendorControl(vendor.id);
+    const access = evaluateVendorAccess(ctrl);
+    const ledger = await getVendorLedgerSummary(vendor.id, ctrl, true);
+    res.json({
+      vendor: {
+        ...vendor,
+        locked: access.locked,
+        manualLocked: access.manualLocked,
+        autoExpired: access.autoExpired,
+        isPendingApproval: access.isPendingApproval,
+        accessMode: access.accessMode,
+        planTier: access.planTier,
+        billingStatus: access.billingStatus,
+        commissionRatePercent: access.commissionRatePercent,
+        monthlyFeeBdt: access.monthlyFeeBdt,
+        paidUntilNote: access.paidUntilNote,
+        approvedAt: access.approvedAt,
+        expiresAt: access.expiresAt,
+        daysRemaining: access.daysRemaining,
+        leaseNote: access.leaseNote,
+        customDomain: access.customDomain,
+        lockReason: access.lockReason,
+      },
+      domainStatus: {
+        activeHashUrl: `/#shop/${vendor.slug}`,
+        dashboardUrl: '/#vendor-dashboard',
+        futureSubdomain: `${vendor.slug}.prachin360.com`,
+        customDomain: access.customDomain || null,
+        dnsSslStatus: 'manual_dns_ssl_pending',
+        resolutionMode: access.customDomain ? 'custom_domain_ready' : 'subdomain_ready_hash_active',
+      },
+      ledger,
+    });
+  } catch (err) {
+    handleServerError(res, err, 'ভেন্ডর পোর্টাল সারসংক্ষেপ লোড করা যায়নি।');
+  }
+});
+
+app.post('/api/vendors/delete-request', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const productId = Number(req.body?.productId);
+    if (!Number.isInteger(productId) || productId <= 0) {
+      res.status(400).json({ error: 'সঠিক পণ্য আইডি নয়।' });
+      return;
+    }
+    const [prod] = await db.select().from(products).where(eq(products.id, productId)).limit(1);
+    if (!prod) {
+      res.status(404).json({ error: 'পণ্য পাওয়া যায়নি।' });
+      return;
+    }
+    if (!isSuperAdminUser(req.user) && prod.ownerUid !== req.user!.uid) {
+      res.status(403).json({ error: 'এই পণ্যের জন্য ডিলিট অনুরোধ পাঠানোর অনুমতি নেই।' });
+      return;
+    }
+    let shopNameBn = 'PRACHIN 360';
+    if (prod.vendorId) {
+      const [v] = await db.select().from(vendors).where(eq(vendors.id, prod.vendorId)).limit(1);
+      if (v) shopNameBn = v.shopNameBn;
+    }
+    const reason = String(req.body?.reason || '').trim().slice(0, 240);
+    await Promise.allSettled([
+      pushVendorEvent({
+        eventType: 'vendor.delete_request',
+        vendorId: prod.vendorId ?? null,
+        shopNameBn,
+        productId: prod.id,
+        productName: prod.name,
+        actorUid: req.user!.uid,
+        actorRole: isSuperAdminUser(req.user) ? 'super_admin' : 'vendor',
+        status: 'pending',
+        summary: `"${prod.name}" পণ্য ডিলিট করার অনুরোধ (${shopNameBn})${reason ? ` — কারণ: ${reason}` : ''}`,
+      }),
+      logPlatformAudit({
+        actorUid: req.user!.uid,
+        actorRole: isSuperAdminUser(req.user) ? 'super_admin' : 'vendor',
+        eventType: 'vendor.delete_request',
+        resourceType: 'product',
+        resourceId: String(prod.id),
+        summary: `ভেন্ডর "${prod.name}" পণ্য ডিলিট করার অনুরোধ পাঠিয়েছেন`,
+        metadata: { productId: prod.id, productName: prod.name, vendorId: prod.vendorId, shopNameBn, reason },
+      }),
+    ]);
+
+    res.status(201).json({
+      ok: true,
+      message: 'ডিলিট অনুরোধ সুপার অ্যাডমিনের হিস্ট্রিতে পাঠানো হয়েছে। যাচাইয়ের পর সুপার অ্যাডমিন ব্যবস্থা নেবেন।',
+    });
+  } catch (err) {
+    handleServerError(res, err, 'ডিলিট অনুরোধ পাঠানো যায়নি।');
   }
 });
 
 app.post('/api/vendors', requireAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeedData();
+    const ownerUid = getActorUid(req, req.body.guestId);
+    if (!isSuperAdminUser(req.user)) {
+      const [existingOwned, controls] = await Promise.all([
+        db.select({ id: vendors.id }).from(vendors).where(eq(vendors.ownerUid, ownerUid)),
+        getVendorControlMap(),
+      ]);
+      const lockedEval = existingOwned
+        .map((v) => evaluateVendorAccess(controls[String(v.id)]))
+        .find((a) => a.locked);
+      if (lockedEval) {
+        res.status(403).json({
+          error: 'কোম্পানির সাথে যোগাযোগ করুন',
+          code: lockedEval.isPendingApproval ? 'VENDOR_PENDING_APPROVAL' : lockedEval.autoExpired ? 'VENDOR_EXPIRED' : 'VENDOR_LOCKED',
+          message: lockedEval.isPendingApproval || lockedEval.autoExpired
+            ? lockedEval.lockReason
+            : 'আপনার শপ অ্যাকাউন্টটি লক করা আছে। নতুন শপ খুলতে বা আপডেট করতে কোম্পানির সাথে যোগাযোগ করুন।',
+        });
+        return;
+      }
+    }
+
     const shopNameBn = String(req.body.shopNameBn || '').trim().slice(0, 100);
     const shopNameEn = String(req.body.shopNameEn || shopNameBn).trim().slice(0, 100);
     const category = String(req.body.category || 'সাধারণ শপ').trim().slice(0, 80);
     const phone = String(req.body.phone || '').trim().slice(0, 30);
-    const address = String(req.body.address || '').trim().slice(0, 160);
+    const village = String(req.body.village || '').trim().slice(0, 80);
+    const bazar = String(req.body.bazar || '').trim().slice(0, 80);
+    const thana = String(req.body.thana || '').trim().slice(0, 80);
+    const area = String(req.body.area || '').trim().slice(0, 80);
+    const district = String(req.body.district || '').trim().slice(0, 80);
+    const combinedAddress = String(
+      req.body.address || [village, bazar, area, thana, district].filter(Boolean).join(', '),
+    )
+      .trim()
+      .slice(0, 200);
     const description = String(req.body.description || '').trim().slice(0, 400);
     const accentHex = /^#[0-9a-fA-F]{6}$/.test(String(req.body.accentHex || ''))
       ? String(req.body.accentHex)
       : '#0f766e';
 
-    if (!shopNameBn || !phone || !address) {
-      res.status(400).json({ error: 'দোকানের নাম, মোবাইল নম্বর এবং ঠিকানা আবশ্যক।' });
+    if (!shopNameBn || !phone || !combinedAddress) {
+      res.status(400).json({ error: 'দোকানের নাম, মোবাইল নম্বর এবং এলাকা/জেলা আবশ্যক।' });
       return;
     }
 
-    const ownerUid = getActorUid(req, req.body.guestId);
     const [created] = await db
       .insert(vendors)
       .values({
@@ -490,12 +975,36 @@ app.post('/api/vendors', requireAuth, async (req: AuthRequest, res) => {
         shopNameEn,
         category,
         phone,
-        address,
+        address: combinedAddress,
         description,
         verified: Boolean(req.user?.uid),
         accentHex,
       })
       .returning();
+
+    if (village || bazar || thana || area || district) {
+      await setVendorLock(created.id, false, ownerUid, '', { village, bazar, thana, area, district }).catch(() => {});
+    }
+
+    await Promise.allSettled([
+      pushVendorEvent({
+        eventType: 'vendor.registered',
+        vendorId: created.id,
+        shopNameBn: created.shopNameBn,
+        actorUid: ownerUid,
+        actorRole: isSuperAdminUser(req.user) ? 'super_admin' : 'vendor',
+        summary: `নতুন ভেন্ডর শপ নিবন্ধিত: ${created.shopNameBn} (${category} · ${combinedAddress})`,
+      }),
+      logPlatformAudit({
+        actorUid: ownerUid,
+        actorRole: isSuperAdminUser(req.user) ? 'super_admin' : 'vendor',
+        eventType: 'vendor.registered',
+        resourceType: 'vendor',
+        resourceId: String(created.id),
+        summary: `নতুন ভেন্ডর শপ চালু: ${created.shopNameBn}`,
+        metadata: { slug: created.slug, category, phone, address: combinedAddress },
+      }),
+    ]);
 
     // Auto-create a Chat vendor thread so buyers can message this new shop immediately!
     const avatarText = shopNameBn.slice(0, 2);
@@ -505,7 +1014,7 @@ app.post('/api/vendors', requireAuth, async (req: AuthRequest, res) => {
         slug: `vendor-${created.slug}`,
         title: shopNameBn,
         threadType: 'vendor',
-        subtitle: `${category} · ${address}`,
+        subtitle: `${category} · ${combinedAddress}`,
         avatarText,
         avatarColor: accentHex,
         createdByUid: ownerUid,
@@ -526,7 +1035,10 @@ app.post('/api/vendors', requireAuth, async (req: AuthRequest, res) => {
       broadcastEvent({ type: 'thread:created', thread: chatThread });
     }
 
-    res.status(201).json({ vendor: created, thread: chatThread });
+    res.status(201).json({
+      vendor: { ...created, locked: false, lockReason: '', village, bazar, thana, area, district, productCount: 0 },
+      thread: chatThread,
+    });
   } catch (err) {
     handleServerError(res, err, 'ভেন্ডর স্টোর তৈরি করা যায়নি।');
   }
@@ -594,6 +1106,45 @@ app.post('/api/products', requireAuth, async (req: AuthRequest, res) => {
     }
 
     const ownerUid = getActorUid(req, req.body.guestId);
+    if (!isSuperAdminUser(req.user)) {
+      if (vendorId && Number.isFinite(vendorId)) {
+        const [targetVendor] = await db.select().from(vendors).where(eq(vendors.id, vendorId)).limit(1);
+        if (!targetVendor || targetVendor.ownerUid !== ownerUid) {
+          res.status(403).json({ error: 'এই শপে পণ্য যুক্ত করার অনুমতি নেই।' });
+          return;
+        }
+        const access = evaluateVendorAccess(await getVendorControl(targetVendor.id));
+        if (access.locked) {
+          res.status(403).json({
+            error: 'কোম্পানির সাথে যোগাযোগ করুন',
+            code: access.isPendingApproval ? 'VENDOR_PENDING_APPROVAL' : access.autoExpired ? 'VENDOR_EXPIRED' : 'VENDOR_LOCKED',
+            message: access.isPendingApproval || access.autoExpired
+              ? access.lockReason
+              : 'আপনার শপটি সুপার অ্যাডমিন কর্তৃক লক করা আছে। নতুন পণ্য আপলোড করতে কোম্পানির সাথে যোগাযোগ করুন।',
+          });
+          return;
+        }
+      } else {
+        const [ownedVendors, controls] = await Promise.all([
+          db.select({ id: vendors.id }).from(vendors).where(eq(vendors.ownerUid, ownerUid)),
+          getVendorControlMap(),
+        ]);
+        const blocked = ownedVendors
+          .map((v) => evaluateVendorAccess(controls[String(v.id)]))
+          .find((a) => a.locked);
+        if (blocked) {
+          res.status(403).json({
+            error: 'কোম্পানির সাথে যোগাযোগ করুন',
+            code: blocked.isPendingApproval ? 'VENDOR_PENDING_APPROVAL' : blocked.autoExpired ? 'VENDOR_EXPIRED' : 'VENDOR_LOCKED',
+            message: blocked.isPendingApproval || blocked.autoExpired
+              ? blocked.lockReason
+              : 'আপনার শপটি সুপার অ্যাডমিন কর্তৃক লক করা আছে। নতুন পণ্য আপলোড করতে কোম্পানির সাথে যোগাযোগ করুন।',
+          });
+          return;
+        }
+      }
+    }
+
     const providedSlug = String(req.body.slug || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 60);
     const [created] = await db
       .insert(products)
@@ -641,11 +1192,41 @@ app.post('/api/products', requireAuth, async (req: AuthRequest, res) => {
         warningEn: String(req.body.warningEn ?? req.body.warning_en ?? '').trim().slice(0, 500),
         displayLangMode: sanitizeLangMode(req.body.displayLangMode ?? req.body.display_lang_mode),
         stock: Math.max(0, Math.round(Number(req.body.stock) || 50)),
+        publishStatus: 'published',
+        visibilityScope: 'public',
         active: req.body.active !== undefined ? Boolean(req.body.active) : true,
       })
       .returning();
 
-    res.status(201).json({ product: created });
+    let vendorName = 'PRACHIN 360';
+    if (created.vendorId) {
+      const [v] = await db.select().from(vendors).where(eq(vendors.id, created.vendorId)).limit(1);
+      if (v) vendorName = v.shopNameBn;
+    }
+
+    await Promise.allSettled([
+      pushVendorEvent({
+        eventType: 'vendor.product_created',
+        vendorId: created.vendorId ?? null,
+        shopNameBn: vendorName,
+        productId: created.id,
+        productName: created.name,
+        actorUid: ownerUid,
+        actorRole: isSuperAdminUser(req.user) ? 'super_admin' : 'vendor',
+        summary: `নতুন পণ্য পুশ: "${created.name}" (${created.category} · ৳${created.price}) — ${vendorName}`,
+      }),
+      logPlatformAudit({
+        actorUid: ownerUid,
+        actorRole: isSuperAdminUser(req.user) ? 'super_admin' : 'vendor',
+        eventType: 'vendor.product_created',
+        resourceType: 'product',
+        resourceId: String(created.id),
+        summary: `নতুন পণ্য লাইভ হয়েছে: ${created.name}`,
+        metadata: { vendorId: created.vendorId, vendorName, category: created.category, price: created.price },
+      }),
+    ]);
+
+    res.status(201).json({ product: stripInternalProductFields({ ...created, vendorName }) });
   } catch (err) {
     handleServerError(res, err, 'নতুন পণ্য যোগ করা যায়নি।');
   }
@@ -667,6 +1248,39 @@ app.patch('/api/products/:id', requireAuth, async (req: AuthRequest, res) => {
     if (!isSuperAdminUser(req.user) && existing.ownerUid !== req.user?.uid) {
       res.status(403).json({ error: 'এই পণ্যটি পরিবর্তন করার অনুমতি নেই।' });
       return;
+    }
+    if (!isSuperAdminUser(req.user)) {
+      if (existing.vendorId) {
+        const access = evaluateVendorAccess(await getVendorControl(existing.vendorId));
+        if (access.locked) {
+          res.status(403).json({
+            error: 'কোম্পানির সাথে যোগাযোগ করুন',
+            code: access.isPendingApproval ? 'VENDOR_PENDING_APPROVAL' : access.autoExpired ? 'VENDOR_EXPIRED' : 'VENDOR_LOCKED',
+            message: access.isPendingApproval || access.autoExpired
+              ? access.lockReason
+              : 'আপনার শপটি লক করা আছে। পণ্য আপডেট করতে কোম্পানির সাথে যোগাযোগ করুন।',
+          });
+          return;
+        }
+      } else {
+        const [ownedVendors, controls] = await Promise.all([
+          db.select({ id: vendors.id }).from(vendors).where(eq(vendors.ownerUid, req.user!.uid)),
+          getVendorControlMap(),
+        ]);
+        const blocked = ownedVendors
+          .map((v) => evaluateVendorAccess(controls[String(v.id)]))
+          .find((a) => a.locked);
+        if (blocked) {
+          res.status(403).json({
+            error: 'কোম্পানির সাথে যোগাযোগ করুন',
+            code: blocked.isPendingApproval ? 'VENDOR_PENDING_APPROVAL' : blocked.autoExpired ? 'VENDOR_EXPIRED' : 'VENDOR_LOCKED',
+            message: blocked.isPendingApproval || blocked.autoExpired
+              ? blocked.lockReason
+              : 'আপনার শপটি লক করা আছে। পণ্য আপডেট করতে কোম্পানির সাথে যোগাযোগ করুন।',
+          });
+          return;
+        }
+      }
     }
 
     const patch: Record<string, unknown> = { updatedAt: new Date() };
@@ -766,7 +1380,29 @@ app.patch('/api/products/:id', requireAuth, async (req: AuthRequest, res) => {
       if (v) vendorName = v.shopNameBn;
     }
 
-    res.json({ product: { ...updated, vendorName } });
+    await Promise.allSettled([
+      pushVendorEvent({
+        eventType: 'vendor.product_updated',
+        vendorId: updated.vendorId ?? null,
+        shopNameBn: vendorName,
+        productId: updated.id,
+        productName: updated.name,
+        actorUid: req.user!.uid,
+        actorRole: isSuperAdminUser(req.user) ? 'super_admin' : 'vendor',
+        summary: `পণ্য আপডেট: "${updated.name}" (${updated.category} · ৳${updated.price}) — ${vendorName}`,
+      }),
+      logPlatformAudit({
+        actorUid: req.user!.uid,
+        actorRole: isSuperAdminUser(req.user) ? 'super_admin' : 'vendor',
+        eventType: 'vendor.product_updated',
+        resourceType: 'product',
+        resourceId: String(updated.id),
+        summary: `পণ্য আপডেট হয়েছে: ${updated.name}`,
+        metadata: { vendorId: updated.vendorId, vendorName, category: updated.category, price: updated.price },
+      }),
+    ]);
+
+    res.json({ product: stripInternalProductFields({ ...updated, vendorName }) });
   } catch (err) {
     handleServerError(res, err, 'পণ্য আপডেট করা যায়নি।');
   }
@@ -994,14 +1630,43 @@ app.delete('/api/products/:id', requireAuth, async (req: AuthRequest, res) => {
       res.status(404).json({ error: 'পণ্য পাওয়া যায়নি।' });
       return;
     }
-    if (!isSuperAdminUser(req.user) && existing.ownerUid !== req.user!.uid) {
-      res.status(403).json({ error: 'এই পণ্য মোছার অনুমতি নেই।' });
+    if (!isSuperAdminUser(req.user)) {
+      res.status(403).json({
+        error: 'পণ্য সেভ হওয়ার পর সরাসরি ডিলিট করা যাবে না। ডিলিট করতে সুপার অ্যাডমিনের সাথে যোগাযোগ করুন।',
+        code: 'VENDOR_DELETE_LOCKED',
+      });
       return;
     }
-    await db.delete(products).where(eq(products.id, id));
-    res.json({ deletedId: id });
+
+    await db
+      .update(products)
+      .set({ active: false, publishStatus: 'archived', updatedAt: new Date() })
+      .where(eq(products.id, id));
+
+    const archived = await pushRecycleBinItem({
+      tenantId: existing.tenantId ?? 1,
+      entityType: 'product',
+      entityId: existing.id,
+      entityUid: existing.slug,
+      titleSnapshot: existing.name,
+      subtitleSnapshot: existing.slug,
+      originalParentPath: '/products',
+      snapshotJson: {
+        id: existing.id,
+        slug: existing.slug,
+        name: existing.name,
+        category: existing.category,
+        price: existing.price,
+        stock: existing.stock,
+        previousPublishStatus: existing.publishStatus,
+      },
+      deletedByUid: req.user!.uid,
+      deletedByRole: isSuperAdminUser(req.user) ? 'super_admin' : 'vendor',
+    });
+
+    res.json({ deletedId: id, archived: true, recycleBinId: archived.id, expiresAt: archived.expiresAt });
   } catch (err) {
-    handleServerError(res, err, 'পণ্য মুছে ফেলা যায়নি।');
+    handleServerError(res, err, 'পণ্য রিসাইকেল বিনে পাঠানো যায়নি।');
   }
 });
 
@@ -1259,25 +1924,63 @@ app.patch('/api/orders/:id', requireAuth, requireSuperAdmin, async (req: AuthReq
       'Delivered',
       'Cancelled',
     ];
-    const status = allowedStatuses.includes(req.body?.status) ? req.body.status : existing.status;
+    const ORDER_TRANSITIONS: Record<string, string[]> = {
+      Pending: ['Pending Confirmation', 'Pending Payment', 'Confirmed', 'Confirmed (24-72h)', 'Courier Booked', 'Cancelled'],
+      'Pending Confirmation': ['Pending Payment', 'Confirmed', 'Confirmed (24-72h)', 'Courier Booked', 'Cancelled'],
+      'Pending Payment': ['Confirmed', 'Confirmed (24-72h)', 'Cancelled'],
+      Confirmed: ['Confirmed (24-72h)', 'Courier Booked', 'Delivered', 'Cancelled'],
+      'Confirmed (24-72h)': ['Confirmed', 'Courier Booked', 'Delivered', 'Cancelled'],
+      'Courier Booked': ['Delivered', 'Cancelled'],
+      Delivered: [],
+      Cancelled: ['Pending Confirmation'],
+    };
+
+    const requestedStatus = allowedStatuses.includes(req.body?.status) ? req.body.status : existing.status;
+    if (requestedStatus !== existing.status) {
+      const allowedNext = ORDER_TRANSITIONS[existing.status] ?? allowedStatuses;
+      if (!allowedNext.includes(requestedStatus)) {
+        res.status(409).json({
+          error: `"${existing.status}" অবস্থা থেকে "${requestedStatus}" অবস্থায় পরিবর্তন করা যাবে না।`,
+        });
+        return;
+      }
+    }
+
     const courier = typeof req.body?.courier === 'string' ? req.body.courier.slice(0, 60) : existing.courier;
     const trackingId =
       typeof req.body?.trackingId === 'string' && req.body.trackingId.trim()
         ? req.body.trackingId.trim().slice(0, 80)
         : existing.trackingId;
 
-    const [updated] = await db
-      .update(orders)
-      .set({
-        status,
-        courier,
-        trackingId,
-        updatedAt: new Date(),
-      })
-      .where(eq(orders.id, id))
-      .returning();
+    const updated = await db.transaction(async (tx) => {
+      // Restore inventory stock when transitioning into Cancelled from a non-cancelled order
+      if (requestedStatus === 'Cancelled' && existing.status !== 'Cancelled' && existing.productId) {
+        await tx
+          .update(products)
+          .set({
+            stock: sql`${products.stock} + ${existing.quantity}`,
+            updatedAt: new Date(),
+          })
+          .where(eq(products.id, existing.productId));
+      }
+      const [row] = await tx
+        .update(orders)
+        .set({
+          status: requestedStatus,
+          courier,
+          trackingId,
+          updatedAt: new Date(),
+        })
+        .where(eq(orders.id, id))
+        .returning();
+      return row;
+    });
 
-    res.json({ order: updated });
+    if (requestedStatus === 'Courier Booked') {
+      await setCourierState(id, 'booked', '', req.user?.uid || 'super_admin');
+    }
+
+    res.json({ order: updated, stockRestored: requestedStatus === 'Cancelled' && existing.status !== 'Cancelled' && Boolean(existing.productId) });
   } catch (err) {
     handleServerError(res, err, 'অর্ডার স্ট্যাটাস আপডেট করা যায়নি।');
   }
@@ -1725,9 +2428,20 @@ app.post('/api/chat/threads/:id/messages', optionalAuth, async (req: AuthRequest
     }
     const senderUid = getActorUid(req, req.body.guestId);
     const senderName = String(req.user?.name || req.body.senderName || 'আপনি').slice(0, 60);
-    const msgType = ['text', 'audio', 'image', 'location', 'product', 'payment', 'system'].includes(
-      req.body.msgType,
-    )
+    const msgType = [
+      'text',
+      'audio',
+      'image',
+      'video',
+      'file',
+      'pdf',
+      'gif',
+      'contact',
+      'location',
+      'product',
+      'payment',
+      'system',
+    ].includes(req.body.msgType)
       ? req.body.msgType
       : 'text';
     const body = String(req.body.body || '').trim().slice(0, 2000);
@@ -1744,16 +2458,26 @@ app.post('/api/chat/threads/:id/messages', optionalAuth, async (req: AuthRequest
 
     const previewText =
       msgType === 'audio'
-        ? 'ভয়েস মেসেজ'
+        ? 'ভয়েস / অডিও মেসেজ'
         : msgType === 'image'
           ? 'ছবি পাঠানো হয়েছে'
-          : msgType === 'location'
-            ? `লোকেশন: ${body || 'শেয়ার করা হয়েছে'}`
-            : msgType === 'product'
-              ? `পণ্য: ${body}`
-              : msgType === 'payment'
-                ? `পেমেন্ট অনুরোধ: ${body}`
-                : body;
+          : msgType === 'video'
+            ? 'ভিডিও পাঠানো হয়েছে'
+            : msgType === 'pdf'
+              ? `PDF ফাইল: ${body || 'ডকুমেন্ট'}`
+              : msgType === 'file'
+                ? `ফাইল: ${body || 'ডকুমেন্ট'}`
+                : msgType === 'gif'
+                  ? 'GIF পাঠানো হয়েছে'
+                  : msgType === 'contact'
+                    ? `কন্টাক্ট: ${body || 'শেয়ার করা হয়েছে'}`
+                    : msgType === 'location'
+                      ? `লোকেশন: ${body || 'শেয়ার করা হয়েছে'}`
+                      : msgType === 'product'
+                        ? `পণ্য: ${body}`
+                        : msgType === 'payment'
+                          ? `পেমেন্ট অনুরোধ: ${body}`
+                          : body;
 
     const inserted = await db
       .insert(chatMessages)
@@ -1872,6 +2596,17 @@ app.post('/api/chat/calls', optionalAuth, async (req: AuthRequest, res) => {
     const durationSeconds = Math.max(0, Math.round(Number(req.body.durationSeconds) || 0));
     const threadId = req.body.threadId ? Number(req.body.threadId) : null;
 
+    const direction = ['outgoing', 'incoming', 'missed'].includes(req.body.direction)
+      ? req.body.direction
+      : 'outgoing';
+    const allowedCallStatus = ['Completed', 'Cancelled', 'Missed', 'Rejected'].includes(req.body.status)
+      ? req.body.status
+      : direction === 'missed'
+        ? 'Missed'
+        : durationSeconds > 0
+          ? 'Completed'
+          : 'Cancelled';
+
     const [created] = await db
       .insert(callLogs)
       .values({
@@ -1880,12 +2615,13 @@ app.post('/api/chat/calls', optionalAuth, async (req: AuthRequest, res) => {
         callerName,
         calleeName,
         callType,
-        direction: 'outgoing',
+        direction,
         durationSeconds,
-        status: durationSeconds > 0 ? 'Completed' : 'Cancelled',
+        status: allowedCallStatus,
       })
       .returning();
 
+    broadcastEvent({ type: 'call:logged', call: created });
     res.status(201).json({ call: created });
   } catch (err) {
     handleServerError(res, err, 'কল লগ সেভ করা যায়নি।');
