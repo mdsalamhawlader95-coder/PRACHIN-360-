@@ -205,3 +205,14 @@ Base URL: `https://ais-dev-sqxhv5vg6z57tbj5r3cie3-267871022817.asia-east1.run.ap
 - **Auth**: Required (`requireAuth`, `requireRootOwner`)
 - **Description**: Root Owner protected endpoints for central treasury (200 Million points reserve) and RBAC privilege checks.
 - **Error Codes**: `401 AUTH_REQUIRED`, `403 ROOT_PROTECTED`, `403 CROSS_TENANT_DENIED`.
+
+---
+
+## 3. Future Modular Payments & FX Multi-Currency Roadmap
+*Full specification available in `/ROADMAP_PAYMENTS.md` and TypeScript contracts in `src/lib/paymentAdapters.ts`.*
+
+- **Modular Payment Adapter Pattern**: Standardized interface (`PaymentProviderAdapter`) for bKash, Nagad, and Binimoy (IDTP) / NPSB National Payment Switches.
+- **Bank & Card Payout Engine**: State machine (`initiated` -> `regulatory_compliance_check` -> `kyc_cleared` -> `queued_for_batch` -> `dispatched_to_bank` -> `settled_success` / `failed_reversed`) with mandatory `Idempotency-Key`, PostgreSQL `FOR UPDATE` row locks, unique reference format `SETTLE-{YYYYMMDD}-{PROVIDER}-{UUID}`, and `platform_audit_logs`.
+- **FX & Multi-Currency (BDT / USD)**: Ledger metadata modeling in `financial_ledgers.meta_json` capturing `baseCurrency`, `targetCurrency`, `fxRateSnapshot`, `spreadBps`, `feeBreakdown`, and Bangladesh Bank `purposeCode` / KYC regulatory hold statuses.
+- **Legal & Operational Status**: Architectural roadmap reference for future central bank licensing and merchant agreements. Currently, zero live bank/MFS/FX APIs are connected; all operations are strictly secured by internal PostgreSQL ledgers and treasury reserves.
+

@@ -72,6 +72,8 @@ import { orgOperationsRouter } from './orgOperationsRoutes.ts';
 import { orgUnitRouter } from './orgUnitRoutes.ts';
 import { brandConfigRouter, adminRbacRouter } from './adminRbacRoutes.ts';
 import { treasuryRouter } from './treasuryRoutes.ts';
+import { isUserMustChangePassword } from '../lib/accountOpeningService.ts';
+import { validateSourceProof } from '../lib/treasuryService.ts';
 
 export const platformRouter = express.Router();
 platformRouter.use('/brand-config', brandConfigRouter);
@@ -796,16 +798,41 @@ platformRouter.get('/ledgers', optionalAuth, requireSuperAdmin, async (req: Auth
 // Authorized Super Admin manual wallet adjustment (NEVER allowed for users/dealers)
 platformRouter.post('/wallet/adjust', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
   try {
-    const targetUserUid = String(req.body.userUid || '').trim();
-    const direction = req.body.direction === 'debit' ? 'debit' : req.body.direction === 'credit' ? 'credit' : '';
-    const amount = Math.round(Number(req.body.amount) || 0);
-    const reason = String(req.body.reason || '').trim().slice(0, 400);
+    const targetUserUid = String(req.body.userUid || req.body.targetUid || '').trim();
+    const rawDelta = Number(req.body.deltaPoints);
+    const direction =
+      req.body.direction === 'debit' || (Number.isFinite(rawDelta) && rawDelta < 0)
+        ? 'debit'
+        : req.body.direction === 'credit' || (Number.isFinite(rawDelta) && rawDelta > 0)
+          ? 'credit'
+          : '';
+    const amount = Math.round(Math.abs(Number(req.body.amount ?? rawDelta) || 0));
+    const reason = String(req.body.reason || req.body?.sourceProof?.note || '').trim().slice(0, 400);
     const confirmed = Boolean(req.body.confirmed);
 
     if (!targetUserUid || !direction || amount <= 0 || amount > 5000000) {
       res.status(400).json({ error: 'সঠিক ইউজার, ধরন (ক্রেডিট/ডেবিট) ও পরিমাণ লিখুন।' });
       return;
     }
+
+    let verifiedProof = null;
+    if (direction === 'credit') {
+      const proofCheck = validateSourceProof({
+        ...(req.body as Record<string, unknown>),
+        note: req.body?.note || reason,
+      });
+      if (!proofCheck.valid || !proofCheck.proof) {
+        res.status(400).json({
+          ok: false,
+          code: 'MISSING_SOURCE_PROOF',
+          missingFields: proofCheck.missingFields,
+          error: proofCheck.error || 'ম্যানুয়াল ডিপোজিট / ক্রেডিট জমার জন্য বাধ্যতামূলক Source Proof প্রদান করুন।',
+        });
+        return;
+      }
+      verifiedProof = proofCheck.proof;
+    }
+
     if (reason.length < 5) {
       res.status(400).json({ error: 'সমন্বয়ের সুস্পষ্ট কারণ (কমপক্ষে ৫ অক্ষর) লেখা বাধ্যতামূলক।' });
       return;
@@ -815,7 +842,21 @@ platformRouter.post('/wallet/adjust', optionalAuth, requireSuperAdmin, async (re
       return;
     }
 
+    const idempotencyHeader = String(req.headers['idempotency-key'] || '').trim().slice(0, 80);
+
     const result = await db.transaction(async (tx) => {
+      if (idempotencyHeader) {
+        const [existingLed] = await tx
+          .select()
+          .from(financialLedgers)
+          .where(eq(financialLedgers.entryRef, idempotencyHeader))
+          .limit(1);
+        if (existingLed) {
+          const [existingUser] = await tx.select().from(users).where(eq(users.uid, targetUserUid)).limit(1);
+          return { user: existingUser || { uid: targetUserUid, walletBalance: existingLed.newBalance }, entry: existingLed, idempotentReplay: true };
+        }
+      }
+
       const [user] = await tx
         .select()
         .from(users)
@@ -832,7 +873,7 @@ platformRouter.post('/wallet/adjust', optionalAuth, requireSuperAdmin, async (re
         .set({ walletBalance: next, updatedAt: new Date() })
         .where(eq(users.uid, targetUserUid));
 
-      const entryRef = `ADJ-${crypto.randomUUID().slice(0, 12).toUpperCase()}`;
+      const entryRef = idempotencyHeader || `ADJ-${crypto.randomUUID().slice(0, 12).toUpperCase()}`;
       const [entry] = await tx
         .insert(financialLedgers)
         .values({
@@ -843,10 +884,11 @@ platformRouter.post('/wallet/adjust', optionalAuth, requireSuperAdmin, async (re
           amount,
           previousBalance: prev,
           newBalance: next,
+          paymentGatewayRef: verifiedProof?.referenceNo || '',
           reason,
           adminUid: req.user!.uid,
           status: 'verified',
-          metaJson: { adjustmentType: 'super_admin_manual' },
+          metaJson: { adjustmentType: 'super_admin_manual', ...(verifiedProof ? { sourceProof: verifiedProof } : {}) },
         })
         .returning();
 
@@ -859,10 +901,11 @@ platformRouter.post('/wallet/adjust', optionalAuth, requireSuperAdmin, async (re
         amount,
         previousBalance: prev,
         newBalance: next,
+        paymentGatewayRef: verifiedProof?.referenceNo || '',
         reason,
         adminUid: req.user!.uid,
         status: 'verified',
-        metaJson: { pairedRef: entryRef },
+        metaJson: { pairedRef: entryRef, ...(verifiedProof ? { sourceProof: verifiedProof } : {}) },
       });
 
       return { user: { ...user, walletBalance: next }, entry };
@@ -882,6 +925,7 @@ platformRouter.post('/wallet/adjust', optionalAuth, requireSuperAdmin, async (re
         newBalance: result.entry.newBalance,
         reason,
         ref: result.entry.entryRef,
+        ...(verifiedProof ? { sourceProof: verifiedProof } : {}),
       },
     });
 
@@ -1155,6 +1199,14 @@ platformRouter.post('/withdrawals', optionalAuth, async (req: AuthRequest, res) 
       return;
     }
     const uid = req.user.uid;
+    if (await isUserMustChangePassword(uid)) {
+      res.status(403).json({
+        ok: false,
+        code: 'MUST_CHANGE_PASSWORD',
+        error: 'প্রথম লগইনের পর নিরাপত্তা পাসওয়ার্ড পরিবর্তন না করা পর্যন্ত ক্যাশ-আউট বা উত্তোলন স্থগিত রয়েছে।',
+      });
+      return;
+    }
     const method = ['bkash', 'nagad', 'bank'].includes(String(req.body.method))
       ? String(req.body.method)
       : '';

@@ -78,6 +78,7 @@ import {
   SplitBillModal,
   WalletModal,
 } from './components/UtilityModals.tsx';
+import { AccountOpeningModal } from './components/AccountOpeningModal.tsx';
 
 type AppView =
   | 'home'
@@ -281,6 +282,8 @@ export default function App() {
   const [showSavingGoal, setShowSavingGoal] = useState(false);
   const [healthTitle, setHealthTitle] = useState<string | null>(null);
   const [infoModal, setInfoModal] = useState<ServiceItem | null>(null);
+  const [showAccountOpening, setShowAccountOpening] = useState(false);
+  const [prefilledRefCode, setPrefilledRefCode] = useState('');
   const [chatConfig, setChatConfig] = useState<ChatPublicConfig | null>(null);
   const canAccessChat = Boolean(chatConfig?.canAccess);
 
@@ -1016,6 +1019,10 @@ export default function App() {
           navigateTo('tools');
         }}
         onOpenFlashOffer={() => navigateTo('supplements')}
+        onOpenAccountModal={() => {
+          setPrefilledRefCode('');
+          setShowAccountOpening(true);
+        }}
         ordersCount={orders.length}
         cartCount={0}
         walletBalance={walletBalance}
@@ -1516,6 +1523,10 @@ export default function App() {
                 walletBalance={walletBalance}
                 pointConversionRateBdt={publicConfig?.pointConversionRateBdt ?? 1}
                 onRequireSignIn={handleSignIn}
+                onOpenAccountOpening={(refCode) => {
+                  setPrefilledRefCode(refCode || '');
+                  setShowAccountOpening(true);
+                }}
               />
             )}
           </>
@@ -1955,6 +1966,13 @@ export default function App() {
           </div>
         </ModalFrame>
       )}
+
+      <AccountOpeningModal
+        isOpen={showAccountOpening}
+        onClose={() => setShowAccountOpening(false)}
+        isSignedIn={Boolean(fbUser)}
+        currentReferralId={prefilledRefCode}
+      />
 
       {/* Persistent Welcome AI Agent Popup */}
       <FloatingAiAgent

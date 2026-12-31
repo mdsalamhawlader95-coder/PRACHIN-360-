@@ -126,12 +126,14 @@ export function WalletReferralView({
   walletBalance,
   pointConversionRateBdt = 1,
   onRequireSignIn,
+  onOpenAccountOpening,
 }: {
   guestId: string;
   isSignedIn: boolean;
   walletBalance: number;
   pointConversionRateBdt?: number;
   onRequireSignIn: () => void;
+  onOpenAccountOpening?: (referralCode?: string) => void;
 }) {
   const rateBdt = Number(pointConversionRateBdt) > 0 ? Number(pointConversionRateBdt) : 1;
   const [subTab, setSubTab] = useState<'overview' | 'work_points' | 'transfer_upgrade' | 'unit_admin'>('overview');
@@ -475,7 +477,7 @@ export function WalletReferralView({
     setRecPhone('');
     setRecReason('');
     setMsg(
-      `${d.message} রিকভারি কোড: ${d.recoveryRequest?.recoveryCode} (মূল আইডি: ${d.matchedAccount?.companyUserId})।`,
+      `${d.message} ট্র্যাকিং রিকভারি কোড: ${d.recoveryCode || d.recoveryRequest?.recoveryCode || ''}`,
     );
   };
 
@@ -597,6 +599,15 @@ export function WalletReferralView({
                 <div className="text-[10px] text-rose-100/80">
                   KYC: {pointAccount?.kycStatus || 'Unverified'}
                 </div>
+                {onOpenAccountOpening && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenAccountOpening(profile.referralCode || pointAccount?.companyUserId || '')}
+                    className="w-full mt-1 px-2.5 py-1.5 rounded-lg bg-white text-[#8E1B31] font-bold text-[11px] hover:bg-rose-50 transition"
+                  >
+                    + অ্যাকাউন্ট খুলুন (অ্যাসিস্টেড)
+                  </button>
+                )}
               </div>
             )}
           </div>

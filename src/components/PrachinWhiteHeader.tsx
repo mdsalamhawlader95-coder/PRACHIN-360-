@@ -3,6 +3,8 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronLeft,
+  Eye,
+  EyeOff,
   FileText,
   FlaskConical,
   LayoutGrid,
@@ -17,6 +19,7 @@ import {
   Stethoscope,
   Store,
   User,
+  UserPlus,
   Wallet,
   X,
   Zap,
@@ -49,6 +52,7 @@ export interface PrachinWhiteHeaderProps {
   userSubtitle?: string;
   onSignIn?: () => void;
   onSignOut?: () => void;
+  onOpenAccountModal?: () => void;
 }
 
 export function PrachinWhiteHeader({
@@ -75,6 +79,7 @@ export function PrachinWhiteHeader({
   userSubtitle = 'লগইন করুন',
   onSignIn,
   onSignOut,
+  onOpenAccountModal,
 }: PrachinWhiteHeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
@@ -115,39 +120,54 @@ export function PrachinWhiteHeader({
   return (
     <header className="sticky top-0 z-40 bg-white border-b border-gray-200 shadow-xs font-sans">
       {/* ================= Row 1: Brand Logo, Location, Global Search Bar, Account & Cart & Balance ================= */}
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-3 sm:gap-6">
-        {/* Left: Brand Logo + Delivery Location */}
-        <div className="flex items-center gap-3 sm:gap-5 shrink-0">
+      <div className="max-w-7xl mx-auto px-2 sm:px-4 lg:px-8 py-1.5 sm:py-2 flex items-center justify-between gap-2 sm:gap-4">
+        {/* Left: Brand Logo + Wallet Balance Pill with Eye Icon */}
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <button
             onClick={() => onNavigate('home')}
-            className="flex items-center gap-2 group text-left focus:outline-hidden"
+            className="flex items-center gap-1.5 group text-left focus:outline-hidden"
             title="PRACHIN 360 Home"
           >
             {branding?.logoUrl || branding?.lightLogoUrl ? (
               <img
                 src={branding.logoUrl || branding.lightLogoUrl}
                 alt="PRACHIN 360"
-                className="h-10 sm:h-12 w-auto object-contain transition-transform group-hover:scale-105"
+                className="h-8 sm:h-10 w-auto object-contain transition-transform group-hover:scale-105"
               />
             ) : (
-              <div className="flex items-center gap-2">
-                <div className="relative w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-emerald-50 border-2 border-emerald-600 flex items-center justify-center text-emerald-700 shadow-xs group-hover:rotate-12 transition-transform duration-300">
-                  <div className="text-center font-black text-[13px] leading-tight text-emerald-800">
+              <div className="flex items-center gap-1.5">
+                <div className="relative w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-emerald-50 border-2 border-emerald-600 flex items-center justify-center text-emerald-700 shadow-xs group-hover:rotate-12 transition-transform duration-300">
+                  <div className="text-center font-black text-xs leading-tight text-emerald-800">
                     ৩৬০°
                   </div>
                 </div>
                 <div>
-                  <div className="text-emerald-800 font-black text-base sm:text-lg leading-tight tracking-tight flex items-center gap-1">
+                  <div className="text-emerald-800 font-black text-sm sm:text-base leading-tight tracking-tight flex items-center gap-1">
                     <span>প্রাচীন</span>
-                    <span className="text-red-700 font-extrabold text-sm sm:text-base">৩৬০ ডিগ্রি</span>
+                    <span className="text-red-700 font-extrabold text-xs sm:text-sm">৩৬০ ডিগ্রি</span>
                   </div>
-                  <div className="text-[10px] text-gray-500 font-medium tracking-tight">
+                  <div className="text-[9px] sm:text-[10px] text-gray-500 font-medium tracking-tight">
                     {branding?.slogan || 'টাকা নয়, সেবাই আমাদের লক্ষ্য'}
                   </div>
                 </div>
               </div>
             )}
           </button>
+
+          {showWalletButton && (
+            <button
+              type="button"
+              onClick={onToggleBalance}
+              className="flex items-center gap-1 px-2 py-1 sm:px-3 sm:py-1.5 rounded-lg bg-[#8E1B31] hover:bg-[#721527] active:scale-95 text-white font-semibold text-[11px] sm:text-xs shadow-xs transition-all shrink-0"
+              title="ডিজিটাল পয়েন্ট ও ওয়ালেট ব্যালেন্স"
+            >
+              <Wallet className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {balanceShown ? `৳ ${walletBalance.toFixed(2)}` : balanceButtonText}
+              </span>
+              {balanceShown ? <EyeOff className="w-3.5 h-3.5 shrink-0 ml-0.5" /> : <Eye className="w-3.5 h-3.5 shrink-0 ml-0.5" />}
+            </button>
+          )}
         </div>
 
         {/* Center: Search Bar */}
@@ -230,6 +250,18 @@ export function PrachinWhiteHeader({
                   <ShoppingBag className="w-4 h-4 text-gray-500" />
                   <span>অর্ডার তালিকা ({ordersCount})</span>
                 </button>
+                {onOpenAccountModal && (
+                  <button
+                    onClick={() => {
+                      setUserDropdownOpen(false);
+                      onOpenAccountModal();
+                    }}
+                    className="w-full px-3 py-2 text-left hover:bg-emerald-50 flex items-center gap-2 text-emerald-700 font-semibold"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>অ্যাকাউন্ট খুলুন</span>
+                  </button>
+                )}
                 <div className="border-t border-gray-100 my-1"></div>
                 {isSignedIn ? (
                   <button
@@ -292,18 +324,7 @@ export function PrachinWhiteHeader({
           </button>
 
           {/* Magenta Wallet Balance Button */}
-          {showWalletButton && (
-            <button
-              onClick={onToggleBalance}
-              className="flex items-center gap-1.5 px-3 py-1.5 sm:px-4 sm:py-2 rounded-lg bg-[#8E1B31] hover:bg-[#721527] active:scale-95 text-white font-semibold text-xs sm:text-sm shadow-xs transition-all shrink-0"
-              title="ডিজিটাল পয়েন্ট ও ওয়ালেট ব্যালেন্স"
-            >
-              <Wallet className="w-4 h-4 shrink-0" />
-              <span>
-                {balanceShown ? `৳ ${walletBalance.toFixed(2)}` : balanceButtonText}
-              </span>
-            </button>
-          )}
+
 
           {/* Mobile Hamburger Button */}
           <button
@@ -470,6 +491,19 @@ export function PrachinWhiteHeader({
                   </button>
                 )}
               </div>
+
+              {onOpenAccountModal && (
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenAccountModal();
+                  }}
+                  className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-emerald-700 text-white font-bold"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>নতুন অ্যাকাউন্ট খুলুন</span>
+                </button>
+              )}
 
               {/* Navigation Links */}
               <div className="space-y-1">

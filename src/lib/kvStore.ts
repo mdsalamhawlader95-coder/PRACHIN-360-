@@ -195,6 +195,12 @@ export const KV_KEYS = {
   ADMIN_MEMBERSHIPS: 'sys.admin_memberships',
   COMPANY_TREASURY: 'sys.company_treasury',
   SMART_CARDS: 'sys.smart_family_cards',
+  GRADE_CARD_POOL: 'sys.grade_card_pool',
+  ACCOUNT_SIGNUP_POLICY: 'sys.account_signup_policy',
+  USER_SECURITY_FLAGS: 'sys.user_security_flags',
+  TREASURY_REPLENISHMENT: 'sys.treasury_replenishment',
+  TREASURY_PERIOD_ROLLUPS: 'sys.treasury_period_rollups',
+  TIER_TRANSFER_POLICY: 'sys.tier_transfer_policy',
 } as const;
 
 export const DEFAULT_STORAGE_CONTROLS: StorageControlsConfig = {

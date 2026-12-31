@@ -63,6 +63,8 @@ import { aiAssistantRouter } from './src/routes/aiAssistantController.ts';
 import { prachin360Router } from './src/routes/prachin360Routes.ts';
 import { multiAgentRouter } from './src/routes/multiAgentRouterRoutes.ts';
 import { getVendorLedgerSummary } from './src/lib/vendorLedger.ts';
+import { isUserMustChangePassword } from './src/lib/accountOpeningService.ts';
+import { startPeriodicAccountingScheduler } from './src/lib/treasuryService.ts';
 import { paymentRouter } from './src/routes/paymentRoutes.ts';
 import { masterCatalogRouter } from './src/routes/masterCatalogRoutes.ts';
 import { canUsersCommunicateByHierarchy } from './src/routes/orgOperationsRoutes.ts';
@@ -2206,6 +2208,14 @@ app.post('/api/wallet/tx', requireAuth, async (req: AuthRequest, res) => {
       return;
     }
     const amount = Math.round(rawAmount);
+    if ((amount > 500 || txType === 'cash_out') && (await isUserMustChangePassword(actorUid))) {
+      res.status(403).json({
+        ok: false,
+        code: 'MUST_CHANGE_PASSWORD',
+        error: 'প্রথম লগইনের পাসওয়ার্ড পরিবর্তন না করা পর্যন্ত ৫০০ টাকার বেশি লেনদেন বা ক্যাশ-আউট বন্ধ রয়েছে।',
+      });
+      return;
+    }
     const counterparty = String(req.body?.counterparty || '').trim().slice(0, 100);
     const note = String(req.body?.note || '').trim().slice(0, 200);
 
@@ -3123,6 +3133,7 @@ async function startServer() {
 
   server.listen(port, '0.0.0.0', () => {
     console.log(`PRACHIN 360 server listening on http://0.0.0.0:${port}`);
+    startPeriodicAccountingScheduler();
   });
 }
 

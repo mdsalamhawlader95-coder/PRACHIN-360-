@@ -24,13 +24,15 @@ export const users = pgTable('users', {
   digitalCommNumber: text('digital_comm_number').notNull().default(''),
   nidHash: text('nid_hash').notNull().default(''),
   hidePersonalPhone: boolean('hide_personal_phone').notNull().default(true),
-  hierarchyTier: text('hierarchy_tier').notNull().default('customer'), // company_ownership | head_office | division | divisional_depot | district | dealer | thana | marketing_team | village | customer
+  hierarchyTier: text('hierarchy_tier').notNull().default('customer'), // company_ownership | head_office | division | divisional_depot | district | dealer | thana | union | ward | village | marketing_team | customer
   geoScopeJson: jsonb('geo_scope_json')
     .$type<{
       division?: string;
       depotCode?: string;
       district?: string;
       thana?: string;
+      union?: string;
+      ward?: string;
       village?: string;
       supervisorUid?: string;
       dealerUid?: string;

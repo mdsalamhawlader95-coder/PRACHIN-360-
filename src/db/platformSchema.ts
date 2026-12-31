@@ -490,6 +490,8 @@ export const roleUpgradeApplications = pgTable('role_upgrade_applications', {
       depotCode?: string;
       district?: string;
       thana?: string;
+      union?: string;
+      ward?: string;
       village?: string;
       supervisorUid?: string;
       dealerUid?: string;

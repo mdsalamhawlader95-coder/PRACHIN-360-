@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { optionalAuthFetch } from '../../lib/firebase.ts';
 import type { LedgerEntryDTO, LedgerSummaryDTO, WithdrawalDTO } from './adminTypes.ts';
+import { TreasuryProofIncomePanel } from './TreasuryProofIncomePanel.tsx';
 
 const LEDGER_LABELS: Record<string, string> = {
   company_payment: 'Company Payment Ledger',
@@ -115,6 +116,10 @@ export function FinanceLedgerPanel({
   const [adjDir, setAdjDir] = useState<'credit' | 'debit'>('credit');
   const [adjAmt, setAdjAmt] = useState('');
   const [adjReason, setAdjReason] = useState('');
+  const [adjSourceType, setAdjSourceType] = useState('bank_deposit');
+  const [adjBusinessUnit, setAdjBusinessUnit] = useState('Prachin Central Wallet Reserve');
+  const [adjPaymentMethod, setAdjPaymentMethod] = useState('Bank Transfer');
+  const [adjReferenceNo, setAdjReferenceNo] = useState('');
   const [adjConfirm, setAdjConfirm] = useState(false);
 
   // Point Treasury, Conversion Rate & Reconciliation state
@@ -244,6 +249,15 @@ export function FinanceLedgerPanel({
           amount: Number(adjAmt),
           reason: adjReason,
           confirmed: adjConfirm,
+          ...(adjDir === 'credit'
+            ? {
+                sourceType: adjSourceType,
+                businessUnit: adjBusinessUnit,
+                paymentMethod: adjPaymentMethod,
+                referenceNo: adjReferenceNo,
+                note: adjReason,
+              }
+            : {}),
         }),
       });
       const data = await res.json();
@@ -251,6 +265,7 @@ export function FinanceLedgerPanel({
       setMsg(`সমন্বয় সম্পন্ন! রেফারেন্স: ${data.entry.entryRef} (পূর্ববর্তী ৳${data.entry.previousBalance} → নতুন ৳${data.entry.newBalance})`);
       setAdjAmt('');
       setAdjReason('');
+      setAdjReferenceNo('');
       setAdjConfirm(false);
       await loadAll();
     } catch (e) {
@@ -772,6 +787,8 @@ export function FinanceLedgerPanel({
               </tbody>
             </table>
           </div>
+
+          <TreasuryProofIncomePanel users={users} />
         </div>
       )}
 
@@ -971,11 +988,24 @@ export function FinanceLedgerPanel({
               ))}
             </select>
             <select value={adjDir} onChange={(e) => setAdjDir(e.target.value === 'debit' ? 'debit' : 'credit')} className="rounded-xl border border-slate-300 px-3 py-2 bg-white">
-              <option value="credit">Credit (+ যোগ করুন)</option>
+              <option value="credit">Credit (+ যোগ করুন · Source Proof সহ)</option>
               <option value="debit">Debit (- কর্তন করুন)</option>
             </select>
             <input type="number" min={1} value={adjAmt} onChange={(e) => setAdjAmt(e.target.value)} placeholder="পরিমাণ (BDT)" className="rounded-xl border border-slate-300 px-3 py-2 font-mono" required />
           </div>
+          {adjDir === 'credit' && (
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+              <select value={adjSourceType} onChange={(e) => setAdjSourceType(e.target.value)} className="rounded-xl border border-slate-300 px-3 py-2 bg-white">
+                <option value="bank_deposit">ব্যাংক জমা (bank_deposit)</option>
+                <option value="product_sale">বিক্রয় আয় (product_sale)</option>
+                <option value="investment">মূলধন / বিনিয়োগ (investment)</option>
+                <option value="service_income">সার্ভিস আয় (service_income)</option>
+              </select>
+              <input value={adjBusinessUnit} onChange={(e) => setAdjBusinessUnit(e.target.value)} placeholder="ফান্ড / ব্যবসা *" className="rounded-xl border border-slate-300 px-3 py-2" required />
+              <input value={adjPaymentMethod} onChange={(e) => setAdjPaymentMethod(e.target.value)} placeholder="পেমেন্ট মাধ্যম *" className="rounded-xl border border-slate-300 px-3 py-2" required />
+              <input value={adjReferenceNo} onChange={(e) => setAdjReferenceNo(e.target.value)} placeholder="ভাউচার / TrxID রেফারেন্স *" className="rounded-xl border border-slate-300 px-3 py-2 font-mono" required />
+            </div>
+          )}
           <input value={adjReason} onChange={(e) => setAdjReason(e.target.value)} placeholder="বাধ্যতামূলক কারণ (যেমন: Verified bKash TrxID manual reconciliation...)" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" required />
           <div className="flex flex-wrap items-center justify-between gap-3">
             <label className="flex items-center gap-2 text-xs font-semibold text-slate-800">

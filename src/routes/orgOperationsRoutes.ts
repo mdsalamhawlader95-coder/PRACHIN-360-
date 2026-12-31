@@ -17,11 +17,32 @@ import { generateNextUserIdentity } from '../lib/idGenerator.ts';
 import { getAccountStatusMap, pushRecycleBinItem, setAccountStatus } from '../lib/kvStore.ts';
 import { logPlatformAudit } from '../lib/saas/tenantContext.ts';
 import {
+  isRootOwnerUser,
   isSuperAdminUser,
   optionalAuth,
   requireAuth,
   type AuthRequest,
 } from '../middleware/auth.ts';
+import {
+  evaluateGradeTransferPolicy,
+  findGradePoolCard,
+  findGradePoolCardByUid,
+  formatCard4x4,
+} from '../lib/gradeCardPool.ts';
+import {
+  computeDailyLimitForTier,
+  evaluateDailyTransferLimit,
+  getTierTransferPolicy,
+  saveTierTransferPolicy,
+} from '../lib/tierTransferLimits.ts';
+import {
+  createPrachinAccount,
+  generateCustomer16DigitCard,
+  getAccountSignupPolicy,
+  isUserMustChangePassword,
+  markUserPasswordChanged,
+  saveAccountSignupPolicy,
+} from '../lib/accountOpeningService.ts';
 import {
   buildWalletIdempotencyTxRef,
   hashIdempotencyPayload,
@@ -49,23 +70,45 @@ export async function getCurrentPointRateBdt(): Promise<number> {
   return Number(sec?.rate ?? 1) || 1;
 }
 
+/**
+ * Canonical 9-Level Duplicate-Free Organizational Hierarchy:
+ * 1. Super Admin / Company Ownership (`company_ownership`)  [sub_tier: `head_office`]
+ * 2. Division (`division`)                                  [sub_tier: `divisional_depot`]
+ * 3. District (`district`)
+ * 4. Thana / Upazila (`thana`)                              [sub_tier: `dealer`]
+ * 5. Union / Municipality (`union`)
+ * 6. Ward (`ward`)
+ * 7. Village (`village`)
+ * 8. Marketing Team (`marketing_team`)
+ * 9. Customer (`customer`)
+ */
 export const HIERARCHY_TIERS = [
-  { key: 'company_ownership', label: 'Company Ownership (মালিকানা)', roleKey: 'company_owner', rank: 1 },
-  { key: 'head_office', label: 'Head Office (হেড অফিস)', roleKey: 'head_office_admin', rank: 2 },
-  { key: 'division', label: 'Division (বিভাগীয়)', roleKey: 'division_manager', rank: 3 },
-  { key: 'divisional_depot', label: 'Divisional Depot (বিভাগীয় ডিপো)', roleKey: 'divisional_depot', rank: 4 },
-  { key: 'district', label: 'District (জেলা)', roleKey: 'district_manager', rank: 5 },
-  { key: 'dealer', label: 'Dealer (ডিলার)', roleKey: 'dealer', rank: 6 },
-  { key: 'thana', label: 'Thana (থানা)', roleKey: 'thana_coordinator', rank: 7 },
-  { key: 'marketing_team', label: 'Marketing Team (মার্কেটিং টিম)', roleKey: 'marketing_agent', rank: 8 },
-  { key: 'village', label: 'Village (গ্রাম প্রতিনিধি)', roleKey: 'village_representative', rank: 9 },
-  { key: 'customer', label: 'Customer (গ্রাহক)', roleKey: 'customer', rank: 10 },
+  { key: 'company_ownership', label: 'Company Ownership (মালিকানা)', roleKey: 'company_owner', rank: 1, canonicalRank: 1, isSubTier: false, subTierOf: null },
+  { key: 'head_office', label: 'Head Office (হেড অফিস)', roleKey: 'head_office_admin', rank: 2, canonicalRank: 1, isSubTier: true, subTierOf: 'company_ownership' },
+  { key: 'division', label: 'Division (বিভাগীয়)', roleKey: 'division_manager', rank: 3, canonicalRank: 2, isSubTier: false, subTierOf: null },
+  { key: 'divisional_depot', label: 'Divisional Depot (বিভাগীয় ডিপো)', roleKey: 'divisional_depot', rank: 4, canonicalRank: 2, isSubTier: true, subTierOf: 'division' },
+  { key: 'district', label: 'District (জেলা)', roleKey: 'district_manager', rank: 5, canonicalRank: 3, isSubTier: false, subTierOf: null },
+  { key: 'dealer', label: 'Dealer (ডিলার)', roleKey: 'dealer', rank: 6, canonicalRank: 4, isSubTier: true, subTierOf: 'thana' },
+  { key: 'thana', label: 'Thana / Upazila (থানা / উপজেলা)', roleKey: 'thana_coordinator', rank: 7, canonicalRank: 4, isSubTier: false, subTierOf: null },
+  { key: 'union', label: 'Union / Municipality (ইউনিয়ন / পৌরসভা)', roleKey: 'thana_coordinator', rank: 8, canonicalRank: 5, isSubTier: false, subTierOf: null },
+  { key: 'ward', label: 'Ward (ওয়ার্ড)', roleKey: 'village_representative', rank: 9, canonicalRank: 6, isSubTier: false, subTierOf: null },
+  { key: 'village', label: 'Village (গ্রাম প্রতিনিধি)', roleKey: 'village_representative', rank: 10, canonicalRank: 7, isSubTier: false, subTierOf: null },
+  { key: 'marketing_team', label: 'Marketing Team (মার্কেটিং টিম)', roleKey: 'marketing_agent', rank: 11, canonicalRank: 8, isSubTier: false, subTierOf: null },
+  { key: 'customer', label: 'Customer (গ্রাহক)', roleKey: 'customer', rank: 12, canonicalRank: 9, isSubTier: false, subTierOf: null },
 ] as const;
+
+export const CANONICAL_HIERARCHY_LEVELS = HIERARCHY_TIERS.filter((t) => !t.isSubTier);
+
+export const HIERARCHY_SUB_TIER_MAP: Record<string, string> = {
+  head_office: 'company_ownership',
+  divisional_depot: 'division',
+  dealer: 'thana',
+};
 
 const VALID_TIER_SET = new Set<string>(HIERARCHY_TIERS.map((t) => t.key));
 
 function getTierRank(tier: string): number {
-  return HIERARCHY_TIERS.find((t) => t.key === tier)?.rank ?? 10;
+  return HIERARCHY_TIERS.find((t) => t.key === tier)?.rank ?? 12;
 }
 
 export function canUsersCommunicateByHierarchy(
@@ -134,14 +177,15 @@ export function canUsersCommunicateByHierarchy(
     return { allowed: false, reason: 'ডিলার কেবল নিজস্ব মার্কেটিং টিম, গ্রাহক ও ডিপোর সাথে যোগাযোগ করতে পারবেন।' };
   }
 
-  // Thana, Marketing Team, Village <-> Own Team, Assigned Dealer, Customers
-  if (sTier === 'thana' || sTier === 'marketing_team' || sTier === 'village') {
+  // Thana, Union, Ward, Marketing Team, Village <-> Own Team, Assigned Dealer, Customers
+  if (sTier === 'thana' || sTier === 'union' || sTier === 'ward' || sTier === 'marketing_team' || sTier === 'village') {
     if (
       sGeo.dealerUid === target.uid ||
       sGeo.supervisorUid === target.uid ||
       tTier === 'customer' ||
       (sGeo.dealerUid && sGeo.dealerUid === tGeo.dealerUid) ||
-      (sGeo.thana && sGeo.thana === tGeo.thana)
+      (sGeo.thana && sGeo.thana === tGeo.thana) ||
+      (sGeo.union && sGeo.union === tGeo.union)
     ) {
       return { allowed: true };
     }
@@ -149,7 +193,14 @@ export function canUsersCommunicateByHierarchy(
   }
 
   // Customer <-> Support, Assigned Dealer / Marketing Team, or General Directory if policy allows
-  if (tTier === 'marketing_team' || tTier === 'dealer' || tTier === 'village' || tTier === 'head_office') {
+  if (
+    tTier === 'marketing_team' ||
+    tTier === 'dealer' ||
+    tTier === 'village' ||
+    tTier === 'ward' ||
+    tTier === 'union' ||
+    tTier === 'head_office'
+  ) {
     return { allowed: true };
   }
   return { allowed: false, reason: 'গ্রাহক একাউন্ট থেকে সরাসরি অন্য স্তরে যোগাযোগ নীতিমালা দ্বারা সীমাবদ্ধ।' };
@@ -790,26 +841,40 @@ orgOperationsRouter.post('/points/transfer', requireAuth, async (req: AuthReques
       return;
     }
 
-    const recipientIdentifier = String(req.body?.recipientIdentifier || '').trim();
-    const amount = Math.round(Number(req.body?.amount) || 0);
+    const recipientIdentifier = String(req.body?.recipientIdentifier || req.body?.toCard || '').trim();
+    const amount = Math.round(Number(req.body?.amount ?? req.body?.points) || 0);
     const note = String(req.body?.note || 'Member Point Transfer').trim().slice(0, 200);
+    const rootOverrideRequested = Boolean(req.body?.rootOverride);
+    const overrideReason = String(req.body?.overrideReason || '').trim().slice(0, 300);
 
     if (!recipientIdentifier || !isValidRecipientIdentifier(recipientIdentifier)) {
       res.status(400).json({
-        error: 'সঠিক প্রাপক PC-... আইডি বা ডিজিটাল নম্বর দিন।',
+        error: 'সঠিক প্রাপক ১৬-ডিজিট ৪x৪ কার্ড নম্বর বা ডিজিটাল যোগাযোগ নম্বর দিন।',
         code: 'INVALID_RECIPIENT',
       });
       return;
     }
-    if (amount <= 0 || amount > 200000) {
-      res.status(400).json({ error: 'সঠিক পয়েন্টের পরিমাণ দিন (১ - ২,০০,০০০)।' });
+    if (amount <= 0 || amount > 20000000) {
+      res.status(400).json({ error: 'সঠিক পয়েন্টের পরিমাণ দিন।' });
       return;
     }
+
+    // Resolve optional 16-digit grade pool card before transaction
+    const matchedPoolCard = await findGradePoolCard(recipientIdentifier);
+    if (matchedPoolCard && (!matchedPoolCard.assignedUid || matchedPoolCard.status !== 'assigned')) {
+      res.status(400).json({
+        error: 'এই ১৬-ডিজিট কার্ডটি এখনো কোনো অ্যাকাউন্টে অ্যাসাইন করা হয়নি বা সক্রিয় নয়।',
+        code: 'UNASSIGNED_GRADE_CARD',
+      });
+      return;
+    }
+    const resolvedRecipientId = matchedPoolCard?.assignedUid || recipientIdentifier;
 
     const payloadHash = hashIdempotencyPayload({
       recipientIdentifier,
       amount,
       note,
+      rootOverrideRequested,
     });
     const idemCheck = await lookupIdempotencyRecord('points_transfer', senderUid, idempotencyKey, payloadHash);
     if (idemCheck.state === 'CONFLICT') {
@@ -828,6 +893,15 @@ orgOperationsRouter.post('/points/transfer', requireAuth, async (req: AuthReques
     }
 
     const txRef = buildWalletIdempotencyTxRef(senderUid, idempotencyKey);
+    const isCallerRoot = isRootOwnerUser(req.user);
+
+    if (amount > 500 && (await isUserMustChangePassword(senderUid))) {
+      res.status(403).json({
+        error: 'নিরাপত্তার স্বার্থে প্রথম লগইনে সাময়িক পাসওয়ার্ড পরিবর্তন না করা পর্যন্ত ৫০০ পয়েন্টের বেশি ট্রান্সফার লক করা হয়েছে।',
+        code: 'MUST_CHANGE_PASSWORD',
+      });
+      return;
+    }
 
     const result = await db.transaction(async (tx) => {
       // Lock sender row first with FOR UPDATE to prevent concurrent double-spend races
@@ -841,10 +915,10 @@ orgOperationsRouter.post('/points/transfer', requireAuth, async (req: AuthReques
         .from(users)
         .where(
           or(
-            eq(users.companyUserId, recipientIdentifier),
-            eq(users.digitalCommNumber, recipientIdentifier),
-            eq(users.qrToken, recipientIdentifier),
-            eq(users.uid, recipientIdentifier),
+            eq(users.companyUserId, resolvedRecipientId),
+            eq(users.digitalCommNumber, resolvedRecipientId),
+            eq(users.qrToken, resolvedRecipientId),
+            eq(users.uid, resolvedRecipientId),
           ),
         )
         .limit(1);
@@ -854,6 +928,50 @@ orgOperationsRouter.post('/points/transfer', requireAuth, async (req: AuthReques
 
       // Lock recipient row as well for deterministic balance update
       await tx.execute(sql`SELECT id FROM users WHERE uid = ${recipient.uid} FOR UPDATE`);
+
+      // Evaluate Grade-Locked Transfer & 1,000,000 (10 Lakh) Divisional Minimum Policy
+      const policy = evaluateGradeTransferPolicy({
+        senderTier: sender.hierarchyTier,
+        recipientTier: recipient.hierarchyTier,
+        senderBalanceBefore: sender.availablePoints,
+        transferAmount: amount,
+        isCallerRootOwner: isCallerRoot,
+        rootOverrideRequested,
+        overrideReason,
+      });
+
+      if (!policy.allowed) {
+        const errObj = new Error(`POLICY_BLOCKED:${policy.status || 403}:${policy.code || 'GRADE_POLICY_DENIED'}:${policy.error}`);
+        throw errObj;
+      }
+
+      // Enforce Tier-Based Daily Transfer Limits (250 Customer Baseline -> 500,000 Head Office Cap & 4x/5x Escalation)
+      const [dailyRows] = await tx
+        .select({
+          totalToday: sql<number>`COALESCE(SUM(${financialLedgers.amount}), 0)::int`,
+        })
+        .from(financialLedgers)
+        .where(
+          and(
+            eq(financialLedgers.userUid, sender.uid),
+            eq(financialLedgers.ledgerType, 'point_transfer'),
+            eq(financialLedgers.direction, 'debit'),
+            sql`${financialLedgers.createdAt} >= CURRENT_DATE`,
+          ),
+        );
+      const todayTransferredPoints = Number(dailyRows?.totalToday ?? 0);
+      const tierLimitPolicy = await getTierTransferPolicy();
+      const dailyEval = evaluateDailyTransferLimit({
+        senderTier: sender.hierarchyTier,
+        todayTransferredPoints,
+        amount,
+        isCallerRootOwner: isCallerRoot,
+        headOfficeApproved: Boolean(req.body?.headOfficeApproved || rootOverrideRequested),
+        policy: tierLimitPolicy,
+      });
+      if (!dailyEval.allowed) {
+        throw new Error(`POLICY_BLOCKED:403:DAILY_TIER_LIMIT_EXCEEDED:${dailyEval.error}`);
+      }
 
       // Strict atomic conditional debit (NO GREATEST(0, ...) clamping)
       const [debitedSender] = await tx
@@ -889,10 +1007,19 @@ orgOperationsRouter.post('/points/transfer', requireAuth, async (req: AuthReques
           amount,
           previousBalance: nextSenderPts + amount,
           newBalance: nextSenderPts,
-          reason: `Sent ${amount} pts to ${recipient.displayName} (${recipient.digitalCommNumber || recipient.companyUserId}): ${note}`,
+          reason: `Sent ${amount} pts to ${recipient.displayName} (${recipient.digitalCommNumber || recipient.uid}): ${note}`,
           adminUid: sender.uid,
           status: 'verified',
-          metaJson: { txRef, counterpartyUid: recipient.uid },
+          metaJson: {
+            txRef,
+            counterpartyUid: recipient.uid,
+            senderTier: sender.hierarchyTier,
+            recipientTier: recipient.hierarchyTier,
+            overrideUsed: policy.overrideUsed,
+            headOfficeOverrideUsed: dailyEval.headOfficeOverrideUsed,
+            dailyLimitApplied: dailyEval.dailyLimit,
+            overrideReason: policy.overrideUsed ? overrideReason : undefined,
+          },
         },
         {
           ledgerType: 'point_transfer',
@@ -902,10 +1029,17 @@ orgOperationsRouter.post('/points/transfer', requireAuth, async (req: AuthReques
           amount,
           previousBalance: nextRecipPts - amount,
           newBalance: nextRecipPts,
-          reason: `Received ${amount} pts from ${sender.displayName} (${sender.digitalCommNumber || sender.companyUserId}): ${note}`,
+          reason: `Received ${amount} pts from ${sender.displayName} (${sender.digitalCommNumber || sender.uid}): ${note}`,
           adminUid: sender.uid,
           status: 'verified',
-          metaJson: { txRef, counterpartyUid: sender.uid },
+          metaJson: {
+            txRef,
+            counterpartyUid: sender.uid,
+            senderTier: sender.hierarchyTier,
+            recipientTier: recipient.hierarchyTier,
+            overrideUsed: policy.overrideUsed,
+            headOfficeOverrideUsed: dailyEval.headOfficeOverrideUsed,
+          },
         },
       ]);
 
@@ -914,14 +1048,51 @@ orgOperationsRouter.post('/points/transfer', requireAuth, async (req: AuthReques
         amount,
         senderBalance: nextSenderPts,
         recipientName: recipient.displayName,
-        recipientDigitalNumber: recipient.digitalCommNumber || recipient.companyUserId,
+        recipientDigitalNumber: recipient.digitalCommNumber || recipient.uid,
+        overrideUsed: policy.overrideUsed,
+        headOfficeOverrideUsed: dailyEval.headOfficeOverrideUsed,
+        dailyLimit: dailyEval.dailyLimit,
+        remainingToday: dailyEval.remainingToday,
+        senderUid: sender.uid,
+        recipientUid: recipient.uid,
+        senderTier: sender.hierarchyTier,
+        recipientTier: recipient.hierarchyTier,
       };
     });
+
+    if (result.overrideUsed) {
+      await logPlatformAudit({
+        tenantId: 1,
+        actorUid: req.user!.uid,
+        actorEmail: req.user?.email,
+        actorRole: 'ROOT_OWNER',
+        eventType: 'GRADE_TRANSFER_ROOT_OVERRIDE',
+        resourceType: 'point_transfer',
+        resourceId: result.txRef,
+        summary: `ROOT_OWNER override approved for ${result.amount} pts transfer (${result.senderTier} -> ${result.recipientTier}): ${overrideReason}`,
+        metadata: {
+          txRef: result.txRef,
+          senderUid: result.senderUid,
+          recipientUid: result.recipientUid,
+          amount: result.amount,
+          senderBalanceAfter: result.senderBalance,
+          overrideReason,
+        },
+      });
+    }
 
     await storeIdempotencyRecord('points_transfer', senderUid, idempotencyKey, payloadHash, 201, result);
     res.status(201).json(result);
   } catch (err) {
     if (err instanceof Error) {
+      if (err.message.startsWith('POLICY_BLOCKED:')) {
+        const [, statusStr, code, ...msgParts] = err.message.split(':');
+        res.status(Number(statusStr) || 403).json({
+          error: msgParts.join(':'),
+          code,
+        });
+        return;
+      }
       if (err.message === 'INSUFFICIENT_POINTS') {
         res.status(409).json({
           error: 'আপনার পর্যাপ্ত উত্তোলনযোগ্য পয়েন্ট নেই।',
@@ -943,6 +1114,66 @@ orgOperationsRouter.post('/points/transfer', requireAuth, async (req: AuthReques
     }
     console.error('points/transfer error:', err);
     res.status(500).json({ error: 'পয়েন্ট ট্রান্সফার সম্পন্ন হয়নি।' });
+  }
+});
+
+orgOperationsRouter.get('/points/tier-limits', optionalAuth, async (_req, res) => {
+  try {
+    const policy = await getTierTransferPolicy();
+    const tiersWithLimits = HIERARCHY_TIERS.map((tier) => {
+      const calc = computeDailyLimitForTier(tier.key, policy);
+      return {
+        ...tier,
+        dailyLimit: calc.dailyLimit,
+        step: calc.step,
+        ruleDescription: calc.appliedFactorDescription,
+      };
+    });
+    res.json({
+      ok: true,
+      policy,
+      tiers: tiersWithLimits,
+      canonicalLevels: CANONICAL_HIERARCHY_LEVELS.map((t) => {
+        const calc = computeDailyLimitForTier(t.key, policy);
+        return { ...t, dailyLimit: calc.dailyLimit, step: calc.step, ruleDescription: calc.appliedFactorDescription };
+      }),
+      subTierMapping: HIERARCHY_SUB_TIER_MAP,
+    });
+  } catch (err) {
+    console.error('GET /points/tier-limits error:', err);
+    res.status(500).json({ ok: false, error: 'দৈনিক স্তর সীমা নীতি লোড করা যায়নি।' });
+  }
+});
+
+orgOperationsRouter.patch('/points/tier-limits', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    if (!isSuperAdminUser(req.user)) {
+      res.status(403).json({ ok: false, error: 'কেবল সুপার অ্যাডমিন / Root Owner দৈনিক ট্রান্সফার সীমা নির্ধারণ করতে পারবেন।' });
+      return;
+    }
+    const updated = await saveTierTransferPolicy(
+      {
+        customerBaselineDailyLimit:
+          req.body?.customerBaselineDailyLimit !== undefined ? Number(req.body.customerBaselineDailyLimit) : undefined,
+        headOfficeMaxDailyLimit:
+          req.body?.headOfficeMaxDailyLimit !== undefined ? Number(req.body.headOfficeMaxDailyLimit) : undefined,
+        multiplierMode: req.body?.multiplierMode,
+      },
+      req.user!.uid,
+    );
+    const tiersWithLimits = HIERARCHY_TIERS.map((tier) => {
+      const calc = computeDailyLimitForTier(tier.key, updated);
+      return {
+        ...tier,
+        dailyLimit: calc.dailyLimit,
+        step: calc.step,
+        ruleDescription: calc.appliedFactorDescription,
+      };
+    });
+    res.json({ ok: true, policy: updated, tiers: tiersWithLimits });
+  } catch (err) {
+    console.error('PATCH /points/tier-limits error:', err);
+    res.status(500).json({ ok: false, error: 'দৈনিক ট্রান্সফার সীমা নীতি আপডেট করা যায়নি।' });
   }
 });
 
@@ -1176,6 +1407,8 @@ orgOperationsRouter.get('/hierarchy/meta', optionalAuth, async (req: AuthRequest
 
     res.json({
       tiers: HIERARCHY_TIERS,
+      canonicalLevels: CANONICAL_HIERARCHY_LEVELS,
+      subTierMapping: HIERARCHY_SUB_TIER_MAP,
       allowMultiRoleGlobal: sec?.allowMultiRoleGlobal ?? false,
       restrictPublicContactSearch: sec?.restrictPublicContactSearch ?? false,
       myOrgProfile,
@@ -1235,6 +1468,8 @@ orgOperationsRouter.post('/hierarchy/apply', requireAuth, async (req: AuthReques
           depotCode: String(targetGeo.depotCode || '').trim().slice(0, 40),
           district: String(targetGeo.district || '').trim().slice(0, 60),
           thana: String(targetGeo.thana || '').trim().slice(0, 60),
+          union: String(targetGeo.union || '').trim().slice(0, 60),
+          ward: String(targetGeo.ward || '').trim().slice(0, 60),
           village: String(targetGeo.village || '').trim().slice(0, 60),
         },
         justification,
@@ -1474,6 +1709,8 @@ orgOperationsRouter.post('/admin/hierarchy/assign', requireAuth, async (req: Aut
           depotCode: String(geoScope.depotCode || '').trim().slice(0, 40),
           district: String(geoScope.district || '').trim().slice(0, 60),
           thana: String(geoScope.thana || '').trim().slice(0, 60),
+          union: String(geoScope.union || '').trim().slice(0, 60),
+          ward: String(geoScope.ward || '').trim().slice(0, 60),
           village: String(geoScope.village || '').trim().slice(0, 60),
           supervisorUid: String(geoScope.supervisorUid || '').trim().slice(0, 80),
           dealerUid: String(geoScope.dealerUid || '').trim().slice(0, 80),
@@ -1668,8 +1905,35 @@ orgOperationsRouter.get('/directory/members', requireAuth, async (req: AuthReque
 });
 
 // ==================== PART G: DUPLICATE ACCOUNT PREVENTION & ACCOUNT RECOVERY ====================
+const recoveryAttemptsByIp = new Map<string, number[]>();
+const RECOVERY_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000; // 10 minutes
+const RECOVERY_MAX_ATTEMPTS = 5;
+
+function checkRecoveryRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const history = recoveryAttemptsByIp.get(ip) || [];
+  const valid = history.filter((ts) => now - ts < RECOVERY_RATE_LIMIT_WINDOW_MS);
+  if (valid.length >= RECOVERY_MAX_ATTEMPTS) {
+    recoveryAttemptsByIp.set(ip, valid);
+    return false;
+  }
+  valid.push(now);
+  recoveryAttemptsByIp.set(ip, valid);
+  return true;
+}
+
 orgOperationsRouter.post('/accounts/recover', optionalAuth, async (req: AuthRequest, res) => {
   try {
+    const clientIp = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim().slice(0, 64) || 'unknown';
+    if (!checkRecoveryRateLimit(clientIp)) {
+      res.status(429).json({
+        ok: false,
+        code: 'TOO_MANY_REQUESTS',
+        error: 'অত্যধিক চেষ্টার কারণে অ্যাকাউন্ট রিকভারি সাময়িকভাবে স্থগিত। ১০ মিনিট পর পুনরায় চেষ্টা করুন।',
+      });
+      return;
+    }
+
     const nidRaw = String(req.body?.nidNumber || '');
     const email = String(req.body?.email || '').trim().toLowerCase().slice(0, 120);
     const phone = String(req.body?.phone || '').trim().slice(0, 30);
@@ -1678,7 +1942,7 @@ orgOperationsRouter.post('/accounts/recover', optionalAuth, async (req: AuthRequ
 
     const hashedNid = computeNidHash(nidRaw);
     if (!hashedNid && !email && !companyUserId) {
-      res.status(400).json({ error: 'পুরোনো অ্যাকাউন্ট খুঁজতে জাতীয় পরিচয়পত্র (NID), ইমেইল অথবা কোম্পানি ইউজার আইডি দিন।' });
+      res.status(400).json({ ok: false, error: 'পুরোনো অ্যাকাউন্ট খুঁজতে জাতীয় পরিচয়পত্র (NID), ইমেইল অথবা কোম্পানি ইউজার আইডি দিন।' });
       return;
     }
 
@@ -1701,12 +1965,12 @@ orgOperationsRouter.post('/accounts/recover', optionalAuth, async (req: AuthRequ
       .limit(1);
 
     if (!matched) {
-      res.status(404).json({ error: 'প্রদত্ত তথ্যে কোনো বিদ্যমান অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।' });
+      res.status(404).json({ ok: false, error: 'প্রদত্ত তথ্যে কোনো বিদ্যমান অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।' });
       return;
     }
 
     const recoveryCode = `REC-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
-    const [created] = await db
+    await db
       .insert(accountRecoveryRequests)
       .values({
         tenantId: 1,
@@ -1718,22 +1982,17 @@ orgOperationsRouter.post('/accounts/recover', optionalAuth, async (req: AuthRequ
         nidHash: hashedNid,
         reason,
         status: 'pending',
-      })
-      .returning();
+      });
 
+    // Zero-Enumeration Privacy: Strictly return only confirmation and recoveryCode
     res.status(201).json({
-      recoveryRequest: created,
-      matchedAccount: {
-        companyUserId: matched.companyUserId,
-        digitalCommNumber: matched.digitalCommNumber,
-        kycStatus: matched.kycStatus,
-        hierarchyTier: matched.hierarchyTier,
-      },
-      message: 'আপনার বিদ্যমান অ্যাকাউন্টের সাথে সংযোগ পুনরুদ্ধারের অনুরোধ জমা হয়েছে। নতুন ডুপ্লিকেট অ্যাকাউন্ট তৈরি করা হয়নি এবং পূর্বের পয়েন্ট ও আইডি অক্ষত রয়েছে।',
+      ok: true,
+      recoveryCode,
+      message: 'আপনার বিদ্যমান অ্যাকাউন্টের সাথে সংযোগ পুনরুদ্ধারের অনুরোধ সফলভাবে জমা হয়েছে। অ্যাকাউন্টটি রিভিউ করা হচ্ছে।',
     });
   } catch (err) {
     console.error('POST /accounts/recover error:', err);
-    res.status(500).json({ error: 'অ্যাকাউন্ট পুনরুদ্ধারের অনুরোধ জমা দেওয়া যায়নি।' });
+    res.status(500).json({ ok: false, error: 'অ্যাকাউন্ট পুনরুদ্ধারের অনুরোধ জমা দেওয়া যায়নি।' });
   }
 });
 
@@ -1984,6 +2243,195 @@ orgOperationsRouter.post('/admin/accounts/create', requireAuth, async (req: Auth
     }
     console.error('POST /admin/accounts/create error:', err);
     res.status(500).json({ error: 'অ্যাকাউন্ট তৈরি করা যায়নি।' });
+  }
+});
+
+// ==================== PART H: TWO-PATH ACCOUNT OPENING (STANDARD + ASSISTED SIGNUP) ====================
+orgOperationsRouter.get('/accounts/signup-policy', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    const policy = await getAccountSignupPolicy();
+    const suggestedCard4x4 = formatCard4x4(generateCustomer16DigitCard(`preview-${Date.now()}`));
+
+    let myContext: {
+      uid: string;
+      displayCard4x4: string | null;
+      referralCode: string;
+      mustChangePassword: boolean;
+    } | null = null;
+
+    if (req.user?.uid) {
+      const [u] = await db
+        .select({ uid: users.uid, digitalCommNumber: users.digitalCommNumber })
+        .from(users)
+        .where(eq(users.uid, req.user.uid))
+        .limit(1);
+      if (u) {
+        const [mustChange, assignedCard] = await Promise.all([
+          isUserMustChangePassword(u.uid),
+          findGradePoolCardByUid(u.uid),
+        ]);
+        const cleanCommDigits = String(u.digitalCommNumber || '').replace(/[\s-]/g, '');
+        const resolvedDisplayRef =
+          assignedCard?.displayCard4x4 ||
+          (/^\d{16}$/.test(cleanCommDigits) ? formatCard4x4(cleanCommDigits) : '') ||
+          u.uid;
+        myContext = {
+          uid: u.uid,
+          displayCard4x4: assignedCard?.displayCard4x4 || (/^\d{16}$/.test(cleanCommDigits) ? formatCard4x4(cleanCommDigits) : null),
+          referralCode: resolvedDisplayRef,
+          mustChangePassword: mustChange,
+        };
+      }
+    }
+
+    res.json({
+      ok: true,
+      policy,
+      suggestedCard4x4,
+      myContext,
+    });
+  } catch (err) {
+    console.error('GET /accounts/signup-policy error:', err);
+    res.status(500).json({ ok: false, error: 'সাইনআপ নীতি লোড করা যায়নি।' });
+  }
+});
+
+orgOperationsRouter.patch('/accounts/signup-policy', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    if (!isSuperAdminUser(req.user)) {
+      res.status(403).json({ ok: false, error: 'কেবল সুপার অ্যাডমিন / Root Owner সাইনআপ সেটিংস পরিবর্তন করতে পারবেন।' });
+      return;
+    }
+    const updated = await saveAccountSignupPolicy(
+      {
+        assistedSignupEnabled:
+          typeof req.body?.assistedSignupEnabled === 'boolean' ? req.body.assistedSignupEnabled : undefined,
+        signupBonusEnabled:
+          typeof req.body?.signupBonusEnabled === 'boolean' ? req.body.signupBonusEnabled : undefined,
+        signupBonusPoints:
+          req.body?.signupBonusPoints !== undefined ? Number(req.body.signupBonusPoints) : undefined,
+      },
+      req.user!.uid,
+    );
+
+    await logPlatformAudit({
+      tenantId: 1,
+      actorUid: req.user!.uid,
+      actorEmail: req.user?.email,
+      actorRole: 'ROOT_OWNER',
+      eventType: 'SIGNUP_POLICY_UPDATED',
+      resourceType: 'account_signup_policy',
+      resourceId: 'sys.account_signup_policy',
+      summary: `সাইনআপ নীতি আপডেট: Assisted=${updated.assistedSignupEnabled}, Bonus=${updated.signupBonusEnabled} (${updated.signupBonusPoints} pts)`,
+      metadata: { ...updated },
+    });
+
+    res.json({ ok: true, policy: updated });
+  } catch (err) {
+    console.error('PATCH /accounts/signup-policy error:', err);
+    res.status(500).json({ ok: false, error: 'সাইনআপ সেটিংস আপডেট করা যায়নি।' });
+  }
+});
+
+orgOperationsRouter.post('/accounts/signup', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    const clientIp = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim().slice(0, 64) || 'unknown';
+    if (!checkRecoveryRateLimit(`signup:${clientIp}`)) {
+      res.status(429).json({
+        ok: false,
+        code: 'TOO_MANY_REQUESTS',
+        error: 'অত্যধিক সাইনআপ অনুরোধের কারণে সাময়িকভাবে স্থগিত। কিছুক্ষণ পর চেষ্টা করুন।',
+      });
+      return;
+    }
+
+    const idempotencyKey = sanitizeIdempotencyKey(req.headers['idempotency-key'] || req.body?.idempotencyKey);
+    const result = await createPrachinAccount({
+      signupType: 'standard',
+      firebaseUid: req.user?.uid,
+      displayName: String(req.body?.displayName || ''),
+      phone: String(req.body?.phone || ''),
+      email: req.user?.email || (req.body?.email ? String(req.body.email) : undefined),
+      password: req.body?.password ? String(req.body.password) : undefined,
+      referralId: String(req.body?.referralId || ''),
+      idempotencyKey: idempotencyKey || undefined,
+    });
+
+    if (!result.ok) {
+      res.status(result.status).json(result);
+      return;
+    }
+    res.status(201).json(result);
+  } catch (err) {
+    console.error('POST /accounts/signup error:', err);
+    res.status(500).json({ ok: false, error: 'সাধারণ সাইনআপ সম্পন্ন করা যায়নি।' });
+  }
+});
+
+orgOperationsRouter.post('/accounts/assisted-signup', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const creatorUid = req.user!.uid;
+    const [creator] = await db
+      .select({ uid: users.uid, companyUserId: users.companyUserId })
+      .from(users)
+      .where(eq(users.uid, creatorUid))
+      .limit(1);
+
+    const autoReferralId = creator?.companyUserId || creatorUid;
+    const idempotencyKey = sanitizeIdempotencyKey(req.headers['idempotency-key'] || req.body?.idempotencyKey);
+
+    const result = await createPrachinAccount({
+      signupType: 'assisted',
+      firebaseUid: req.body?.newUserFirebaseUid ? String(req.body.newUserFirebaseUid).trim() : undefined,
+      displayName: String(req.body?.displayName || ''),
+      phone: String(req.body?.phone || ''),
+      email: req.body?.email ? String(req.body.email) : undefined,
+      password: req.body?.password ? String(req.body.password) : undefined,
+      useTempPassword: Boolean(req.body?.useTempPassword),
+      referralId: autoReferralId, // Always locked to logged-in agent/member's own referral ID
+      createdByUid: creatorUid,
+      createdByCompanyUserId: creator?.companyUserId || '',
+      idempotencyKey: idempotencyKey || undefined,
+    });
+
+    if (!result.ok) {
+      res.status(result.status).json(result);
+      return;
+    }
+
+    // Strict Session Isolation: NEVER emit tokens or passwords in assisted-signup response
+    res.status(201).json(result);
+  } catch (err) {
+    console.error('POST /accounts/assisted-signup error:', err);
+    res.status(500).json({ ok: false, error: 'অ্যাসিস্টেড সাইনআপ সম্পন্ন করা যায়নি।' });
+  }
+});
+
+orgOperationsRouter.post('/accounts/complete-password-change', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const uid = req.user!.uid;
+    const updated = await markUserPasswordChanged(uid);
+
+    await logPlatformAudit({
+      tenantId: 1,
+      actorUid: uid,
+      actorEmail: req.user?.email,
+      actorRole: 'member',
+      eventType: 'PASSWORD_CHANGE_COMPLETED',
+      resourceType: 'user_account',
+      resourceId: uid,
+      summary: `প্রথম লগইনে সাময়িক পাসওয়ার্ড পরিবর্তন সম্পন্ন (mustChangePassword আনলক)।`,
+      metadata: { uid, passwordChangedAt: updated?.passwordChangedAt },
+    });
+
+    res.json({
+      ok: true,
+      mustChangePassword: false,
+      message: 'পাসওয়ার্ড নিরাপদে আপডেট হয়েছে। বড় ট্রান্সফার ও ক্যাশ-আউট সুবিধা আনলক করা হয়েছে।',
+    });
+  } catch (err) {
+    console.error('POST /accounts/complete-password-change error:', err);
+    res.status(500).json({ ok: false, error: 'পাসওয়ার্ড পরিবর্তনের স্থিতি আপডেট করা যায়নি।' });
   }
 });
 
