@@ -207,6 +207,8 @@ export const KV_KEYS = {
   COMPANY_PENDING_APPROVALS: 'sys.company_pending_approvals',
   EMERGENCY_FINANCIAL_FREEZE: 'sys.emergency_financial_freeze',
   UI_3D_CONFIG: 'sys.ui_3d_config',
+  ROLE_OTP_POLICIES: 'sys.role_otp_policies',
+  SUPER_ADMIN_ROOMS: 'sys.super_admin_rooms',
 } as const;
 
 export const DEFAULT_STORAGE_CONTROLS: StorageControlsConfig = {
