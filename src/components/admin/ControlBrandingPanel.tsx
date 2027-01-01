@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Box,
   Check,
   CheckCircle2,
   Cross,
@@ -14,7 +15,7 @@ import {
 } from 'lucide-react';
 import { optionalAuthFetch } from '../../lib/firebase.ts';
 import { PRACHIN_THEME_PRESETS, resolveBrandingColors } from '../../lib/themePresets.ts';
-import type { BrandingConfigDTO, BrandingVersionDTO, FeatureFlagDTO } from './adminTypes.ts';
+import type { BrandingConfigDTO, BrandingVersionDTO, FeatureFlagDTO, Ui3dConfigDTO } from './adminTypes.ts';
 
 interface SecurityState {
   adminSubdomain: string;
@@ -46,10 +47,20 @@ export function ControlBrandingPanel({
   const [versions, setVersions] = useState<BrandingVersionDTO[]>([]);
   const [changeNote, setChangeNote] = useState('');
   const [security, setSecurity] = useState<SecurityState | null>(null);
+  const [secPin, setSecPin] = useState('');
+  const [secChangeReqId, setSecChangeReqId] = useState('');
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [tests, setTests] = useState<TestResult | null>(null);
   const [uploadingField, setUploadingField] = useState<string>('');
   const [savingBranding, setSavingBranding] = useState(false);
+  const [ui3d, setUi3d] = useState<Ui3dConfigDTO>({
+    enabled: false,
+    intensity: 'medium',
+    applyToServiceIcons: true,
+    applyToCards: true,
+    applyToHero: true,
+  });
+  const [savingUi3d, setSavingUi3d] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const logoInputRef = useRef<HTMLInputElement | null>(null);
@@ -61,14 +72,28 @@ export function ControlBrandingPanel({
     setErr('');
     try {
       if (mode === 'features') {
-        const res = await optionalAuthFetch('/api/platform/features');
+        const [res, ui3dRes] = await Promise.all([
+          optionalAuthFetch('/api/platform/features'),
+          optionalAuthFetch('/api/platform/admin/ui-3d-config').catch(() => null),
+        ]);
         const d = await res.json();
         setFeatures(d.features || []);
+        if (ui3dRes?.ok) {
+          const u = await ui3dRes.json();
+          if (u?.config) setUi3d(u.config as Ui3dConfigDTO);
+        }
       } else if (mode === 'branding') {
-        const res = await optionalAuthFetch('/api/platform/branding');
+        const [res, ui3dRes] = await Promise.all([
+          optionalAuthFetch('/api/platform/branding'),
+          optionalAuthFetch('/api/platform/admin/ui-3d-config').catch(() => null),
+        ]);
         const d = await res.json();
         setBranding(d.active || null);
         setVersions(d.versions || []);
+        if (ui3dRes?.ok) {
+          const u = await ui3dRes.json();
+          if (u?.config) setUi3d(u.config as Ui3dConfigDTO);
+        }
       } else {
         const res = await optionalAuthFetch('/api/platform/security');
         const d = await res.json();
@@ -76,6 +101,33 @@ export function ControlBrandingPanel({
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'লোড ব্যর্থ');
+    }
+  };
+
+  const handleSaveUi3d = async (nextPatch: Partial<Ui3dConfigDTO>) => {
+    const merged: Ui3dConfigDTO = { ...ui3d, ...nextPatch };
+    setUi3d(merged);
+    setSavingUi3d(true);
+    setErr('');
+    setMsg('');
+    try {
+      const res = await optionalAuthFetch('/api/platform/admin/ui-3d-config', {
+        method: 'PUT',
+        body: JSON.stringify(merged),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        setErr(d.error || '৩ডি সেটিংস সংরক্ষণ ব্যর্থ হয়েছে।');
+        return;
+      }
+      if (d.config) setUi3d(d.config as Ui3dConfigDTO);
+      setMsg(
+        `৩ডি (3D) ইন্টারফেস মোড এখন ${merged.enabled ? 'চালু (ON)' : 'বন্ধ (OFF — ফ্ল্যাট বিকাশ স্টাইল)'} হিসেবে সংরক্ষিত হয়েছে।`,
+      );
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : '৩ডি সেটিংস আপডেট ব্যর্থ');
+    } finally {
+      setSavingUi3d(false);
     }
   };
 
@@ -205,19 +257,43 @@ export function ControlBrandingPanel({
     await loadData();
   };
 
+  const handleRequestSecurityChange = async (setupMfa = false) => {
+    if (!security) return;
+    setErr('');
+    setMsg('');
+    const res = await optionalAuthFetch('/api/platform/admin/security-change-requests', {
+      method: 'POST',
+      body: JSON.stringify({
+        changeType: 'security_policy',
+        pin: secPin,
+        payload: { ...security, setupMfa },
+        reason: setupMfa ? 'MFA / TOTP setup request' : 'Super Admin portal security update',
+      }),
+    });
+    const d = await res.json();
+    if (!res.ok) return setErr(d.error || 'ডুয়াল-কন্ট্রোল অনুরোধ তৈরি ব্যর্থ');
+    setSecChangeReqId(d.request?.requestCode || '');
+    setMsg(`অনুরোধ (${d.request?.requestCode}) তৈরি হয়েছে — স্বাধীন ২য় অনুমোদনকারী ও Cooling-Off শেষে সেটিংস কার্যকর করতে পারবেন।`);
+  };
+
   const handleSaveSecurity = async (setupMfa = false) => {
     if (!security) return;
     setErr('');
     setMsg('');
     const res = await optionalAuthFetch('/api/platform/security', {
       method: 'PUT',
-      body: JSON.stringify({ ...security, setupMfa }),
+      body: JSON.stringify({
+        ...security,
+        setupMfa,
+        pin: secPin,
+        changeRequestId: secChangeReqId.trim(),
+      }),
     });
     const d = await res.json();
     if (!res.ok) return setErr(d.error || 'সিকিউরিটি সেভ ব্যর্থ');
     setSecurity(d.settings);
     if (Array.isArray(d.recoveryCodes)) setRecoveryCodes(d.recoveryCodes);
-    setMsg(setupMfa ? 'MFA / TOTP সিক্রেট ও রিকভারি কোড তৈরি হয়েছে (সুরক্ষিতভাবে সংরক্ষণ করুন)।' : 'সিকিউরিটি সেটিংস সেভ হয়েছে।');
+    setMsg(setupMfa ? 'MFA / TOTP সিক্রেট ও রিকভারি কোড তৈরি হয়েছে (সুরক্ষিতভাবে সংরক্ষণ করুন)।' : 'ডুয়াল-কন্ট্রোল অনুমোদন সহ সিকিউরিটি সেটিংস সেভ হয়েছে।');
   };
 
   const handleRunTests = async () => {
@@ -228,13 +304,102 @@ export function ControlBrandingPanel({
 
   const previewColors = resolveBrandingColors(branding);
 
+  const renderUi3dControlCard = () => (
+    <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4 shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <div
+            className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 text-white"
+            style={{ backgroundColor: previewColors.primary }}
+          >
+            <Box className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="text-sm font-bold text-slate-900">
+              ৩ডি (3D) ইন্টারফেস কন্ট্রোল (Super Admin Exclusive)
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              সুপার অ্যাডমিন এখান থেকে ৩ডি ভিজ্যুয়াল ইফেক্ট চালু বা বন্ধ করতে পারবেন। বন্ধ থাকলে সবকিছু ক্লিন ফ্ল্যাট বিকাশ স্টাইলে দেখাবে।
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          disabled={savingUi3d}
+          onClick={() => void handleSaveUi3d({ enabled: !ui3d.enabled })}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors shrink-0 ${
+            ui3d.enabled
+              ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+              : 'bg-slate-200 hover:bg-slate-300 text-slate-800'
+          }`}
+        >
+          {savingUi3d ? 'সংরক্ষণ হচ্ছে...' : ui3d.enabled ? '3D চালু আছে (ON)' : '3D বন্ধ আছে (OFF)'}
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1 text-xs">
+        <label className="space-y-1">
+          <span className="font-semibold text-slate-600 block">৩ডি গভীরতার মাত্রা</span>
+          <select
+            value={ui3d.intensity}
+            disabled={savingUi3d}
+            onChange={(e) =>
+              void handleSaveUi3d({
+                intensity: e.target.value as 'subtle' | 'medium' | 'bold',
+              })
+            }
+            className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-semibold"
+          >
+            <option value="subtle">হালকা (Subtle)</option>
+            <option value="medium">মাঝারি (Medium)</option>
+            <option value="bold">গভীর (Bold 3D)</option>
+          </select>
+        </label>
+
+        <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 px-3 py-2 cursor-pointer hover:bg-slate-50">
+          <input
+            type="checkbox"
+            checked={ui3d.applyToServiceIcons}
+            disabled={savingUi3d}
+            onChange={(e) => void handleSaveUi3d({ applyToServiceIcons: e.target.checked })}
+            className="w-4 h-4 accent-[#e0146e]"
+          />
+          <span className="font-semibold text-slate-700">সার্ভিস আইকন 3D</span>
+        </label>
+
+        <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 px-3 py-2 cursor-pointer hover:bg-slate-50">
+          <input
+            type="checkbox"
+            checked={ui3d.applyToCards}
+            disabled={savingUi3d}
+            onChange={(e) => void handleSaveUi3d({ applyToCards: e.target.checked })}
+            className="w-4 h-4 accent-[#e0146e]"
+          />
+          <span className="font-semibold text-slate-700">কার্ড ও বাটন 3D</span>
+        </label>
+
+        <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 px-3 py-2 cursor-pointer hover:bg-slate-50">
+          <input
+            type="checkbox"
+            checked={ui3d.applyToHero}
+            disabled={savingUi3d}
+            onChange={(e) => void handleSaveUi3d({ applyToHero: e.target.checked })}
+            className="w-4 h-4 accent-[#e0146e]"
+          />
+          <span className="font-semibold text-slate-700">হিরো ও হেডার 3D</span>
+        </label>
+      </div>
+    </div>
+  );
+
   return (
     <div className="space-y-5">
       {msg && <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-semibold text-emerald-900">{msg}</div>}
       {err && <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-2.5 text-xs font-semibold text-rose-900">{err}</div>}
 
       {mode === 'features' && (
-        <div className="space-y-3">
+        <div className="space-y-4">
+          {renderUi3dControlCard()}
           <div className="bg-white rounded-2xl border border-slate-200 p-4 text-xs text-slate-600">
             গ্লোবাল ফিচার কন্ট্রোল সেন্টার: যেকোনো মডিউল বন্ধ বা রক্ষণাবেক্ষণ মোডে নিলেও কোনো গ্রাহক/আর্থিক ডেটা মুছে ফেলা হয় না।
           </div>
@@ -269,7 +434,9 @@ export function ControlBrandingPanel({
       )}
 
       {mode === 'branding' && branding && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="space-y-5">
+          {renderUi3dControlCard()}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 space-y-5 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-bold text-slate-900">
@@ -685,6 +852,7 @@ export function ControlBrandingPanel({
             </div>
           </div>
         </div>
+        </div>
       )}
 
       {mode === 'security' && security && (
@@ -710,11 +878,20 @@ export function ControlBrandingPanel({
                 <span className="font-semibold text-slate-600">রক্ষণাবেক্ষণ ব্যানার (ঐচ্ছিক)</span>
                 <input value={security.maintenanceBanner} onChange={(e) => setSecurity({ ...security, maintenanceBanner: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
               </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">মাস্টার সিকিউরিটি পিন (PIN)</span>
+                <input type="password" value={secPin} onChange={(e) => setSecPin(e.target.value)} placeholder="নিরাপত্তা পিন দিন" className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">অনুমোদিত Change Request ID</span>
+                <input value={secChangeReqId} onChange={(e) => setSecChangeReqId(e.target.value)} placeholder="SCR-..." className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" />
+              </label>
             </div>
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => handleSaveSecurity(false)} className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">সেটিংস সেভ করুন</button>
-              <button type="button" onClick={() => handleSaveSecurity(true)} className="px-4 py-2 rounded-xl bg-[#0F766E] text-white text-xs font-bold inline-flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4" /> MFA / TOTP ও রিকভারি কোড জেনারেট করুন
+              <button type="button" onClick={() => handleRequestSecurityChange(false)} className="px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold">ডুয়াল-কন্ট্রোল অনুরোধ জমা দিন</button>
+              <button type="button" onClick={() => handleSaveSecurity(false)} className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">অনুমোদিত পরিবর্তন কার্যকর করুন</button>
+              <button type="button" onClick={() => handleRequestSecurityChange(true)} className="px-4 py-2 rounded-xl bg-[#0F766E] text-white text-xs font-bold inline-flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4" /> MFA অনুরোধ তৈরি করুন
               </button>
             </div>
             {recoveryCodes.length > 0 && (

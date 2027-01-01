@@ -687,4 +687,30 @@ export const smartFamilyCards = pgTable('smart_family_cards', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
-
+// 32. Sensitive Super Admin Configuration Change Requests (Dual-Control + Cooling-Off + Single-Use Execution)
+export const securityConfigChangeRequests = pgTable('security_config_change_requests', {
+  id: serial('id').primaryKey(),
+  tenantId: integer('tenant_id').notNull().default(1),
+  requestCode: text('request_code').notNull().unique(),
+  changeType: text('change_type').notNull(), // tier_limits | points_rate | security_policy | emergency_unfreeze | kill_switch
+  targetEndpoint: text('target_endpoint').notNull(),
+  payloadJson: jsonb('payload_json').$type<Record<string, unknown>>().default({}).notNull(),
+  payloadHash: text('payload_hash').notNull(),
+  reason: text('reason').notNull().default(''),
+  requesterUid: text('requester_uid').notNull(),
+  requesterEmail: text('requester_email').notNull().default(''),
+  requesterFingerprint: text('requester_fingerprint').notNull().default(''),
+  approverUid: text('approver_uid').notNull().default(''),
+  approverEmail: text('approver_email').notNull().default(''),
+  approverFingerprint: text('approver_fingerprint').notNull().default(''),
+  status: text('status').notNull().default('pending'), // pending | approved | rejected | cancelled | executed
+  coolingOffSeconds: integer('cooling_off_seconds').notNull().default(60),
+  coolingOffUntil: timestamp('cooling_off_until'),
+  approvedAt: timestamp('approved_at'),
+  rejectedReason: text('rejected_reason').notNull().default(''),
+  executedByUid: text('executed_by_uid').notNull().default(''),
+  executedAt: timestamp('executed_at'),
+  expiresAt: timestamp('expires_at').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});

@@ -68,13 +68,59 @@ export async function debitCompanyTreasury(points: number, actorUid: string): Pr
     const cur = await getCompanyTreasury();
     return { ok: true, remaining: cur.balancePoints };
   }
-  const cur = await getCompanyTreasury();
-  if (cur.balancePoints < clean) {
-    return { ok: false, remaining: cur.balancePoints };
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      `INSERT INTO dynamic_content_items (tenant_id, content_key, category, label, value_text, value_type, editable, updated_by_uid)
+       VALUES (1, $1, 'system_kv', 'Company Central Treasury Vault', $2, 'json', false, $3)
+       ON CONFLICT (content_key) DO NOTHING`,
+      [KV_KEYS.COMPANY_TREASURY, JSON.stringify(DEFAULT_TREASURY_STATE), actorUid],
+    );
+    const rowRes = await client.query(
+      `SELECT value_text FROM dynamic_content_items WHERE content_key = $1 FOR UPDATE`,
+      [KV_KEYS.COMPANY_TREASURY],
+    );
+    let current = { ...DEFAULT_TREASURY_STATE };
+    if (rowRes.rows.length > 0 && rowRes.rows[0].value_text) {
+      try {
+        const parsed = JSON.parse(String(rowRes.rows[0].value_text));
+        if (parsed && typeof parsed === 'object') {
+          current = { ...DEFAULT_TREASURY_STATE, ...parsed };
+        }
+      } catch {
+        // fallback to default state
+      }
+    }
+
+    if (current.balancePoints < clean) {
+      await client.query('ROLLBACK');
+      return { ok: false, remaining: current.balancePoints };
+    }
+
+    const nextBalance = current.balancePoints - clean;
+    const nextState: CompanyTreasuryState = {
+      ...current,
+      balancePoints: nextBalance,
+      updatedAt: new Date().toISOString(),
+      updatedByUid: actorUid,
+    };
+
+    const jsonText = JSON.stringify(nextState);
+    await client.query(
+      `UPDATE dynamic_content_items SET value_text = $1, updated_by_uid = $2, updated_at = NOW() WHERE content_key = $3`,
+      [jsonText, actorUid, KV_KEYS.COMPANY_TREASURY],
+    );
+
+    await client.query('COMMIT');
+    return { ok: true, remaining: nextBalance };
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
   }
-  const nextBalance = cur.balancePoints - clean;
-  const updated = await saveCompanyTreasury({ balancePoints: nextBalance }, actorUid);
-  return { ok: true, remaining: updated.balancePoints };
 }
 
 export async function creditCompanyTreasury(points: number, actorUid: string): Promise<number> {
@@ -83,10 +129,54 @@ export async function creditCompanyTreasury(points: number, actorUid: string): P
     const cur = await getCompanyTreasury();
     return cur.balancePoints;
   }
-  const cur = await getCompanyTreasury();
-  const nextBalance = cur.balancePoints + clean;
-  const updated = await saveCompanyTreasury({ balancePoints: nextBalance }, actorUid);
-  return updated.balancePoints;
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      `INSERT INTO dynamic_content_items (tenant_id, content_key, category, label, value_text, value_type, editable, updated_by_uid)
+       VALUES (1, $1, 'system_kv', 'Company Central Treasury Vault', $2, 'json', false, $3)
+       ON CONFLICT (content_key) DO NOTHING`,
+      [KV_KEYS.COMPANY_TREASURY, JSON.stringify(DEFAULT_TREASURY_STATE), actorUid],
+    );
+    const rowRes = await client.query(
+      `SELECT value_text FROM dynamic_content_items WHERE content_key = $1 FOR UPDATE`,
+      [KV_KEYS.COMPANY_TREASURY],
+    );
+    let current = { ...DEFAULT_TREASURY_STATE };
+    if (rowRes.rows.length > 0 && rowRes.rows[0].value_text) {
+      try {
+        const parsed = JSON.parse(String(rowRes.rows[0].value_text));
+        if (parsed && typeof parsed === 'object') {
+          current = { ...DEFAULT_TREASURY_STATE, ...parsed };
+        }
+      } catch {
+        // fallback to default state
+      }
+    }
+
+    const nextBalance = current.balancePoints + clean;
+    const nextState: CompanyTreasuryState = {
+      ...current,
+      balancePoints: nextBalance,
+      updatedAt: new Date().toISOString(),
+      updatedByUid: actorUid,
+    };
+
+    const jsonText = JSON.stringify(nextState);
+    await client.query(
+      `UPDATE dynamic_content_items SET value_text = $1, updated_by_uid = $2, updated_at = NOW() WHERE content_key = $3`,
+      [jsonText, actorUid, KV_KEYS.COMPANY_TREASURY],
+    );
+
+    await client.query('COMMIT');
+    return nextBalance;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 export interface SmartFamilyCardEntry {

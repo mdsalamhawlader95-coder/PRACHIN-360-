@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Archive,
   ArrowRight,
   Bell,
   Bot,
@@ -30,6 +31,7 @@ import {
   Route,
   Search,
   Shield,
+  ShieldAlert,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
@@ -62,6 +64,8 @@ import { OrgHierarchyAdminPanel } from './OrgHierarchyAdminPanel.tsx';
 import { GlobalContentEditorPanel } from './GlobalContentEditorPanel.tsx';
 import { UnitAdminHubPanel } from './UnitAdminHubPanel.tsx';
 import { PrachinConnectAdminPanel } from './PrachinConnectAdminPanel.tsx';
+import { CompanyStorageArchivePanel } from './CompanyStorageArchivePanel.tsx';
+import { CompanyFinancialSecurityPanel } from './CompanyFinancialSecurityPanel.tsx';
 import {
   VendorControlCrmPanel,
   type CrmUserRow,
@@ -101,7 +105,9 @@ type SectionId =
   | 'unit_hub'
   | 'recycle_bin'
   | 'audit_logs'
-  | 'prachin_connect';
+  | 'prachin_connect'
+  | 'company_storage'
+  | 'company_financial_security';
 
 type MainTabId =
   | 'overview'
@@ -119,7 +125,9 @@ type MainTabId =
   | 'security'
   | 'recycle_bin'
   | 'audit_logs'
-  | 'prachin_connect';
+  | 'prachin_connect'
+  | 'company_storage'
+  | 'company_financial_security';
 
 type InventorySubTab = 'inventory' | 'media' | 'landing_pages' | 'sliders';
 type FinanceSubTab = 'ledgers' | 'points_treasury' | 'wallet' | 'referrals' | 'withdrawals' | 'payroll';
@@ -180,6 +188,7 @@ const NAV_GROUPS: Array<{
     title: 'ফাইন্যান্স ও ভেন্ডর',
     items: [
       { id: 'finance', label: 'ফাইন্যান্স ও লেজার', icon: Wallet, iconClass: 'text-emerald-400' },
+      { id: 'company_financial_security', label: 'আর্থিক নিরাপত্তা ও অ্যান্টি-থেফট', icon: ShieldAlert, iconClass: 'text-rose-400' },
       { id: 'rentals', label: 'উদ্যোক্তা / মাল্টি-টেন্যান্ট', icon: Building2, iconClass: 'text-purple-400' },
     ],
   },
@@ -197,6 +206,7 @@ const NAV_GROUPS: Array<{
       { id: 'recycle_bin', label: 'রিসাইকেল বিন (৩০ দিন)', icon: RotateCcw, iconClass: 'text-rose-300' },
       { id: 'audit_logs', label: 'অডিট লগ', icon: History, iconClass: 'text-slate-400' },
       { id: 'prachin_connect', label: 'Prachin Connect ও রিংটোন', icon: MessageSquare, iconClass: 'text-emerald-400' },
+      { id: 'company_storage', label: 'কোম্পানির স্টোরেজ ও আর্কাইভ', icon: Archive, iconClass: 'text-amber-500' },
     ],
   },
 ];
@@ -211,6 +221,7 @@ const TAB_TITLES: Record<MainTabId, string> = {
   orders: 'অর্ডার ও কুরিয়ার',
   inventory: 'পণ্য ও ইনভেন্টরি ম্যানেজমেন্ট',
   finance: 'ফাইন্যান্স ও লেজার',
+  company_financial_security: 'কোম্পানি আর্থিক নিরাপত্তা ও অ্যান্টি-থেফট কন্ট্রোল',
   rentals: 'উদ্যোক্তা ও সাংগঠনিক ইউনিট',
   health: 'স্বাস্থ্য ও ডাক্তার ডিরেক্টরি',
   content_editor: 'গ্লোবাল এডিট মোড ও ইউনিভার্সাল কন্টেন্ট এডিটর',
@@ -218,6 +229,7 @@ const TAB_TITLES: Record<MainTabId, string> = {
   recycle_bin: 'রিসাইকেল বিন (৩০ দিন রিকভারি)',
   audit_logs: 'সিকিউরিটি অডিট লগ',
   prachin_connect: 'Prachin Connect – রিংটোন ও কল কন্ট্রোল',
+  company_storage: 'কোম্পানির স্টোরেজ ও প্রজন্মভিত্তিক আর্কাইভ',
 };
 
 const BN_DAYS = ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহঃ', 'শুক্র', 'শনি'];
@@ -278,6 +290,10 @@ function mapInitialSection(section: SectionId): {
       return { tab: 'security', secSub: 'branding' };
     case 'security':
       return { tab: 'security', secSub: 'security' };
+    case 'company_storage':
+      return { tab: 'company_storage' };
+    case 'company_financial_security':
+      return { tab: 'company_financial_security' };
     case 'overview':
     default:
       return { tab: 'overview' };
@@ -1926,6 +1942,20 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
                   })
                 }
               />
+            </section>
+          )}
+
+          {/* ==================== COMPANY STORAGE & ARCHIVE ==================== */}
+          {activeTab === 'company_storage' && (
+            <section className="p360-admin-fade">
+              <CompanyStorageArchivePanel />
+            </section>
+          )}
+
+          {/* ==================== COMPANY FINANCIAL SECURITY & ANTI-THEFT ==================== */}
+          {activeTab === 'company_financial_security' && (
+            <section className="p360-admin-fade">
+              <CompanyFinancialSecurityPanel />
             </section>
           )}
         </main>

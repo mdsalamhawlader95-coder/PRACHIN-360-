@@ -67,7 +67,15 @@ import {
 } from './components/PrachinOrbIcons.tsx';
 import { PrachinHeroDial } from './components/PrachinHeroDial.tsx';
 import { PrachinPartnerRails } from './components/PrachinPartnerRails.tsx';
-import { PrachinWhiteHeader } from './components/PrachinWhiteHeader.tsx';
+import {
+  BkashChatBookShell,
+  type ChatBookSubScreen,
+} from './components/BkashChatBookShell.tsx';
+import {
+  DEFAULT_CHATBOOK_COLOR,
+  resolveAccentHex,
+  type ChatBookLang,
+} from './lib/chatBookLocale.ts';
 import {
   CalculatorModal,
   HealthModal,
@@ -268,6 +276,38 @@ export default function App() {
   const [showAllCats, setShowAllCats] = useState(false);
   const [showBackFab, setShowBackFab] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [chatBookSubScreen, setChatBookSubScreen] = useState<ChatBookSubScreen>('home');
+  const [chatBookColor, setChatBookColor] = useState<string>(() => {
+    try {
+      return localStorage.getItem('pcb_theme_color') || DEFAULT_CHATBOOK_COLOR;
+    } catch {
+      return DEFAULT_CHATBOOK_COLOR;
+    }
+  });
+  const [chatBookLang, setChatBookLang] = useState<ChatBookLang>(() => {
+    try {
+      const saved = localStorage.getItem('pcb_lang') as ChatBookLang | null;
+      return saved === 'bn' || saved === 'both' || saved === 'en' || saved === 'hi' || saved === 'ar'
+        ? saved
+        : 'bn';
+    } catch {
+      return 'bn';
+    }
+  });
+  const [profileNameOverride, setProfileNameOverride] = useState<string>(() => {
+    try {
+      return localStorage.getItem('pcb_profile_name') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [avatarPhoto, setAvatarPhoto] = useState<string>(() => {
+    try {
+      return localStorage.getItem('pcb_avatar_photo') || '';
+    } catch {
+      return '';
+    }
+  });
   const catRailRef = useRef<HTMLDivElement | null>(null);
 
   // Modals
@@ -288,7 +328,63 @@ export default function App() {
   const canAccessChat = Boolean(chatConfig?.canAccess);
 
   const actorUid = fbUser?.uid || `guest_${guestId}`;
-  const actorName = fbUser?.displayName || fbUser?.email?.split('@')[0] || 'আপনি';
+  const actorName =
+    profileNameOverride || fbUser?.displayName || fbUser?.email?.split('@')[0] || 'আব্দুস সালাম';
+
+  const handleChangeChatBookColor = (colorVal: string) => {
+    setChatBookColor(colorVal);
+    try {
+      localStorage.setItem('pcb_theme_color', colorVal);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleResetChatBookColor = () => {
+    handleChangeChatBookColor(DEFAULT_CHATBOOK_COLOR);
+  };
+
+  const handleChangeChatBookLang = (nextLang: ChatBookLang) => {
+    setChatBookLang(nextLang);
+    try {
+      localStorage.setItem('pcb_lang', nextLang);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleUpdateProfileName = (name: string) => {
+    setProfileNameOverride(name);
+    try {
+      localStorage.setItem('pcb_profile_name', name);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleUploadAvatarPhoto = (dataUrl: string) => {
+    setAvatarPhoto(dataUrl);
+    try {
+      localStorage.setItem('pcb_avatar_photo', dataUrl);
+    } catch {
+      // ignore
+    }
+  };
+
+  const toggleLiveBalance = () => {
+    setBalanceShown((b) => {
+      const next = !b;
+      if (next) {
+        optionalAuthFetch('/api/bootstrap', { headers: { 'x-guest-id': guestId } })
+          .then((r) => r.json())
+          .then((d) => {
+            if (typeof d.walletBalance === 'number') setWalletBalance(d.walletBalance);
+          })
+          .catch(() => {});
+      }
+      return next;
+    });
+  };
 
   // Listen to Firebase Auth state
   useEffect(() => {
@@ -976,187 +1072,183 @@ export default function App() {
     </section>
   );
 
+  const ui3d = publicConfig?.ui3dConfig;
+  const activeAccentHex = resolveAccentHex(chatBookColor);
+
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip p360-body text-[#1D1A22] pb-28 md:pb-8">
+    <div
+      data-ui-3d={ui3d?.enabled ? 'true' : 'false'}
+      data-ui-3d-level={ui3d?.intensity || 'medium'}
+      data-ui-3d-icons={ui3d?.applyToServiceIcons !== false ? 'true' : 'false'}
+      data-ui-3d-cards={ui3d?.applyToCards !== false ? 'true' : 'false'}
+      data-ui-3d-hero={ui3d?.applyToHero !== false ? 'true' : 'false'}
+      className="min-h-screen w-full max-w-full overflow-x-clip bg-[#f1f2f5] text-[#1D1A22]"
+    >
       <PrachinSvgSprite />
 
-      {/* Announcement / Promo Ticker driven by Super Admin Dynamic Content & Branding */}
-      {(publicConfig?.branding?.promoBannerText || publicConfig?.dynamicContent?.['promo.banner_text']) && (
-        <div
-          className="text-white text-[11px] sm:text-xs font-semibold text-center py-1.5 px-3"
-          style={{ backgroundColor: publicConfig?.branding?.primaryColor || '#0B7A62' }}
-        >
-          {publicConfig?.branding?.promoBannerText ||
-            getDynText(publicConfig?.dynamicContent, 'promo.banner_text', '')}
-        </div>
-      )}
-
-      {/* Crisp White 3-Row Prachin Header (Logo, Search, Account, Orders, Cart, Balance + Live Categories) */}
-      <PrachinWhiteHeader
-        branding={publicConfig?.branding}
-        dynamicContent={publicConfig?.dynamicContent}
-        activeView={view}
-        activeCatFilter={activeCatFilter}
-        categories={SERVICE_CATEGORIES}
-        searchValue={serviceSearch}
-        onSearchChange={setServiceSearch}
-        onSearchSubmit={() => {
-          if (view !== 'home' && view !== 'services') {
-            setView('home');
-          }
-          window.setTimeout(() => {
-            const el = document.getElementById('all-services');
-            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          }, 60);
-        }}
-        onNavigate={(next) => {
-          setView(next);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-        onSelectCategory={scrollToCategory}
-        onOpenOrders={() => {
-          setToolsTab('orders');
-          navigateTo('tools');
-        }}
-        onOpenFlashOffer={() => navigateTo('supplements')}
-        onOpenAccountModal={() => {
-          setPrefilledRefCode('');
-          setShowAccountOpening(true);
-        }}
-        ordersCount={orders.length}
-        cartCount={0}
-        walletBalance={walletBalance}
-        balanceShown={balanceShown}
-        showWalletButton={isFeatureOn('digital_wallet_icon')}
-        onToggleBalance={() => {
-          setBalanceShown((b) => {
-            const next = !b;
-            if (next) {
-              optionalAuthFetch('/api/bootstrap', { headers: { 'x-guest-id': guestId } })
-                .then((r) => r.json())
-                .then((d) => {
-                  if (typeof d.walletBalance === 'number') setWalletBalance(d.walletBalance);
-                })
-                .catch(() => {});
-            }
-            return next;
-          });
-        }}
-        isSignedIn={Boolean(fbUser)}
-        userName={actorName}
-        userSubtitle={fbUser?.email || `ID: ${guestId.slice(0, 6)}`}
-        onSignIn={handleSignIn}
-        onSignOut={() => logOut()}
-      />
-
-      {/* Full-bleed Hero with 360° Dial on Home view */}
-      {!landingSlug && !(loading && !products.length) && view === 'home' && (
-        <PrachinHeroDial
-          headline={getDynText(
-            publicConfig?.dynamicContent,
-            'hero.headline',
-            publicConfig?.branding?.heroHeadline || 'টাকা, স্বাস্থ্য, ব্যবসা আর যাতায়াত, সব এক জায়গায়',
-          )}
-          leadText={getDynText(
-            publicConfig?.dynamicContent,
-            'hero.subheadline',
-            publicConfig?.branding?.heroSubheadline ||
-              settings.broadcastMessage ||
-              'বিভাগ বেছে নিন বা নাম লিখে খুঁজুন। প্রতিটি সেবার পাশে লেখা আছে সেটি দিয়ে কী করা যায়।',
-          )}
-          totalServiceCount={totalServiceCount}
-          vendorCount={vendors.length}
-          threadCount={threads.length}
+      {/* PRIMARY BKASH-INSPIRED PRACHIN CHAT BOOK INTERFACE ON HOME */}
+      {!landingSlug && view === 'home' ? (
+        <BkashChatBookShell
+          subScreen={chatBookSubScreen}
+          setSubScreen={setChatBookSubScreen}
+          appName={publicConfig?.branding?.appName || 'প্রাচীন চ্যাট বুক'}
+          companyName={publicConfig?.branding?.companyName || settings.companyName}
+          hotline={publicConfig?.branding?.hotline || settings.hotline}
+          themeColor={chatBookColor}
+          onChangeThemeColor={handleChangeChatBookColor}
+          onResetThemeColor={handleResetChatBookColor}
+          lang={chatBookLang}
+          onChangeLang={handleChangeChatBookLang}
+          isSignedIn={Boolean(fbUser)}
+          isAdmin={isAdmin}
+          userName={actorName}
+          userPhone={fbUser?.phoneNumber || settings.hotline}
+          userSubtitle={fbUser?.email || `ID: ${guestId.slice(0, 6)}`}
+          avatarPhoto={avatarPhoto}
+          onUpdateProfileName={handleUpdateProfileName}
+          onUploadAvatarPhoto={handleUploadAvatarPhoto}
           walletBalance={walletBalance}
           balanceShown={balanceShown}
-          showWalletButton={isFeatureOn('digital_wallet_icon')}
-          showHealthLibrary={isFeatureOn('health_library')}
-          showDoctorDirectory={isFeatureOn('doctor_directory')}
-          categories={SERVICE_CATEGORIES}
-          onToggleBalance={() => setBalanceShown((b) => !b)}
-          onQuickWallet={(txType, serviceName) => setWalletModal({ txType, serviceName })}
-          onSelectCategory={scrollToCategory}
-          onOpenChat={() => {
-            setChatSubTab('chats');
-            navigateTo('chat');
+          onToggleBalance={toggleLiveBalance}
+          transactions={transactions}
+          products={products}
+          vendors={vendors}
+          sliders={publicConfig?.sliders || []}
+          customServices={customServices}
+          ui3dEnabled={Boolean(ui3d?.enabled)}
+          onOpenWallet={(txType, serviceName) => setWalletModal({ txType, serviceName })}
+          onOpenOrders={() => {
+            setToolsTab('orders');
+            navigateTo('tools');
           }}
-          onOpenHealth={() => navigateTo('health')}
+          onOpenQr={() => setShowQr(true)}
+          onOpenMarket={(focus = 'products') => {
+            setMarketFocus(focus);
+            navigateTo('market');
+          }}
+          onOpenSupplements={() => navigateTo('supplements')}
           onOpenDoctors={() => navigateTo('doctors')}
-          onOpenSaas={() => navigateTo('saas')}
+          onOpenHealth={() => navigateTo('health')}
+          onOpenEntrepreneurKit={() => navigateTo('entrepreneur_kit')}
+          onOpenWalletReferral={() => navigateTo('wallet_referral')}
+          onOpenAccountOpening={() => {
+            setPrefilledRefCode('');
+            setShowAccountOpening(true);
+          }}
+          onOpenBuilderTools={() => {
+            setToolsTab('builder');
+            navigateTo('tools');
+          }}
+          onOpenProductDetail={(p) => setDetailProduct(p)}
+          onOrderProduct={(p) => setOrderProduct(p)}
+          onServiceClick={handleServiceClick}
+          onSignIn={handleSignIn}
+          onSignOut={() => logOut()}
+          canAccessChat={canAccessChat}
+          renderRealChatModule={() => (
+            <ChatModule
+              threads={threads}
+              setThreads={setThreads}
+              statuses={statuses}
+              setStatuses={setStatuses}
+              calls={calls}
+              setCalls={setCalls}
+              products={products}
+              actorUid={actorUid}
+              actorName={actorName}
+              guestId={guestId}
+              initialSubTab={chatSubTab}
+              pendingAutoMessage={pendingChatMsg}
+              preferredThreadTitle={preferredChatThread}
+              onConsumeAutoMessage={() => setPendingChatMsg(null)}
+              onOpenProductOrder={(p) => setOrderProduct(p)}
+              onStartCallType={pendingCallType}
+              onConsumeCallType={() => setPendingCallType(null)}
+              chatConfig={chatConfig}
+            />
+          )}
         />
-      )}
-
-      {/* Main Content Container */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-8">
-        {loadError && (
-          <div className="bg-rose-50 border border-rose-200 text-rose-900 rounded-2xl px-4 py-3 text-sm">
-            {loadError}
-          </div>
-        )}
-
-        {/* Global Back Button bar for every inner screen */}
-        {view !== 'home' && (
-          <div className="flex items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={handleGlobalBack}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white border border-[#E5DDF5] hover:bg-[#F1ECFC] text-xs font-bold text-[#4A1780] shadow-xs"
+      ) : (
+        <>
+          {/* Compact Top Bar for Inner Sub-Views & Public Landing Routes */}
+          {!landingSlug && (
+            <header
+              className="sticky top-0 z-30 text-white px-4 py-3 shadow-xs"
+              style={{ background: chatBookColor }}
             >
-              <ArrowLeft className="w-4 h-4" /> পেছনে যান
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setView('home');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="text-xs font-bold text-[#4A1780] hover:underline"
-            >
-              হোমপেজ
-            </button>
-          </div>
-        )}
+              <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={handleGlobalBack}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/15 hover:bg-white/25 text-xs font-bold"
+                >
+                  <ArrowLeft className="w-4 h-4" /> পেছনে যান
+                </button>
+                <span className="font-bold text-sm sm:text-base truncate">
+                  {publicConfig?.branding?.appName || 'প্রাচীন চ্যাট বুক'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setChatBookSubScreen('home');
+                    setView('home');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white text-xs font-bold shadow-2xs"
+                  style={{ color: activeAccentHex }}
+                >
+                  <Home className="w-3.5 h-3.5" /> হোম
+                </button>
+              </div>
+            </header>
+          )}
 
-        {landingSlug ? (
-          <PublicLandingPageView
-            slug={landingSlug}
-            vendorSlug={landingVendorSlug}
-            guestId={guestId}
-            onBack={() => {
-              setLandingSlug(null);
-              setLandingVendorSlug(undefined);
-              window.history.replaceState({}, '', '/');
-              setView('home');
-            }}
-            onOrderProduct={(p) => setOrderProduct(p)}
-            onOrderSuccess={(ord) => setOrders((prev) => [ord, ...prev])}
-            onLiveChat={(msg) => {
-              setLandingSlug(null);
-              setLandingVendorSlug(undefined);
-              setChatSubTab('chats');
-              setView('chat');
-              setPendingChatMsg(msg);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        ) : loading && !products.length ? (
-          <div className="py-16 text-center text-sm text-[#625C66]">তথ্য লোড হচ্ছে...</div>
-        ) : (
-          <>
-            {/* ==================== HOME VIEW ==================== */}
-            {view === 'home' && (
-              <div className="space-y-8">
-                {/* Green-Teal Product & Offer Slider displaying ONLY REAL DB products + active admin sliders */}
-                <section className="space-y-4">
-                  <div className="flex flex-wrap items-baseline justify-between gap-3">
-                    <div>
-                      <h2 className="p360-display text-2xl sm:text-3xl font-bold text-[#1D1A22]">
-                        {getDynText(publicConfig?.dynamicContent, 'section.products_title', 'পণ্য ও অফার')}
-                      </h2>
-                      <p className="text-xs sm:text-sm text-[#625C66] mt-0.5">
-                        {publicConfig?.branding?.companyName || settings.companyName} · আপনার সংরক্ষিত আসল পণ্যসমূহ
-                      </p>
-                    </div>
+          {/* Main Content Container for Inner Views */}
+          <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-20 space-y-8">
+            {loadError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-900 rounded-2xl px-4 py-3 text-sm">
+                {loadError}
+              </div>
+            )}
+
+            {landingSlug ? (
+              <PublicLandingPageView
+                slug={landingSlug}
+                vendorSlug={landingVendorSlug}
+                guestId={guestId}
+                onBack={() => {
+                  setLandingSlug(null);
+                  setLandingVendorSlug(undefined);
+                  window.history.replaceState({}, '', '/');
+                  setView('home');
+                }}
+                onOrderProduct={(p) => setOrderProduct(p)}
+                onOrderSuccess={(ord) => setOrders((prev) => [ord, ...prev])}
+                onLiveChat={(msg) => {
+                  setLandingSlug(null);
+                  setLandingVendorSlug(undefined);
+                  setChatSubTab('chats');
+                  setView('chat');
+                  setPendingChatMsg(msg);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              />
+            ) : loading && !products.length ? (
+              <div className="py-16 text-center text-sm text-[#625C66]">তথ্য লোড হচ্ছে...</div>
+            ) : (
+              <>
+                {false && view === 'home' && (
+                  <div className="space-y-8">
+                    <section className="space-y-4">
+                      <div className="flex flex-wrap items-baseline justify-between gap-3">
+                        <div>
+                          <h2 className="p360-display text-2xl sm:text-3xl font-bold text-[#1D1A22]">
+                            {getDynText(publicConfig?.dynamicContent, 'section.products_title', 'পণ্য ও অফার')}
+                          </h2>
+                          <p className="text-xs sm:text-sm text-[#625C66] mt-0.5">
+                            {publicConfig?.branding?.companyName || settings.companyName} · আপনার সংরক্ষিত আসল পণ্যসমূহ
+                          </p>
+                        </div>
                     <div className="flex items-center gap-3">
                       <button
                         type="button"
@@ -1532,164 +1624,93 @@ export default function App() {
           </>
         )}
 
-      </main>
+          </main>
 
-      {/* Deep Indigo Footer with Payment, Contact, FAQ/Terms/Privacy & Courier Partner Rails */}
-      <footer className="bg-[#1B0B3B] text-[#E6DCFA] mt-12 pt-10 pb-44 md:pb-32 w-full overflow-hidden">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-          <PrachinPartnerRails />
-          <div className="pt-6 border-t border-white/15 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <p className="p360-display text-2xl font-bold text-white">
-                {publicConfig?.branding?.appName || 'প্রাচীন বাজার (Prachin Bazar)'}
-              </p>
-              <p className="text-xs sm:text-sm text-[#E6DCFA]/85">
-                {publicConfig?.branding?.companyName || settings.companyName} · অর্ডার/হটলাইন:{' '}
-                <span className="font-mono">{publicConfig?.branding?.hotline || settings.hotline}</span>
-              </p>
-              {(publicConfig?.branding?.contactEmail || publicConfig?.branding?.contactAddress) && (
-                <p className="text-[11px] text-[#E6DCFA]/75">
-                  {publicConfig?.branding?.contactAddress}
-                  {publicConfig?.branding?.contactEmail ? ` · ${publicConfig.branding.contactEmail}` : ''}
-                </p>
-              )}
-              {publicConfig?.branding?.companyDescription && (
-                <p className="text-[11px] text-[#E6DCFA]/70 max-w-2xl">
-                  {publicConfig.branding.companyDescription}
-                </p>
-              )}
-            </div>
-            <div className="flex flex-col sm:items-end gap-2">
-              <div className="flex flex-wrap gap-3 text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setLegalDoc({
-                      title: 'সচরাচর জিজ্ঞাসা (FAQ)',
-                      body:
-                        publicConfig?.branding?.faqText ||
-                        getDynText(publicConfig?.dynamicContent, 'faq.summary', '১. এক ব্যক্তির জন্য একটি অ্যাকাউন্ট। ২. পয়েন্ট হার সুপার অ্যাডমিন নিয়ন্ত্রিত।'),
-                    })
-                  }
-                  className="hover:text-white underline"
-                >
-                  FAQ
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setLegalDoc({
-                      title: 'শর্তাবলি (Terms & Conditions)',
-                      body:
-                        publicConfig?.branding?.termsText ||
-                        getDynText(publicConfig?.dynamicContent, 'terms.summary', 'এক-ব্যক্তি এক-অ্যাকাউন্ট নীতিমালা ও ইমিউটেবল লেজার মেনে চলা বাধ্যতামূলক।'),
-                    })
-                  }
-                  className="hover:text-white underline"
-                >
-                  Terms
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setLegalDoc({
-                      title: 'গোপনীয়তা নীতি (Privacy Policy)',
-                      body:
-                        publicConfig?.branding?.privacyText ||
-                        getDynText(publicConfig?.dynamicContent, 'privacy.summary', 'সকল ব্যক্তিগত মোবাইল নম্বর ও NID হ্যাশ সুরক্ষিতভাবে সংরক্ষিত হয়।'),
-                    })
-                  }
-                  className="hover:text-white underline"
-                >
-                  Privacy
-                </button>
+          {/* Deep Indigo Footer only on inner/landing views so Home stays pure bKash UI */}
+          <footer className="bg-[#1B0B3B] text-[#E6DCFA] mt-12 pt-10 pb-28 md:pb-16 w-full overflow-hidden">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+              <PrachinPartnerRails />
+              <div className="pt-6 border-t border-white/15 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <p className="p360-display text-2xl font-bold text-white">
+                    {publicConfig?.branding?.appName || 'প্রাচীন বাজার (Prachin Bazar)'}
+                  </p>
+                  <p className="text-xs sm:text-sm text-[#E6DCFA]/85">
+                    {publicConfig?.branding?.companyName || settings.companyName} · অর্ডার/হটলাইন:{' '}
+                    <span className="font-mono">{publicConfig?.branding?.hotline || settings.hotline}</span>
+                  </p>
+                </div>
+                <div className="flex flex-col sm:items-end gap-2">
+                  <div className="flex flex-wrap gap-3 text-xs font-semibold">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLegalDoc({
+                          title: 'সচরাচর জিজ্ঞাসা (FAQ)',
+                          body:
+                            publicConfig?.branding?.faqText ||
+                            getDynText(publicConfig?.dynamicContent, 'faq.summary', '১. এক ব্যক্তির জন্য একটি অ্যাকাউন্ট। ২. পয়েন্ট হার সুপার অ্যাডমিন নিয়ন্ত্রিত।'),
+                        })
+                      }
+                      className="hover:text-white underline"
+                    >
+                      FAQ
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLegalDoc({
+                          title: 'শর্তাবলি (Terms & Conditions)',
+                          body:
+                            publicConfig?.branding?.termsText ||
+                            getDynText(publicConfig?.dynamicContent, 'terms.summary', 'এক-ব্যক্তি এক-অ্যাকাউন্ট নীতিমালা ও ইমিউটেবল লেজার মেনে চলা বাধ্যতামূলক।'),
+                        })
+                      }
+                      className="hover:text-white underline"
+                    >
+                      Terms
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLegalDoc({
+                          title: 'গোপনীয়তা নীতি (Privacy Policy)',
+                          body:
+                            publicConfig?.branding?.privacyText ||
+                            getDynText(publicConfig?.dynamicContent, 'privacy.summary', 'সকল ব্যক্তিগত মোবাইল নম্বর ও NID হ্যাশ সুরক্ষিতভাবে সংরক্ষিত হয়।'),
+                        })
+                      }
+                      className="hover:text-white underline"
+                    >
+                      Privacy
+                    </button>
+                  </div>
+                  <span className="text-xs text-[#E6DCFA]/70">
+                    {getDynText(
+                      publicConfig?.dynamicContent,
+                      'footer.copyright',
+                      publicConfig?.branding?.footerText || `© ২০২৬ ${settings.appName}`,
+                    )}
+                  </span>
+                </div>
               </div>
-              <span className="text-xs text-[#E6DCFA]/70">
-                {getDynText(
-                  publicConfig?.dynamicContent,
-                  'footer.copyright',
-                  publicConfig?.branding?.footerText || `© ২০২৬ ${settings.appName}`,
-                )}
-              </span>
             </div>
-          </div>
-        </div>
-      </footer>
+          </footer>
 
-      {/* Floating Purple Back FAB */}
-      {(view !== 'home' || showBackFab) && (
-        <button
-          type="button"
-          onClick={view !== 'home' ? handleGlobalBack : () => window.scrollTo({ top: 0, behavior: 'smooth' })}
-          className="p360-fab"
-          aria-label="পেছনে যান"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>{view !== 'home' ? 'ব্যাক' : 'উপরে'}</span>
-        </button>
+          {/* Floating Back FAB when scrolled inside inner sub-views */}
+          {showBackFab && (
+            <button
+              type="button"
+              onClick={handleGlobalBack}
+              className="p360-fab"
+              aria-label="পেছনে যান"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>ব্যাক</span>
+            </button>
+          )}
+        </>
       )}
-
-      {/* Floating Bottom 5-Tab Pill Bar (Mobile & Tablet only; hidden on Desktop >= 1024px) */}
-      <nav className="p360-tabs mobile-nav" aria-label="মূল নেভিগেশন">
-        <button
-          type="button"
-          onClick={() => {
-            setView('home');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
-          className={`p360-tab text-[#4A1780] ${view === 'home' ? 'font-bold' : 'opacity-80'}`}
-        >
-          <Home className="w-6 h-6" />
-          <span>হোম</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setToolsTab('orders');
-            setView('tools');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
-          className={`p360-tab text-[#B4470B] ${view === 'tools' && toolsTab === 'orders' ? 'font-bold' : 'opacity-80'}`}
-        >
-          <Package className="w-6 h-6" />
-          <span>অর্ডার</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setShowQr(true)}
-          className="p360-tab p360-tab-qr"
-          aria-label="QR স্ক্যান"
-        >
-          <QrCode className="w-6 h-6" />
-          <span className="text-[11px] font-bold leading-none mt-0.5">QR</span>
-        </button>
-
-        {canAccessChat && (
-          <button
-            type="button"
-            onClick={() => {
-              setChatSubTab('chats');
-              setView('chat');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            className={`p360-tab text-[#0B7A62] ${view === 'chat' ? 'font-bold' : 'opacity-80'}`}
-          >
-            <MessageCircle className="w-6 h-6" />
-            <span>চ্যাট</span>
-          </button>
-        )}
-
-        <button
-          type="button"
-          onClick={() => setShowSettingsModal(true)}
-          className={`p360-tab text-[#B01E62] ${view === 'wallet_referral' || showSettingsModal ? 'font-bold' : 'opacity-80'}`}
-        >
-          <Settings className="w-6 h-6" />
-          <span>সেটিং</span>
-        </button>
-      </nav>
 
       {/* Settings Modal (contains Wallet, Sign In/Out, and quick access links) */}
       {showSettingsModal && (
@@ -1974,17 +1995,19 @@ export default function App() {
         currentReferralId={prefilledRefCode}
       />
 
-      {/* Persistent Welcome AI Agent Popup */}
-      <FloatingAiAgent
-        onOpenSupplements={() => {
-          setView('supplements');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-        onOpenEntrepreneurKit={() => {
-          setView('entrepreneur_kit');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-      />
+      {/* Floating AI Agent kept for inner views so Home matches clean bKash UI */}
+      {view !== 'home' && (
+        <FloatingAiAgent
+          onOpenSupplements={() => {
+            setView('supplements');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onOpenEntrepreneurKit={() => {
+            setView('entrepreneur_kit');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+        />
+      )}
     </div>
   );
 }

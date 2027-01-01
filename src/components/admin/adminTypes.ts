@@ -234,6 +234,16 @@ export interface BrandingVersionDTO {
   createdAt: string;
 }
 
+export interface Ui3dConfigDTO {
+  enabled: boolean;
+  intensity: 'subtle' | 'medium' | 'bold';
+  applyToServiceIcons: boolean;
+  applyToCards: boolean;
+  applyToHero: boolean;
+  updatedAt?: string;
+  updatedByUid?: string;
+}
+
 export interface AdminPublicConfigDTO {
   features: Array<{
     featureKey: string;
@@ -248,6 +258,7 @@ export interface AdminPublicConfigDTO {
   brandingVersion: number;
   dynamicContent?: Record<string, string>;
   pointConversionRateBdt?: number;
+  ui3dConfig?: Ui3dConfigDTO;
   display: {
     walletIconVisible: boolean;
     processingTargetText: string;

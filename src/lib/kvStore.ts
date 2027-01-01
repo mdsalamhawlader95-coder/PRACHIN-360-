@@ -201,6 +201,12 @@ export const KV_KEYS = {
   TREASURY_REPLENISHMENT: 'sys.treasury_replenishment',
   TREASURY_PERIOD_ROLLUPS: 'sys.treasury_period_rollups',
   TIER_TRANSFER_POLICY: 'sys.tier_transfer_policy',
+  FINANCIAL_PROTECTION_POLICY: 'sys.financial_protection_policy',
+  FROZEN_ACCOUNTS: 'sys.frozen_accounts',
+  SECURITY_VIOLATION_ATTEMPTS: 'sys.security_violation_attempts',
+  COMPANY_PENDING_APPROVALS: 'sys.company_pending_approvals',
+  EMERGENCY_FINANCIAL_FREEZE: 'sys.emergency_financial_freeze',
+  UI_3D_CONFIG: 'sys.ui_3d_config',
 } as const;
 
 export const DEFAULT_STORAGE_CONTROLS: StorageControlsConfig = {
@@ -521,4 +527,62 @@ export async function resolveVendorDeleteRequestEvent(
   return { ok: true, event: updatedTarget };
 }
 
+export interface Ui3dConfig {
+  enabled: boolean;
+  intensity: 'subtle' | 'medium' | 'bold';
+  applyToServiceIcons: boolean;
+  applyToCards: boolean;
+  applyToHero: boolean;
+  updatedAt: string;
+  updatedByUid: string;
+}
 
+export const DEFAULT_UI_3D_CONFIG: Ui3dConfig = {
+  enabled: false,
+  intensity: 'medium',
+  applyToServiceIcons: true,
+  applyToCards: true,
+  applyToHero: true,
+  updatedAt: '',
+  updatedByUid: 'system',
+};
+
+export async function getUi3dConfig(): Promise<Ui3dConfig> {
+  const stored = await kvGet<Partial<Ui3dConfig>>(KV_KEYS.UI_3D_CONFIG, {});
+  const intensity =
+    stored.intensity === 'subtle' || stored.intensity === 'medium' || stored.intensity === 'bold'
+      ? stored.intensity
+      : 'medium';
+  return {
+    enabled: Boolean(stored.enabled),
+    intensity,
+    applyToServiceIcons: stored.applyToServiceIcons !== false,
+    applyToCards: stored.applyToCards !== false,
+    applyToHero: stored.applyToHero !== false,
+    updatedAt: typeof stored.updatedAt === 'string' ? stored.updatedAt : '',
+    updatedByUid: typeof stored.updatedByUid === 'string' ? stored.updatedByUid : 'system',
+  };
+}
+
+export async function saveUi3dConfig(
+  patch: Partial<Ui3dConfig>,
+  actorUid = 'system',
+): Promise<Ui3dConfig> {
+  const current = await getUi3dConfig();
+  const intensity =
+    patch.intensity === 'subtle' || patch.intensity === 'medium' || patch.intensity === 'bold'
+      ? patch.intensity
+      : current.intensity;
+  const next: Ui3dConfig = {
+    enabled: typeof patch.enabled === 'boolean' ? patch.enabled : current.enabled,
+    intensity,
+    applyToServiceIcons:
+      typeof patch.applyToServiceIcons === 'boolean' ? patch.applyToServiceIcons : current.applyToServiceIcons,
+    applyToCards: typeof patch.applyToCards === 'boolean' ? patch.applyToCards : current.applyToCards,
+    applyToHero: typeof patch.applyToHero === 'boolean' ? patch.applyToHero : current.applyToHero,
+    updatedAt: new Date().toISOString(),
+    updatedByUid: actorUid,
+  };
+  await kvSet(KV_KEYS.UI_3D_CONFIG, next, 'Super Admin 3D Interface Controls', actorUid);
+  return next;
+}

@@ -50,10 +50,12 @@ export const ALLOWED_WALLET_TX_TYPES = new Set([
 ]);
 
 export function resolveWalletTxDirection(txType: string): 'credit' | 'debit' | 'request' {
-  if (txType === 'add_money' || txType === 'loan' || txType === 'welcome_bonus' || txType === 'WELCOME_BONUS') {
+  if (txType === 'welcome_bonus' || txType === 'WELCOME_BONUS') {
     return 'credit';
   }
-  if (txType === 'request_money') return 'request';
+  if (txType === 'request_money' || txType === 'add_money' || txType === 'loan') {
+    return 'request';
+  }
   return 'debit';
 }
 

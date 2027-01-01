@@ -28,6 +28,7 @@ import {
   assignDivisionalCardFromPool,
   validateGradeCard16,
 } from '../lib/gradeCardPool.ts';
+import { getEmergencyFreezeState } from '../lib/companyFinancialSecurity.ts';
 
 export const treasuryRouter = express.Router();
 
@@ -99,6 +100,14 @@ treasuryRouter.get('/vault', requireAuth, requireRootOwner, async (req: AuthRequ
 
 // 3. Unfreeze Customer Points (Root Owner Only + Row-Level Lock + Idempotency-Key)
 treasuryRouter.post('/unfreeze-account', requireAuth, requireRootOwner, async (req: AuthRequest, res) => {
+  const freezeState = await getEmergencyFreezeState();
+  if (freezeState.active) {
+    return res.status(403).json({
+      ok: false,
+      code: 'EMERGENCY_FINANCIAL_FREEZE_ACTIVE',
+      error: `জরুরি আর্থিক ফ্রিজ চালু থাকায় ট্রেজারি আনফ্রিজ বা বহির্গামী বিতরণ স্থগিত রয়েছে। (${freezeState.reason})`,
+    });
+  }
   const idempotencyKey = String(req.headers['idempotency-key'] || '').trim();
   if (!idempotencyKey) {
     return res.status(400).json({
@@ -279,6 +288,14 @@ treasuryRouter.post('/unfreeze-account', requireAuth, requireRootOwner, async (r
 
 // 4. Merchant Super Shop POS Charge (Smart Card / QR Code Scan)
 treasuryRouter.post('/pos/charge', requireAuth, async (req: AuthRequest, res) => {
+  const freezeState = await getEmergencyFreezeState();
+  if (freezeState.active) {
+    return res.status(403).json({
+      ok: false,
+      code: 'EMERGENCY_FINANCIAL_FREEZE_ACTIVE',
+      error: `জরুরি আর্থিক ফ্রিজ চালু থাকায় POS চার্জ সাময়িকভাবে বন্ধ রয়েছে। (${freezeState.reason})`,
+    });
+  }
   const idempotencyKey = String(req.headers['idempotency-key'] || '').trim();
   if (!idempotencyKey) {
     return res.status(400).json({
@@ -741,6 +758,14 @@ treasuryRouter.post('/grade-cards/assign', requireAuth, requireRootOwner, async 
 
 // 14. Treasury-Backed Mint / Adjustment Ledger Entry (Mandatory Source Proof + Idempotency-Key + FOR UPDATE)
 treasuryRouter.post('/mint-adjustment', requireAuth, requireRootOwner, async (req: AuthRequest, res) => {
+  const freezeState = await getEmergencyFreezeState();
+  if (freezeState.active) {
+    return res.status(403).json({
+      ok: false,
+      code: 'EMERGENCY_FINANCIAL_FREEZE_ACTIVE',
+      error: `জরুরি আর্থিক ফ্রিজ চালু থাকায় ট্রেজারি Mint/Adjustment সাময়িকভাবে বন্ধ রয়েছে। (${freezeState.reason})`,
+    });
+  }
   const idempotencyKey = String(req.headers['idempotency-key'] || '').trim();
   if (!idempotencyKey) {
     return res.status(400).json({

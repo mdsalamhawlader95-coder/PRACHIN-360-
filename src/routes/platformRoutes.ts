@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { and, asc, desc, eq, ilike, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { products, users, vendors, orders } from '../db/schema.ts';
+import { products, users, vendors, orders, walletTransactions } from '../db/schema.ts';
 import {
   adminSecuritySettings,
   brandingVersions,
@@ -30,6 +30,7 @@ import {
   dynamicContentItems,
   dynamicContentVersions,
 } from '../db/platformSchema.ts';
+import { platformAuditLogs } from '../db/saasSchema.ts';
 import { DEFAULT_BRANDING_CONFIG, ensurePlatformSeed } from '../db/platformSeed.ts';
 import { encryptCredential, decryptCredential } from '../lib/saas/crypto.ts';
 import { logPlatformAudit } from '../lib/saas/tenantContext.ts';
@@ -44,6 +45,7 @@ import {
   getCourierStateMap,
   getRecycleBinItems,
   getStorageControls,
+  getUi3dConfig,
   getVendorControlMap,
   getVendorEvents,
   kvSet,
@@ -53,6 +55,7 @@ import {
   resolveVendorDeleteRequestEvent,
   saveRecycleBinItems,
   saveStorageControls,
+  saveUi3dConfig,
   setAccountStatus,
   setCourierState,
   setVendorControlPatch,
@@ -66,6 +69,7 @@ import {
   isSuperAdminUser,
   optionalAuth,
   requireAuth,
+  requireTenantAdmin,
   type AuthRequest,
 } from '../middleware/auth.ts';
 import { orgOperationsRouter } from './orgOperationsRoutes.ts';
@@ -73,7 +77,27 @@ import { orgUnitRouter } from './orgUnitRoutes.ts';
 import { brandConfigRouter, adminRbacRouter } from './adminRbacRoutes.ts';
 import { treasuryRouter } from './treasuryRoutes.ts';
 import { isUserMustChangePassword } from '../lib/accountOpeningService.ts';
-import { validateSourceProof } from '../lib/treasuryService.ts';
+import { getCompanyTreasury, validateSourceProof } from '../lib/treasuryService.ts';
+import {
+  decideMultiPersonApproval,
+  evaluateTransferSecurityAndAntiTheft,
+  getCompanyFinancialSecurityStatus,
+  getEmergencyFreezeState,
+  getFrozenAccountsMap,
+  setAccountFreeze,
+  setEmergencyFinancialFreeze,
+  verifyEmergencyUnfreezeAuthorization,
+} from '../lib/companyFinancialSecurity.ts';
+import {
+  authorizeAndConsumeSensitiveConfigChange,
+  createPendingSecurityChangeRequest,
+  decidePendingSecurityChangeRequest,
+  listSecurityConfigChangeRequests,
+  logSecurityAlertViolation,
+  timingSafeStringMatch,
+  verifyFreshSessionClaim,
+  type SecurityConfigChangeType,
+} from '../lib/superAdminSecurityAuthority.ts';
 
 export const platformRouter = express.Router();
 platformRouter.use('/brand-config', brandConfigRouter);
@@ -315,7 +339,7 @@ export async function appendImmutableLedger(params: {
 platformRouter.get('/public-config', async (_req, res) => {
   try {
     await ensurePlatformSeed();
-    const [flags, sliders, activeBranding, secRows, contentRows] = await Promise.all([
+    const [flags, sliders, activeBranding, secRows, contentRows, ui3dConfig] = await Promise.all([
       db.select().from(featureFlags).orderBy(asc(featureFlags.category), asc(featureFlags.id)),
       db
         .select()
@@ -339,6 +363,7 @@ platformRouter.get('/public-config', async (_req, res) => {
         .where(eq(adminSecuritySettings.configKey, 'global'))
         .limit(1),
       db.select().from(dynamicContentItems).orderBy(asc(dynamicContentItems.category), asc(dynamicContentItems.id)),
+      getUi3dConfig(),
     ]);
 
     const dynamicContent: Record<string, string> = {};
@@ -364,6 +389,7 @@ platformRouter.get('/public-config', async (_req, res) => {
       brandingVersion: activeBranding[0]?.versionNumber ?? 1,
       dynamicContent,
       pointConversionRateBdt: secRows[0]?.pointConversionRateBdt ?? 1,
+      ui3dConfig,
       display: {
         walletIconVisible: secRows[0]?.walletIconVisible ?? true,
         processingTargetText: secRows[0]?.processingTargetText ?? '24–72 hours',
@@ -373,6 +399,54 @@ platformRouter.get('/public-config', async (_req, res) => {
   } catch (err) {
     console.error('public-config error:', err);
     res.status(500).json({ error: 'পাবলিক কনফিগারেশন লোড করা যায়নি।' });
+  }
+});
+
+// ==================== SUPER ADMIN 3D INTERFACE CONTROL ====================
+platformRouter.get('/admin/ui-3d-config', optionalAuth, requireSuperAdmin, async (_req: AuthRequest, res) => {
+  try {
+    const config = await getUi3dConfig();
+    res.json({ ok: true, config });
+  } catch (err) {
+    console.error('GET /admin/ui-3d-config error:', err);
+    res.status(500).json({ error: '৩ডি সেটিংস লোড করা যায়নি।' });
+  }
+});
+
+platformRouter.put('/admin/ui-3d-config', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+  try {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const rawIntensity = String(body.intensity || '').trim();
+    const intensity =
+      rawIntensity === 'subtle' || rawIntensity === 'medium' || rawIntensity === 'bold'
+        ? rawIntensity
+        : undefined;
+    const updated = await saveUi3dConfig(
+      {
+        enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+        intensity,
+        applyToServiceIcons:
+          typeof body.applyToServiceIcons === 'boolean' ? body.applyToServiceIcons : undefined,
+        applyToCards: typeof body.applyToCards === 'boolean' ? body.applyToCards : undefined,
+        applyToHero: typeof body.applyToHero === 'boolean' ? body.applyToHero : undefined,
+      },
+      req.user!.uid,
+    );
+    await logPlatformAudit({
+      actorUid: req.user!.uid,
+      actorEmail: req.user?.email,
+      actorRole: req.user?.role,
+      eventType: 'admin.ui_3d_config.update',
+      resourceType: 'ui_3d_config',
+      resourceId: 'sys.ui_3d_config',
+      summary: `Super Admin updated 3D UI config (enabled=${String(updated.enabled)}, intensity=${updated.intensity})`,
+      metadata: updated as unknown as Record<string, unknown>,
+      ipAddress: req.ip,
+    });
+    res.json({ ok: true, config: updated });
+  } catch (err) {
+    console.error('PUT /admin/ui-3d-config error:', err);
+    res.status(500).json({ error: '৩ডি সেটিংস সংরক্ষণ করা যায়নি।' });
   }
 });
 
@@ -857,6 +931,8 @@ platformRouter.post('/wallet/adjust', optionalAuth, requireSuperAdmin, async (re
         }
       }
 
+      await tx.execute(sql`SELECT id FROM users WHERE uid = ${targetUserUid} FOR UPDATE`);
+
       const [user] = await tx
         .select()
         .from(users)
@@ -1165,6 +1241,17 @@ platformRouter.put('/referrals/rules', optionalAuth, requireSuperAdmin, async (r
       .where(eq(referralRules.ruleKey, 'default'))
       .returning();
 
+    await logPlatformAudit({
+      tenantId: 1,
+      actorUid: req.user!.uid,
+      actorEmail: req.user?.email,
+      eventType: 'referrals.rules_updated',
+      resourceType: 'referral_rules',
+      resourceId: 'default',
+      summary: `Referral rules updated by ${req.user!.uid} (commission=${commissionPercent}%, maxPerOrder=${maxCommissionPerOrder})`,
+      metadata: { commissionPercent, minOrderAmount, lockDays, maxCommissionPerOrder, active },
+    });
+
     res.json({ rules: updated });
   } catch (err) {
     console.error('referral rules put error:', err);
@@ -1226,10 +1313,56 @@ platformRouter.post('/withdrawals', optionalAuth, async (req: AuthRequest, res) 
       return;
     }
 
+    const freezeState = await getEmergencyFreezeState();
+    if (freezeState.active) {
+      res.status(403).json({
+        ok: false,
+        code: 'EMERGENCY_FINANCIAL_FREEZE_ACTIVE',
+        error: `জরুরি আর্থিক ফ্রিজ চালু থাকায় নতুন উত্তোলনের অনুরোধ সাময়িকভাবে বন্ধ রয়েছে। (${freezeState.reason})`,
+      });
+      return;
+    }
+
+    const frozenMap = await getFrozenAccountsMap();
+    if (frozenMap[uid]) {
+      res.status(403).json({
+        ok: false,
+        code: 'ACCOUNT_FROZEN_ANTI_THEFT',
+        error: `নিরাপত্তা সতর্কতার কারণে আপনার অ্যাকাউন্টের বহির্গামী উত্তোলন স্থগিত রয়েছে। (${frozenMap[uid].reason})`,
+      });
+      return;
+    }
+
     const requestCode = `WD-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
 
     const result = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT id FROM users WHERE uid = ${uid} FOR UPDATE`);
+
+      const [wdUser] = await tx.select().from(users).where(eq(users.uid, uid)).limit(1);
+      if (!wdUser) throw new Error('USER_NOT_FOUND');
+
+      const availForSecurity =
+        sourceType === 'point_settlement' ? wdUser.availablePoints : wdUser.walletBalance;
+      if (sourceType !== 'referral_commission') {
+        const secEval = await evaluateTransferSecurityAndAntiTheft({
+          senderUid: uid,
+          senderTier: wdUser.hierarchyTier || 'customer',
+          senderKycStatus: wdUser.kycStatus || 'Unverified',
+          amount,
+          currentAvailableBalance: availForSecurity,
+          recipientIdentifier: `${method}:${accountNumber}`,
+          isCompanyAccount: wdUser.hierarchyTier === 'company_ownership',
+          isSuperAdmin: wdUser.role === 'admin',
+          isRootOwner: false,
+          pendingApprovalId: typeof req.body?.pendingApprovalId === 'string' ? req.body.pendingApprovalId : undefined,
+        });
+        if (!secEval.allowed) {
+          throw new Error(`POLICY_BLOCKED:${secEval.statusCode}:${secEval.code}:${secEval.error}`);
+        }
+      }
+
       if (sourceType === 'referral_commission') {
+        await tx.execute(sql`SELECT id FROM referral_profiles WHERE user_uid = ${uid} FOR UPDATE`);
         const [refProf] = await tx
           .select()
           .from(referralProfiles)
@@ -1247,8 +1380,8 @@ platformRouter.post('/withdrawals', optionalAuth, async (req: AuthRequest, res) 
           })
           .where(eq(referralProfiles.userUid, uid));
       } else if (sourceType === 'point_settlement') {
-        const [u] = await tx.select().from(users).where(eq(users.uid, uid)).limit(1);
-        if (!u || u.availablePoints < amount) {
+        const u = wdUser;
+        if (u.availablePoints < amount) {
           throw new Error('INSUFFICIENT_BALANCE');
         }
         const nextAvail = u.availablePoints - amount;
@@ -1259,7 +1392,7 @@ platformRouter.post('/withdrawals', optionalAuth, async (req: AuthRequest, res) 
             frozenPoints: u.frozenPoints + amount,
             updatedAt: new Date(),
           })
-          .where(eq(users.uid, uid));
+          .where(and(eq(users.uid, uid), sql`${users.availablePoints} >= ${amount}`));
 
         // Transfer points into Company Treasury pending cash verification (NEVER mark paid here!)
         await tx.insert(financialLedgers).values({
@@ -1276,14 +1409,29 @@ platformRouter.post('/withdrawals', optionalAuth, async (req: AuthRequest, res) 
           metaJson: { requestCode, stage: 'treasury_received_pending_payout' },
         });
       } else {
-        const [u] = await tx.select().from(users).where(eq(users.uid, uid)).limit(1);
-        if (!u || u.walletBalance < amount) {
+        const u = wdUser;
+        if (u.walletBalance < amount) {
           throw new Error('INSUFFICIENT_BALANCE');
         }
+        const nextWallet = u.walletBalance - amount;
         await tx
           .update(users)
-          .set({ walletBalance: u.walletBalance - amount, updatedAt: new Date() })
-          .where(eq(users.uid, uid));
+          .set({ walletBalance: nextWallet, updatedAt: new Date() })
+          .where(and(eq(users.uid, uid), sql`${users.walletBalance} >= ${amount}`));
+
+        await tx.insert(financialLedgers).values({
+          ledgerType: 'withdrawal_payout',
+          entryRef: `WDREQ-${requestCode}`,
+          userUid: uid,
+          direction: 'debit',
+          amount,
+          previousBalance: u.walletBalance,
+          newBalance: nextWallet,
+          reason: `Withdrawal hold ${requestCode} via ${method.toUpperCase()} (${accountNumber})`,
+          adminUid: uid,
+          status: 'pending',
+          metaJson: { requestCode, method, accountNumber, sourceType },
+        });
       }
 
       const [sec] = await tx
@@ -1338,6 +1486,15 @@ platformRouter.post('/withdrawals', optionalAuth, async (req: AuthRequest, res) 
 
     res.status(201).json({ withdrawal: result });
   } catch (err) {
+    if (err instanceof Error && err.message.startsWith('POLICY_BLOCKED:')) {
+      const [, statusStr, code, ...msgParts] = err.message.split(':');
+      res.status(Number(statusStr) || 403).json({
+        ok: false,
+        code,
+        error: msgParts.join(':'),
+      });
+      return;
+    }
     if (err instanceof Error && err.message === 'INSUFFICIENT_BALANCE') {
       res.status(400).json({ error: 'আপনার উপলব্ধ যাচাইকৃত ব্যালেন্সের চেয়ে বেশি উত্তোলন করা যাবে না।' });
       return;
@@ -1359,7 +1516,20 @@ platformRouter.patch('/withdrawals/:id', optionalAuth, requireSuperAdmin, async 
       return;
     }
 
+    if (nextStatus === 'processing' || nextStatus === 'paid') {
+      const freezeState = await getEmergencyFreezeState();
+      if (freezeState.active) {
+        res.status(403).json({
+          ok: false,
+          code: 'EMERGENCY_FINANCIAL_FREEZE_ACTIVE',
+          error: `জরুরি আর্থিক ফ্রিজ চালু থাকায় অপেক্ষমাণ (Pending) উত্তোলন পরিশোধ বা প্রসেসিং স্থগিত রয়েছে। (${freezeState.reason})`,
+        });
+        return;
+      }
+    }
+
     const updated = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT id FROM withdrawal_requests WHERE id = ${id} FOR UPDATE`);
       const [wd] = await tx
         .select()
         .from(withdrawalRequests)
@@ -1377,6 +1547,7 @@ platformRouter.patch('/withdrawals/:id', optionalAuth, requireSuperAdmin, async 
 
       if (nextStatus === 'paid') {
         if (wd.sourceType === 'referral_commission') {
+          await tx.execute(sql`SELECT id FROM referral_profiles WHERE user_uid = ${wd.userUid} FOR UPDATE`);
           const [refProf] = await tx
             .select()
             .from(referralProfiles)
@@ -1393,6 +1564,7 @@ platformRouter.patch('/withdrawals/:id', optionalAuth, requireSuperAdmin, async 
               .where(eq(referralProfiles.userUid, wd.userUid));
           }
         } else if (wd.sourceType === 'point_settlement') {
+          await tx.execute(sql`SELECT id FROM users WHERE uid = ${wd.userUid} FOR UPDATE`);
           const [u] = await tx.select().from(users).where(eq(users.uid, wd.userUid)).limit(1);
           if (u) {
             await tx
@@ -2134,7 +2306,28 @@ platformRouter.get('/security', optionalAuth, requireSuperAdmin, async (_req: Au
 platformRouter.put('/security', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
   try {
     await ensurePlatformSeed();
-    const b = req.body || {};
+    const authz = await authorizeAndConsumeSensitiveConfigChange({
+      actor: req.user,
+      changeType: 'security_policy',
+      targetEndpoint: 'PUT /api/platform/security',
+      rawBody: (req.body || {}) as Record<string, unknown>,
+      pin: String(req.body?.pin ?? req.body?.securityPin ?? req.headers['x-security-pin'] ?? ''),
+      recoveryCode: String(req.body?.recoveryCode ?? req.body?.mfaCode ?? ''),
+      changeRequestId: String(req.body?.changeRequestId ?? req.headers['x-change-request-id'] ?? ''),
+      ipAddress: req.ip,
+    });
+
+    if (!authz.ok) {
+      res.status(authz.status).json({
+        ok: false,
+        code: authz.code,
+        error: authz.error,
+        details: authz.details,
+      });
+      return;
+    }
+
+    const b = authz.approvedPayload;
     const patch: Record<string, unknown> = {
       updatedByUid: req.user!.uid,
       updatedAt: new Date(),
@@ -2171,8 +2364,6 @@ platformRouter.put('/security', optionalAuth, requireSuperAdmin, async (req: Aut
         secretPreview: `${secretRaw.slice(0, 6)}...${secretRaw.slice(-4)}`,
         recoveryCodes,
       };
-    } else if (b.mfaEnabled === false) {
-      patch.mfaEnabled = false;
     }
 
     const [updated] = await db
@@ -2181,7 +2372,29 @@ platformRouter.put('/security', optionalAuth, requireSuperAdmin, async (req: Aut
       .where(eq(adminSecuritySettings.configKey, 'global'))
       .returning();
 
+    await logPlatformAudit({
+      tenantId: 1,
+      actorUid: req.user!.uid,
+      actorEmail: req.user?.email,
+      eventType: 'security.settings_updated',
+      resourceType: 'admin_security_settings',
+      resourceId: authz.requestCode,
+      summary: `Admin security settings modified by ${req.user!.uid} with co-signer ${authz.approverUid} (request=${authz.requestCode}, mfaEnabled=${updated.mfaEnabled})`,
+      metadata: {
+        mfaEnabled: updated.mfaEnabled,
+        adminSubdomain: updated.adminSubdomain,
+        portalPath: updated.portalPath,
+        setupMfa: Boolean(b.setupMfa),
+        changeRequestId: authz.requestCode,
+        approverUid: authz.approverUid,
+        approverEmail: authz.approverEmail,
+      },
+    });
+
     res.json({
+      ok: true,
+      changeRequestId: authz.requestCode,
+      approvedByUid: authz.approverUid,
       settings: {
         adminSubdomain: updated.adminSubdomain,
         portalPath: updated.portalPath,
@@ -3759,10 +3972,30 @@ platformRouter.get('/orders/:code/label.pdf', optionalAuth, async (req: AuthRequ
 platformRouter.post(
   '/super-admin/security/kill-switch',
   optionalAuth,
-  security.enforceSystemState,
-  security.requireSuperAdmin,
+  requireSuperAdmin,
   async (req: AuthRequest, res) => {
-    const { hideIcons = true, serviceMode = 'locked' } = req.body;
+    const authz = await authorizeAndConsumeSensitiveConfigChange({
+      actor: req.user,
+      changeType: 'kill_switch',
+      targetEndpoint: 'POST /api/platform/super-admin/security/kill-switch',
+      rawBody: (req.body || {}) as Record<string, unknown>,
+      pin: String(req.body?.pin ?? req.body?.securityPin ?? req.headers['x-security-pin'] ?? ''),
+      recoveryCode: String(req.body?.recoveryCode ?? req.body?.mfaCode ?? ''),
+      changeRequestId: String(req.body?.changeRequestId ?? req.headers['x-change-request-id'] ?? ''),
+      ipAddress: req.ip,
+    });
+    if (!authz.ok) {
+      res.status(authz.status).json({
+        ok: false,
+        code: authz.code,
+        error: authz.error,
+        details: authz.details,
+      });
+      return;
+    }
+
+    const hideIcons = authz.approvedPayload.hideIcons !== undefined ? Boolean(authz.approvedPayload.hideIcons) : true;
+    const serviceMode = String(authz.approvedPayload.serviceMode || 'locked');
     const [current] = await db.select().from(adminSecuritySettings).limit(1);
     const sessionEpoch = 2;
 
@@ -3771,13 +4004,21 @@ platformRouter.post(
       actorUid: req.user?.email || 'super_admin',
       eventType: 'master_kill_switch_activated',
       resourceType: 'system_controls',
-      resourceId: '1',
-      summary: `Kill-switch activated: mode=${serviceMode}`,
-      metadata: { session_epoch: sessionEpoch, hideIcons, serviceMode },
+      resourceId: authz.requestCode,
+      summary: `Kill-switch modified: mode=${serviceMode} (request=${authz.requestCode}, coSigner=${authz.approverUid})`,
+      metadata: {
+        session_epoch: sessionEpoch,
+        hideIcons,
+        serviceMode,
+        changeRequestId: authz.requestCode,
+        approverUid: authz.approverUid,
+      },
     });
 
     return res.json({
       ok: true,
+      changeRequestId: authz.requestCode,
+      approvedByUid: authz.approverUid,
       controls: {
         super_admin_email: current?.adminSubdomain || 'mdsalamhawlader95@gmail.com',
         service_mode: serviceMode,
@@ -3952,12 +4193,28 @@ platformRouter.get(
   async (req: AuthRequest, res) => {
     try {
       await ensurePlatformSeed();
-      const [allProducts, allOrders, allVendors, allBin, allBranding] = await Promise.all([
+      const [
+        allProducts,
+        allOrders,
+        allVendors,
+        allBin,
+        allBranding,
+        allLedgers,
+        allWalletTx,
+        allWithdrawals,
+        allAuditLogs,
+        treasurySnapshot,
+      ] = await Promise.all([
         db.select().from(products),
         db.select().from(orders),
         db.select().from(vendors),
         getRecycleBinItems(),
         db.select().from(brandingVersions).orderBy(desc(brandingVersions.versionNumber)).limit(5),
+        db.select().from(financialLedgers).orderBy(desc(financialLedgers.createdAt)).limit(5000),
+        db.select().from(walletTransactions).orderBy(desc(walletTransactions.createdAt)).limit(5000),
+        db.select().from(withdrawalRequests).orderBy(desc(withdrawalRequests.createdAt)).limit(2000),
+        db.select().from(platformAuditLogs).orderBy(desc(platformAuditLogs.createdAt)).limit(2000),
+        getCompanyTreasury(),
       ]);
 
       await saveStorageControls(
@@ -3965,21 +4222,39 @@ platformRouter.get(
         req.user?.uid || 'super_admin',
       );
 
+      const financialRecords = {
+        treasuryVault: treasurySnapshot,
+        financialLedgers: allLedgers,
+        walletTransactions: allWalletTx,
+        withdrawalRequests: allWithdrawals,
+        platformAuditLogs: allAuditLogs,
+      };
+      const checksumSha256 = crypto
+        .createHash('sha256')
+        .update(JSON.stringify(financialRecords))
+        .digest('hex');
+
       const payload = {
         exportedAt: new Date().toISOString(),
-        schemaVersion: '1.0',
-        note: 'Non-secret operational data backup export (no credentials or API keys included)',
+        schemaVersion: '2.0',
+        note: 'Non-secret operational & financial backup export (no credentials or API keys included)',
+        checksumSha256,
         counts: {
           products: allProducts.length,
           orders: allOrders.length,
           vendors: allVendors.length,
           recycleBinItems: allBin.length,
+          financialLedgers: allLedgers.length,
+          walletTransactions: allWalletTx.length,
+          withdrawalRequests: allWithdrawals.length,
+          platformAuditLogs: allAuditLogs.length,
         },
         products: allProducts,
         orders: allOrders,
         vendors: allVendors,
         recycleBinItems: allBin,
         brandingVersions: allBranding,
+        ...financialRecords,
       };
 
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -3988,6 +4263,74 @@ platformRouter.get(
     } catch (err) {
       console.error('GET /admin/storage-controls/export error:', err);
       res.status(500).json({ error: 'ব্যাকআপ এক্সপোর্ট করা যায়নি।' });
+    }
+  },
+);
+
+platformRouter.post(
+  '/admin/financial-backup/verify-restore',
+  optionalAuth,
+  requireSuperAdmin,
+  async (req: AuthRequest, res) => {
+    try {
+      const backup = req.body || {};
+      const financialRecords = {
+        treasuryVault: backup.treasuryVault,
+        financialLedgers: Array.isArray(backup.financialLedgers) ? backup.financialLedgers : null,
+        walletTransactions: Array.isArray(backup.walletTransactions) ? backup.walletTransactions : null,
+        withdrawalRequests: Array.isArray(backup.withdrawalRequests) ? backup.withdrawalRequests : null,
+        platformAuditLogs: Array.isArray(backup.platformAuditLogs) ? backup.platformAuditLogs : null,
+      };
+
+      if (
+        !financialRecords.treasuryVault ||
+        !financialRecords.financialLedgers ||
+        !financialRecords.walletTransactions ||
+        !financialRecords.withdrawalRequests ||
+        !financialRecords.platformAuditLogs
+      ) {
+        res.status(400).json({
+          ok: false,
+          code: 'INVALID_BACKUP_SCHEMA',
+          error: 'ব্যাকআপ প্যাকেজে প্রয়োজনীয় আর্থিক টেবিলের তথ্য অসম্পূর্ণ।',
+        });
+        return;
+      }
+
+      const computedSha256 = crypto
+        .createHash('sha256')
+        .update(JSON.stringify(financialRecords))
+        .digest('hex');
+
+      const checksumMatched =
+        typeof backup.checksumSha256 === 'string' && backup.checksumSha256 === computedSha256;
+
+      if (!checksumMatched) {
+        res.status(400).json({
+          ok: false,
+          code: 'BACKUP_CHECKSUM_MISMATCH',
+          checksumMatched: false,
+          error: 'ব্যাকআপ ফাইলের SHA-256 চেকসাম মেলেনি — ফাইলটি পরিবর্তিত বা ক্ষতিগ্রস্ত হতে পারে।',
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        checksumMatched: true,
+        computedSha256,
+        restorableCounts: {
+          financialLedgers: financialRecords.financialLedgers.length,
+          walletTransactions: financialRecords.walletTransactions.length,
+          withdrawalRequests: financialRecords.withdrawalRequests.length,
+          platformAuditLogs: financialRecords.platformAuditLogs.length,
+          treasuryBalancePoints: Number((financialRecords.treasuryVault as Record<string, unknown>)?.balancePoints ?? 0),
+        },
+        message: 'আর্থিক ব্যাকআপ চেকসাম ও রিস্টোর রেডিনেস সফলভাবে যাচাই হয়েছে।',
+      });
+    } catch (err) {
+      console.error('POST /admin/financial-backup/verify-restore error:', err);
+      res.status(500).json({ ok: false, error: 'ব্যাকআপ রিস্টোর যাচাই ব্যর্থ হয়েছে।' });
     }
   },
 );
@@ -4344,12 +4687,28 @@ platformRouter.get('/admin/points/rate', optionalAuth, requireSuperAdmin, async 
 platformRouter.put('/admin/points/rate', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
   try {
     await ensurePlatformSeed();
-    const nextRate = Number(req.body?.pointConversionRateBdt);
-    if (!Number.isFinite(nextRate) || nextRate < 0.01 || nextRate > 1000) {
-      res.status(400).json({ error: 'পয়েন্ট বিনিময় হার ০.০১ থেকে ১,০০০ টাকার মধ্যে হতে হবে।' });
+    const authz = await authorizeAndConsumeSensitiveConfigChange({
+      actor: req.user,
+      changeType: 'points_rate',
+      targetEndpoint: 'PUT /api/platform/admin/points/rate',
+      rawBody: (req.body || {}) as Record<string, unknown>,
+      pin: String(req.body?.pin ?? req.body?.securityPin ?? req.headers['x-security-pin'] ?? ''),
+      recoveryCode: String(req.body?.recoveryCode ?? req.body?.mfaCode ?? ''),
+      changeRequestId: String(req.body?.changeRequestId ?? req.headers['x-change-request-id'] ?? ''),
+      ipAddress: req.ip,
+    });
+
+    if (!authz.ok) {
+      res.status(authz.status).json({
+        ok: false,
+        code: authz.code,
+        error: authz.error,
+        details: authz.details,
+      });
       return;
     }
-    const roundedRate = Math.round(nextRate * 100) / 100;
+
+    const roundedRate = Math.round(Number(authz.approvedPayload.pointConversionRateBdt) * 100) / 100;
 
     const [current] = await db
       .select({ pointConversionRateBdt: adminSecuritySettings.pointConversionRateBdt })
@@ -4370,18 +4729,25 @@ platformRouter.put('/admin/points/rate', optionalAuth, requireSuperAdmin, async 
     await logPlatformAudit({
       tenantId: 1,
       actorUid: req.user!.uid,
+      actorEmail: req.user?.email,
       eventType: 'points.conversion_rate_updated',
       resourceType: 'admin_security_settings',
-      resourceId: 'global',
-      summary: `Point conversion rate updated from 1 Pt = ৳${current?.pointConversionRateBdt ?? 1} to 1 Pt = ৳${roundedRate} (applies to future transactions only)`,
+      resourceId: authz.requestCode,
+      summary: `Point conversion rate updated from 1 Pt = ৳${current?.pointConversionRateBdt ?? 1} to 1 Pt = ৳${roundedRate} by ${req.user!.uid} with co-signer ${authz.approverUid} (request=${authz.requestCode})`,
       metadata: {
         previousRate: current?.pointConversionRateBdt ?? 1,
         newRate: roundedRate,
         historicalPreserved: true,
+        changeRequestId: authz.requestCode,
+        approverUid: authz.approverUid,
+        approverEmail: authz.approverEmail,
       },
     });
 
     res.json({
+      ok: true,
+      changeRequestId: authz.requestCode,
+      approvedByUid: authz.approverUid,
       pointConversionRateBdt: updated.pointConversionRateBdt,
       historicalPreserved: true,
       updatedAt: updated.updatedAt,
@@ -4467,5 +4833,269 @@ platformRouter.get('/admin/points/reconciliation', optionalAuth, requireSuperAdm
   } catch (err) {
     console.error('GET /admin/points/reconciliation error:', err);
     res.status(500).json({ error: 'দৈনিক পয়েন্ট রিকনসিলিয়েশন লোড করা যায়নি।' });
+  }
+});
+
+platformRouter.get('/admin/company-financial-security/status', optionalAuth, requireSuperAdmin, async (_req: AuthRequest, res) => {
+  try {
+    const status = await getCompanyFinancialSecurityStatus();
+    res.json(status);
+  } catch (err) {
+    console.error('GET /admin/company-financial-security/status error:', err);
+    res.status(500).json({ error: 'কোম্পানি আর্থিক নিরাপত্তা স্ট্যাটাস লোড করা যায়নি।' });
+  }
+});
+
+platformRouter.post('/admin/company-financial-security/freeze-account', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+  try {
+    const targetUid = String(req.body?.targetUid || req.body?.accountId || '').trim();
+    const freeze = req.body?.freeze !== undefined ? Boolean(req.body?.freeze) : Boolean(req.body?.frozen);
+    const reason = String(req.body?.reason || '').trim().slice(0, 300);
+    const actorUid = req.user?.uid || 'super_admin';
+
+    if (!targetUid) {
+      res.status(400).json({ ok: false, error: 'টার্গেট ইউজার UID আবশ্যক।' });
+      return;
+    }
+
+    await setAccountFreeze(targetUid, freeze, reason, actorUid);
+    res.json({ ok: true, success: true, targetUid, freeze, reason, message: freeze ? 'অ্যাকাউন্ট আউটগোয়িং ফ্রিজ করা হয়েছে।' : 'অ্যাকাউন্ট সফলভাবে আনফ্রিজ করা হয়েছে।' });
+  } catch (err) {
+    console.error('POST /admin/company-financial-security/freeze-account error:', err);
+    res.status(500).json({ ok: false, error: 'অ্যাকাউন্ট ফ্রিজ/আনফ্রিজ সম্পন্ন করা যায়নি।' });
+  }
+});
+
+platformRouter.post('/admin/company-financial-security/approvals/:id/decide', optionalAuth, requireTenantAdmin('admins.manage'), async (req: AuthRequest, res) => {
+  try {
+    const approvalId = String(req.params.id || '').trim();
+    const decision = req.body?.decision === 'rejected' ? 'rejected' : 'approved';
+    if (!approvalId) {
+      res.status(400).json({ ok: false, error: 'অনুমোদন আইডি প্রদান করুন।' });
+      return;
+    }
+
+    const result = await decideMultiPersonApproval({
+      approvalId,
+      decision,
+      approverUid: req.user?.uid || '',
+      approverEmail: req.user?.email,
+      approverName: req.user?.name,
+    });
+
+    if (!result.ok) {
+      res.status(result.status).json(result);
+      return;
+    }
+
+    res.json({
+      ok: true,
+      approval: result.approval,
+      message:
+        result.approval.status === 'approved'
+          ? `অনুমোদন (${approvalId}) সফলভাবে গৃহীত হয়েছে।`
+          : `অনুরোধ (${approvalId}) প্রত্যাখ্যাত হয়েছে।`,
+    });
+  } catch (err) {
+    console.error('POST /admin/company-financial-security/approvals/:id/decide error:', err);
+    res.status(500).json({ ok: false, error: 'মাল্টি-পারসন অনুমোদন সিদ্ধান্ত সংরক্ষণ করা যায়নি।' });
+  }
+});
+
+platformRouter.post('/admin/company-financial-security/emergency-freeze', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+  try {
+    const freeze = req.body?.freeze !== undefined ? Boolean(req.body?.freeze) : Boolean(req.body?.enabled);
+    const reason = String(req.body?.reason || '').trim().slice(0, 300);
+    const pin = String(req.body?.pin ?? req.body?.securityPin ?? req.headers['x-security-pin'] ?? '').trim();
+    const approvalId = String(req.body?.approvalId || '').trim();
+    const independentSecret = String(req.body?.independentSecret || '').trim();
+    const actorUid = req.user?.uid || 'super_admin';
+
+    const fresh = verifyFreshSessionClaim(req.user);
+    if (!fresh.ok) {
+      await logSecurityAlertViolation({
+        actorUid,
+        actorEmail: req.user?.email,
+        eventType: 'STALE_SESSION_EMERGENCY_FREEZE_BLOCKED',
+        resourceType: 'company_financial_security',
+        resourceId: 'global',
+        summary: `Blocked emergency freeze toggle (${freeze}) with stale session token (age=${fresh.ageSeconds}s)`,
+        ipAddress: req.ip,
+      });
+      res.status(403).json({
+        ok: false,
+        code: fresh.code,
+        error: fresh.error,
+        message: fresh.error,
+      });
+      return;
+    }
+
+    const expectedPin = (process.env.FINANCIAL_SECURITY_PIN || '360360').trim();
+    if (!pin || !timingSafeStringMatch(pin, expectedPin)) {
+      await logSecurityAlertViolation({
+        actorUid,
+        actorEmail: req.user?.email,
+        eventType: 'INVALID_EMERGENCY_FREEZE_PIN',
+        resourceType: 'company_financial_security',
+        resourceId: 'global',
+        summary: `Blocked emergency freeze toggle (${freeze}) due to missing/invalid Security PIN`,
+        ipAddress: req.ip,
+      });
+      res.status(403).json({
+        ok: false,
+        code: 'INVALID_SECURITY_PIN',
+        error: 'ইমার্জেন্সি ফ্রিজ নিয়ন্ত্রণের জন্য সঠিক মাস্টার সিকিউরিটি পিন প্রদান বাধ্যতামূলক।',
+      });
+      return;
+    }
+
+    if (!freeze) {
+      const authRes = await verifyEmergencyUnfreezeAuthorization({
+        actorUid,
+        actorEmail: req.user?.email,
+        actorName: req.user?.name,
+        pin,
+        independentSecret,
+        approvalId,
+        reason,
+      });
+      if (!authRes.allowed) {
+        res.status(authRes.status).json({
+          ok: false,
+          code: authRes.code,
+          approvalRequestId: authRes.approvalRequestId,
+          error: authRes.error,
+          message: authRes.error,
+        });
+        return;
+      }
+    }
+
+    const result = await setEmergencyFinancialFreeze(freeze, reason, actorUid);
+    res.json({ ok: true, success: true, emergencyFreeze: result.active, ...result });
+  } catch (err) {
+    console.error('POST /admin/company-financial-security/emergency-freeze error:', err);
+    res.status(500).json({ ok: false, error: 'ইমার্জেন্সি ফ্রিজ টগল করা যায়নি।' });
+  }
+});
+
+// ==================== DUAL-CONTROL SUPER ADMIN CONFIGURATION CHANGE REQUESTS ====================
+platformRouter.get('/admin/security-change-requests', optionalAuth, requireTenantAdmin('admins.view'), async (_req: AuthRequest, res) => {
+  try {
+    const items = await listSecurityConfigChangeRequests(50);
+    res.json({ ok: true, requests: items });
+  } catch (err) {
+    console.error('GET /admin/security-change-requests error:', err);
+    res.status(500).json({ ok: false, error: 'সিকিউরিটি পরিবর্তন অনুরোধ তালিকা লোড করা যায়নি।' });
+  }
+});
+
+platformRouter.post('/admin/security-change-requests', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+  try {
+    const changeType = String(req.body?.changeType || '').trim() as SecurityConfigChangeType;
+    const endpointMap: Record<string, string> = {
+      tier_limits: 'PATCH /api/platform/points/tier-limits',
+      points_rate: 'PUT /api/platform/admin/points/rate',
+      security_policy: 'PUT /api/platform/security',
+      kill_switch: 'POST /api/platform/super-admin/security/kill-switch',
+    };
+    const targetEndpoint = endpointMap[changeType];
+    if (!targetEndpoint) {
+      res.status(400).json({ ok: false, code: 'UNSUPPORTED_CHANGE_TYPE', error: 'সঠিক changeType প্রদান করুন।' });
+      return;
+    }
+
+    const result = await createPendingSecurityChangeRequest({
+      actor: req.user!,
+      changeType,
+      targetEndpoint,
+      rawBody: (req.body?.payload || req.body || {}) as Record<string, unknown>,
+      pin: String(req.body?.pin ?? req.body?.securityPin ?? req.headers['x-security-pin'] ?? ''),
+      recoveryCode: String(req.body?.recoveryCode ?? req.body?.mfaCode ?? ''),
+      reason: String(req.body?.reason || ''),
+      ipAddress: req.ip,
+    });
+
+    if (!result.ok) {
+      res.status(result.status).json(result);
+      return;
+    }
+
+    res.status(201).json({
+      ok: true,
+      request: result.request,
+      message: `পরিবর্তন অনুরোধ (${result.request.requestCode}) তৈরি হয়েছে — স্বাধীন দ্বিতীয় অনুমোদনকারী ও Cooling-Off শেষে কার্যকর করা যাবে।`,
+    });
+  } catch (err) {
+    console.error('POST /admin/security-change-requests error:', err);
+    res.status(500).json({ ok: false, error: 'সিকিউরিটি পরিবর্তন অনুরোধ তৈরি করা যায়নি।' });
+  }
+});
+
+platformRouter.post('/admin/security-change-requests/:id/decide', optionalAuth, requireTenantAdmin('admins.manage'), async (req: AuthRequest, res) => {
+  try {
+    const requestCode = String(req.params.id || '').trim();
+    const rawDecision = String(req.body?.decision || 'approved').trim();
+    const decision = rawDecision === 'rejected' ? 'rejected' : rawDecision === 'cancelled' ? 'cancelled' : 'approved';
+    if (!requestCode) {
+      res.status(400).json({ ok: false, error: 'অনুরোধ কোড প্রদান করুন।' });
+      return;
+    }
+
+    const result = await decidePendingSecurityChangeRequest({
+      requestCode,
+      decision,
+      actor: req.user!,
+      pin: String(req.body?.pin ?? req.body?.securityPin ?? req.headers['x-security-pin'] ?? ''),
+      recoveryCode: String(req.body?.recoveryCode ?? req.body?.mfaCode ?? ''),
+      rejectedReason: String(req.body?.reason || req.body?.rejectedReason || ''),
+      ipAddress: req.ip,
+    });
+
+    if (!result.ok) {
+      res.status(result.status).json(result);
+      return;
+    }
+
+    res.json({
+      ok: true,
+      request: result.request,
+      message:
+        result.request.status === 'approved'
+          ? `অনুরোধ (${requestCode}) অনুমোদিত হয়েছে। Cooling-off (${result.request.coolingOffUntil?.toISOString()}) শেষে কার্যকর করা যাবে।`
+          : `অনুরোধ (${requestCode}) '${result.request.status}' অবস্থায় সংরক্ষিত হয়েছে।`,
+    });
+  } catch (err) {
+    console.error('POST /admin/security-change-requests/:id/decide error:', err);
+    res.status(500).json({ ok: false, error: 'অনুরোধ সিদ্ধান্ত সংরক্ষণ করা যায়নি।' });
+  }
+});
+
+platformRouter.post('/admin/security-change-requests/:id/cancel', optionalAuth, requireTenantAdmin('admins.manage'), async (req: AuthRequest, res) => {
+  try {
+    const requestCode = String(req.params.id || '').trim();
+    if (!requestCode) {
+      res.status(400).json({ ok: false, error: 'অনুরোধ কোড প্রদান করুন।' });
+      return;
+    }
+    const result = await decidePendingSecurityChangeRequest({
+      requestCode,
+      decision: 'cancelled',
+      actor: req.user!,
+      pin: String(req.body?.pin ?? req.body?.securityPin ?? req.headers['x-security-pin'] ?? ''),
+      recoveryCode: String(req.body?.recoveryCode ?? req.body?.mfaCode ?? ''),
+      rejectedReason: String(req.body?.reason || 'Cancelled before execution'),
+      ipAddress: req.ip,
+    });
+
+    if (!result.ok) {
+      res.status(result.status).json(result);
+      return;
+    }
+    res.json({ ok: true, request: result.request, message: `অনুরোধ (${requestCode}) বাতিল করা হয়েছে।` });
+  } catch (err) {
+    console.error('POST /admin/security-change-requests/:id/cancel error:', err);
+    res.status(500).json({ ok: false, error: 'অনুরোধ বাতিল করা যায়নি।' });
   }
 });

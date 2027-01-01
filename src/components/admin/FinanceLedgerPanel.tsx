@@ -158,6 +158,8 @@ export function FinanceLedgerPanel({
 
   // Withdrawal action state
   const [trxInputs, setTrxInputs] = useState<Record<number, string>>({});
+  const [ratePin, setRatePin] = useState('');
+  const [rateChangeReqId, setRateChangeReqId] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -382,6 +384,31 @@ export function FinanceLedgerPanel({
     await loadAll();
   };
 
+  const handleRequestPointRateChange = async () => {
+    setBusy(true);
+    setMsg('');
+    setErr('');
+    try {
+      const res = await optionalAuthFetch('/api/platform/admin/security-change-requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          changeType: 'points_rate',
+          pin: ratePin,
+          payload: { pointConversionRateBdt: Number(rateInput) },
+          reason: `Point rate update request to ৳${rateInput}/Pt`,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || 'অনুরোধ তৈরি ব্যর্থ');
+      setRateChangeReqId(d.request?.requestCode || '');
+      setMsg(`অনুরোধ (${d.request?.requestCode}) তৈরি হয়েছে। ২য় অনুমোদনকারী ও Cooling-Off শেষে রেট কার্যকর করুন।`);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'অনুরোধ তৈরি ব্যর্থ');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleUpdatePointRate = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -390,12 +417,16 @@ export function FinanceLedgerPanel({
     try {
       const res = await optionalAuthFetch('/api/platform/admin/points/rate', {
         method: 'PUT',
-        body: JSON.stringify({ pointConversionRateBdt: Number(rateInput) }),
+        body: JSON.stringify({
+          pointConversionRateBdt: Number(rateInput),
+          pin: ratePin,
+          changeRequestId: rateChangeReqId.trim(),
+        }),
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || 'পয়েন্ট রেট আপডেট ব্যর্থ');
       setPointRateBdt(Number(d.pointConversionRateBdt));
-      setMsg(`পয়েন্ট বিনিময় হার ১ Point = ৳${d.pointConversionRateBdt} নির্ধারিত হয়েছে (পূর্বের লেনদেন অপরিবর্তিত থাকবে)।`);
+      setMsg(`ডুয়াল-কন্ট্রোল অনুমোদনসহ পয়েন্ট বিনিময় হার ১ Point = ৳${d.pointConversionRateBdt} নির্ধারিত হয়েছে।`);
       await loadAll();
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'আপডেট ব্যর্থ');
@@ -588,6 +619,28 @@ export function FinanceLedgerPanel({
                     required
                   />
                 </div>
+                <input
+                  type="password"
+                  value={ratePin}
+                  onChange={(e) => setRatePin(e.target.value)}
+                  placeholder="Security PIN"
+                  className="w-32 rounded-xl border border-slate-300 px-3 py-2 font-mono"
+                />
+                <input
+                  type="text"
+                  value={rateChangeReqId}
+                  onChange={(e) => setRateChangeReqId(e.target.value)}
+                  placeholder="SCR-... Request ID"
+                  className="w-36 rounded-xl border border-slate-300 px-3 py-2 font-mono"
+                />
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleRequestPointRateChange}
+                  className="px-3 py-2 rounded-xl bg-amber-600 text-white font-bold disabled:opacity-50"
+                >
+                  অনুরোধ জমা দিন
+                </button>
                 <button
                   type="submit"
                   disabled={busy}

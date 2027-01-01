@@ -30,6 +30,11 @@ import {
   formatCard4x4,
 } from '../lib/gradeCardPool.ts';
 import {
+  consumeMultiPersonApproval,
+  evaluateTransferSecurityAndAntiTheft,
+  getEmergencyFreezeState,
+} from '../lib/companyFinancialSecurity.ts';
+import {
   computeDailyLimitForTier,
   evaluateDailyTransferLimit,
   getTierTransferPolicy,
@@ -51,6 +56,10 @@ import {
   sanitizeIdempotencyKey,
   storeIdempotencyRecord,
 } from '../lib/walletHardening.ts';
+import {
+  authorizeAndConsumeSensitiveConfigChange,
+  logSecurityAlertViolation,
+} from '../lib/superAdminSecurityAuthority.ts';
 
 export const orgOperationsRouter = express.Router();
 
@@ -907,6 +916,32 @@ orgOperationsRouter.post('/points/transfer', requireAuth, async (req: AuthReques
       // Lock sender row first with FOR UPDATE to prevent concurrent double-spend races
       await tx.execute(sql`SELECT id FROM users WHERE uid = ${senderUid} FOR UPDATE`);
 
+      // Check deterministic ledger entryRef inside FOR UPDATE transaction to prevent concurrent same-key race
+      const [dupLedger] = await tx
+        .select()
+        .from(financialLedgers)
+        .where(eq(financialLedgers.entryRef, `${txRef}-OUT`))
+        .limit(1);
+      if (dupLedger) {
+        const [currSender] = await tx.select({ availablePoints: users.availablePoints }).from(users).where(eq(users.uid, senderUid)).limit(1);
+        return {
+          txRef,
+          amount: dupLedger.amount,
+          senderBalance: currSender?.availablePoints ?? dupLedger.newBalance,
+          recipientName: String((dupLedger.metaJson as Record<string, unknown>)?.counterpartyUid || recipientIdentifier),
+          recipientDigitalNumber: String((dupLedger.metaJson as Record<string, unknown>)?.counterpartyUid || recipientIdentifier),
+          overrideUsed: Boolean((dupLedger.metaJson as Record<string, unknown>)?.overrideUsed),
+          headOfficeOverrideUsed: Boolean((dupLedger.metaJson as Record<string, unknown>)?.headOfficeOverrideUsed),
+          dailyLimit: Number((dupLedger.metaJson as Record<string, unknown>)?.dailyLimitApplied ?? 0),
+          remainingToday: 0,
+          senderUid,
+          recipientUid: String((dupLedger.metaJson as Record<string, unknown>)?.counterpartyUid || ''),
+          senderTier: String((dupLedger.metaJson as Record<string, unknown>)?.senderTier || ''),
+          recipientTier: String((dupLedger.metaJson as Record<string, unknown>)?.recipientTier || ''),
+          deduplicated: true,
+        };
+      }
+
       const [sender] = await tx.select().from(users).where(eq(users.uid, senderUid)).limit(1);
       if (!sender) throw new Error('SENDER_NOT_FOUND');
 
@@ -943,6 +978,30 @@ orgOperationsRouter.post('/points/transfer', requireAuth, async (req: AuthReques
       if (!policy.allowed) {
         const errObj = new Error(`POLICY_BLOCKED:${policy.status || 403}:${policy.code || 'GRADE_POLICY_DENIED'}:${policy.error}`);
         throw errObj;
+      }
+
+      const pendingApprovalId =
+        typeof req.body?.pendingApprovalId === 'string' ? req.body.pendingApprovalId.trim() : undefined;
+
+      // Enforce Company Financial Protection Policy & Anti-Theft Validation Engine
+      const securityEval = await evaluateTransferSecurityAndAntiTheft({
+        senderUid: sender.uid,
+        senderTier: sender.hierarchyTier,
+        senderKycStatus: sender.kycStatus,
+        amount,
+        currentAvailableBalance: sender.availablePoints,
+        recipientIdentifier: recipient.uid,
+        isCompanyAccount: sender.hierarchyTier === 'company_ownership',
+        isSuperAdmin: req.user?.role === 'admin',
+        isRootOwner: isCallerRoot,
+        pendingApprovalId,
+      });
+
+      if (!securityEval.allowed) {
+        throw new Error(`POLICY_BLOCKED:${securityEval.statusCode}:${securityEval.code}:${securityEval.error}`);
+      }
+      if (pendingApprovalId) {
+        await consumeMultiPersonApproval(pendingApprovalId, sender.uid);
       }
 
       // Enforce Tier-Based Daily Transfer Limits (250 Customer Baseline -> 500,000 Head Office Cap & 4x/5x Escalation)
@@ -1148,19 +1207,67 @@ orgOperationsRouter.get('/points/tier-limits', optionalAuth, async (_req, res) =
 orgOperationsRouter.patch('/points/tier-limits', requireAuth, async (req: AuthRequest, res) => {
   try {
     if (!isSuperAdminUser(req.user)) {
-      res.status(403).json({ ok: false, error: 'কেবল সুপার অ্যাডমিন / Root Owner দৈনিক ট্রান্সফার সীমা নির্ধারণ করতে পারবেন।' });
+      await logSecurityAlertViolation({
+        actorUid: req.user?.uid || 'unknown',
+        actorEmail: req.user?.email,
+        actorRole: 'non_super_admin',
+        eventType: 'UNAUTHORIZED_TIER_LIMITS_MUTATION',
+        resourceType: 'tier_transfer_limits',
+        resourceId: 'global',
+        summary: `Blocked non-Super-Admin attempt to modify tier transfer limits by ${req.user?.uid || 'unknown'}`,
+        ipAddress: req.ip,
+      });
+      res.status(403).json({ ok: false, code: 'SUPER_ADMIN_REQUIRED', error: 'কেবল সুপার অ্যাডমিন / Root Owner দৈনিক ট্রান্সফার সীমা নির্ধারণ করতে পারবেন।' });
       return;
     }
+
+    const authz = await authorizeAndConsumeSensitiveConfigChange({
+      actor: req.user,
+      changeType: 'tier_limits',
+      targetEndpoint: 'PATCH /api/platform/points/tier-limits',
+      rawBody: (req.body || {}) as Record<string, unknown>,
+      pin: String(req.body?.pin ?? req.body?.securityPin ?? req.headers['x-security-pin'] ?? ''),
+      recoveryCode: String(req.body?.recoveryCode ?? req.body?.mfaCode ?? ''),
+      changeRequestId: String(req.body?.changeRequestId ?? req.headers['x-change-request-id'] ?? ''),
+      ipAddress: req.ip,
+    });
+
+    if (!authz.ok) {
+      res.status(authz.status).json({
+        ok: false,
+        code: authz.code,
+        error: authz.error,
+        details: authz.details,
+      });
+      return;
+    }
+
+    const payload = authz.approvedPayload;
     const updated = await saveTierTransferPolicy(
       {
         customerBaselineDailyLimit:
-          req.body?.customerBaselineDailyLimit !== undefined ? Number(req.body.customerBaselineDailyLimit) : undefined,
+          payload.customerBaselineDailyLimit !== undefined ? Number(payload.customerBaselineDailyLimit) : undefined,
         headOfficeMaxDailyLimit:
-          req.body?.headOfficeMaxDailyLimit !== undefined ? Number(req.body.headOfficeMaxDailyLimit) : undefined,
-        multiplierMode: req.body?.multiplierMode,
+          payload.headOfficeMaxDailyLimit !== undefined ? Number(payload.headOfficeMaxDailyLimit) : undefined,
+        multiplierMode: payload.multiplierMode as 'alternating_4x_5x' | 'fixed_4x' | 'fixed_5x' | undefined,
       },
       req.user!.uid,
     );
+    await logPlatformAudit({
+      tenantId: 1,
+      actorUid: req.user!.uid,
+      actorEmail: req.user?.email,
+      eventType: 'points.tier_limits_updated',
+      resourceType: 'tier_transfer_limits',
+      resourceId: authz.requestCode,
+      summary: `Tier daily transfer policy updated by ${req.user!.uid} with co-signer ${authz.approverUid} (request=${authz.requestCode}, baseline=${updated.customerBaselineDailyLimit}, headOfficeMax=${updated.headOfficeMaxDailyLimit})`,
+      metadata: {
+        ...(updated as unknown as Record<string, unknown>),
+        changeRequestId: authz.requestCode,
+        approverUid: authz.approverUid,
+        approverEmail: authz.approverEmail,
+      },
+    });
     const tiersWithLimits = HIERARCHY_TIERS.map((tier) => {
       const calc = computeDailyLimitForTier(tier.key, updated);
       return {
@@ -1170,7 +1277,13 @@ orgOperationsRouter.patch('/points/tier-limits', requireAuth, async (req: AuthRe
         ruleDescription: calc.appliedFactorDescription,
       };
     });
-    res.json({ ok: true, policy: updated, tiers: tiersWithLimits });
+    res.json({
+      ok: true,
+      changeRequestId: authz.requestCode,
+      approvedByUid: authz.approverUid,
+      policy: updated,
+      tiers: tiersWithLimits,
+    });
   } catch (err) {
     console.error('PATCH /points/tier-limits error:', err);
     res.status(500).json({ ok: false, error: 'দৈনিক ট্রান্সফার সীমা নীতি আপডেট করা যায়নি।' });
@@ -1307,6 +1420,15 @@ orgOperationsRouter.post('/admin/payroll/:id/pay', requireAuth, async (req: Auth
   try {
     if (!isSuperAdminUser(req.user)) {
       res.status(403).json({ error: 'বেতন পরিশোধ রেকর্ডের অনুমতি কেবল সুপার অ্যাডমিনের।' });
+      return;
+    }
+    const freezeState = await getEmergencyFreezeState();
+    if (freezeState.active) {
+      res.status(403).json({
+        ok: false,
+        code: 'EMERGENCY_FINANCIAL_FREEZE_ACTIVE',
+        error: `জরুরি আর্থিক ফ্রিজ চালু থাকায় পেরোল বা কোনো বহির্গামী পেমেন্ট সম্পন্ন করা যাবে না। (${freezeState.reason})`,
+      });
       return;
     }
     const id = Number(req.params.id);

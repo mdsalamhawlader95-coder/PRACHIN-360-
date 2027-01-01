@@ -29,10 +29,10 @@ import { ensurePlatformSeed } from './src/db/platformSeed.ts';
 import { saasRouter } from './src/routes/saasRoutes.ts';
 import {
   adminSecuritySettings,
+  financialLedgers,
   landingPageEvents,
   landingPages,
 } from './src/db/platformSchema.ts';
-import { generateNextUserIdentity } from './src/lib/idGenerator.ts';
 import {
   evaluateVendorAccess,
   getVendorControl,
@@ -46,6 +46,8 @@ import {
   setCourierState,
   setVendorLock,
 } from './src/lib/kvStore.ts';
+import { generateNextUserIdentity } from './src/lib/idGenerator.ts';
+import { evaluateTransferSecurityAndAntiTheft } from './src/lib/companyFinancialSecurity.ts';
 import { logPlatformAudit } from './src/lib/saas/tenantContext.ts';
 import {
   platformRouter,
@@ -2086,6 +2088,16 @@ app.get('/api/wallet/bonus-policy', async (_req, res) => {
 const handleUpdateBonusPolicy = async (req: AuthRequest, res: express.Response) => {
   try {
     const updated = await saveWelcomeBonusPolicy(req.body || {}, req.user?.uid || 'admin');
+    await logPlatformAudit({
+      tenantId: 1,
+      actorUid: req.user?.uid || 'admin',
+      actorEmail: req.user?.email,
+      eventType: 'wallet.bonus_policy_updated',
+      resourceType: 'welcome_bonus_policy',
+      resourceId: 'global',
+      summary: `Welcome bonus policy updated (enabled=${updated.welcomeBonusEnabled}, points=${updated.bonusPoints})`,
+      metadata: updated as unknown as Record<string, unknown>,
+    });
     res.json({ policy: updated });
   } catch (err) {
     handleServerError(res, err, 'ওয়েলকাম বোনাস নীতি সংরক্ষণ করা যায়নি।');
@@ -2292,6 +2304,38 @@ app.post('/api/wallet/tx', requireAuth, async (req: AuthRequest, res) => {
 
       let nextBalance = lockedBalance;
       if (direction === 'debit') {
+        const [senderUser] = await tx
+          .select({
+            hierarchyTier: users.hierarchyTier,
+            kycStatus: users.kycStatus,
+            role: users.role,
+          })
+          .from(users)
+          .where(eq(users.uid, actorUid))
+          .limit(1);
+
+        const securityEval = await evaluateTransferSecurityAndAntiTheft({
+          senderUid: actorUid,
+          senderTier: senderUser?.hierarchyTier || 'customer',
+          senderKycStatus: senderUser?.kycStatus || 'Unverified',
+          amount,
+          currentAvailableBalance: lockedBalance,
+          recipientIdentifier: counterparty || 'wallet_out',
+          isCompanyAccount: senderUser?.hierarchyTier === 'company_ownership',
+          isSuperAdmin: senderUser?.role === 'admin',
+          isRootOwner: false,
+          pendingApprovalId: typeof req.body?.pendingApprovalId === 'string' ? req.body.pendingApprovalId : undefined,
+        });
+
+        if (!securityEval.allowed) {
+          return {
+            ok: false as const,
+            status: securityEval.statusCode as 400 | 403 | 409,
+            code: securityEval.code,
+            error: securityEval.error || 'আর্থিক নিরাপত্তা নীতিমালার কারণে লেনদেন প্রত্যাখ্যাত হয়েছে।',
+          };
+        }
+
         const requiredTotal = amount + fee;
         if (lockedBalance < requiredTotal) {
           return {
@@ -2323,16 +2367,25 @@ app.post('/api/wallet/tx', requireAuth, async (req: AuthRequest, res) => {
           };
         }
         nextBalance = debited.walletBalance;
-      } else if (direction === 'credit') {
-        const [credited] = await tx
-          .update(users)
-          .set({
-            walletBalance: sql`${users.walletBalance} + ${amount}`,
-            updatedAt: new Date(),
-          })
-          .where(eq(users.uid, actorUid))
-          .returning({ walletBalance: users.walletBalance });
-        nextBalance = credited?.walletBalance ?? lockedBalance;
+
+        await tx.insert(financialLedgers).values({
+          ledgerType: 'customer_wallet',
+          entryRef: txRef,
+          userUid: actorUid,
+          direction: 'debit',
+          amount: requiredTotal,
+          previousBalance: lockedBalance,
+          newBalance: nextBalance,
+          reason: `${serviceName} (${txType}) to ${counterparty || 'counterparty'}${note ? `: ${note}` : ''}`,
+          adminUid: actorUid,
+          status: 'verified',
+          metaJson: {
+            txType,
+            baseAmount: amount,
+            fee,
+            counterparty,
+          },
+        });
       }
 
       const [created] = await tx
@@ -2347,7 +2400,7 @@ app.post('/api/wallet/tx', requireAuth, async (req: AuthRequest, res) => {
           fee,
           counterparty,
           note,
-          status: direction === 'request' ? 'Requested (Demo)' : 'Completed (Demo)',
+          status: direction === 'request' ? 'Pending Verification' : 'Completed',
         })
         .returning();
 
