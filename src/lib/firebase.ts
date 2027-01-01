@@ -79,12 +79,43 @@ export async function updateCurrentUserPassword(newPassword: string): Promise<bo
   return true;
 }
 
-function getSavedGateToken(): string {
+let inMemoryGateToken = '';
+
+export function getClientDeviceId(): string {
   try {
-    return typeof window !== 'undefined' ? localStorage.getItem('prachin_gate_session') || '' : '';
+    if (typeof window === 'undefined') return 'server';
+    let deviceId = localStorage.getItem('prachin_device_id') || '';
+    if (!deviceId) {
+      deviceId = `dev_${Math.random().toString(36).slice(2, 12)}`;
+      localStorage.setItem('prachin_device_id', deviceId);
+    }
+    return deviceId;
   } catch {
-    return '';
+    return 'mobile_web';
   }
+}
+
+export function setInMemoryGateToken(token: string): void {
+  inMemoryGateToken = String(token || '').trim();
+  try {
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('prachin_gate_session');
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getSavedGateToken(): string {
+  // Always purge any legacy 7-day persisted localStorage token so QR scans cannot auto-open an account
+  try {
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('prachin_gate_session');
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return inMemoryGateToken;
 }
 
 export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
@@ -100,6 +131,7 @@ export async function authFetch(input: string, init: RequestInit = {}): Promise<
       throw new Error('অনুগ্রহ করে আগে সাইন ইন করুন।');
     }
     headers.set('x-gate-token', gateToken);
+    headers.set('x-device-id', getClientDeviceId());
   }
   if (typeof init.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
@@ -118,6 +150,7 @@ export async function optionalAuthFetch(input: string, init: RequestInit = {}): 
     const gateToken = getSavedGateToken();
     if (gateToken) {
       headers.set('x-gate-token', gateToken);
+      headers.set('x-device-id', getClientDeviceId());
     }
   }
   if (typeof init.body === 'string' && !headers.has('Content-Type')) {

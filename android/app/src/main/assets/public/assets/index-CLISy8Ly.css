@@ -152,6 +152,7 @@
     --color-sky-700: oklch(50% .134 242.749);
     --color-sky-800: oklch(44.3% .11 240.79);
     --color-sky-900: oklch(39.1% .09 240.876);
+    --color-sky-950: oklch(29.3% .066 243.157);
     --color-blue-50: oklch(97% .014 254.604);
     --color-blue-100: oklch(93.2% .032 255.585);
     --color-blue-200: oklch(88.2% .059 254.128);
@@ -1078,10 +1079,6 @@
     margin-left: calc(var(--spacing) * -2);
   }
 
-  .ml-0\.5 {
-    margin-left: calc(var(--spacing) * .5);
-  }
-
   .ml-1 {
     margin-left: var(--spacing);
   }
@@ -1385,10 +1382,6 @@
 
   .max-h-\[85vh\] {
     max-height: 85vh;
-  }
-
-  .max-h-\[88vh\] {
-    max-height: 88vh;
   }
 
   .max-h-\[90vh\] {
@@ -2177,6 +2170,10 @@
     column-gap: calc(var(--spacing) * 2);
   }
 
+  .gap-x-2\.5 {
+    column-gap: calc(var(--spacing) * 2.5);
+  }
+
   .gap-x-3 {
     column-gap: calc(var(--spacing) * 3);
   }
@@ -2197,6 +2194,10 @@
     --tw-space-x-reverse: 0;
     margin-inline-start: calc(calc(var(--spacing) * 2) * var(--tw-space-x-reverse));
     margin-inline-end: calc(calc(var(--spacing) * 2) * calc(1 - var(--tw-space-x-reverse)));
+  }
+
+  .gap-y-0\.5 {
+    row-gap: calc(var(--spacing) * .5);
   }
 
   .gap-y-1 {
@@ -5138,10 +5139,6 @@
     padding-left: calc(var(--spacing) * 4);
   }
 
-  .pl-5 {
-    padding-left: calc(var(--spacing) * 5);
-  }
-
   .pl-8 {
     padding-left: calc(var(--spacing) * 8);
   }
@@ -5981,6 +5978,10 @@
     .text-sky-900\/75 {
       color: color-mix(in oklab, var(--color-sky-900) 75%, transparent);
     }
+  }
+
+  .text-sky-950 {
+    color: var(--color-sky-950);
   }
 
   .text-slate-100 {
@@ -7784,10 +7785,6 @@
       padding: calc(var(--spacing) * 10);
     }
 
-    .sm\:px-3 {
-      padding-inline: calc(var(--spacing) * 3);
-    }
-
     .sm\:px-4 {
       padding-inline: calc(var(--spacing) * 4);
     }
@@ -7806,10 +7803,6 @@
 
     .sm\:px-20 {
       padding-inline: calc(var(--spacing) * 20);
-    }
-
-    .sm\:py-1\.5 {
-      padding-block: calc(var(--spacing) * 1.5);
     }
 
     .sm\:py-2 {

@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { DEFAULT_COMPANY_SIGNUP_BASE_URL } from './CompanySignupQrModal.tsx';
-import { optionalAuthFetch } from '../lib/firebase.ts';
+import { getClientDeviceId, optionalAuthFetch } from '../lib/firebase.ts';
 
 export interface SafeQrRecipient {
   displayName: string;
@@ -225,7 +225,10 @@ export function CustomerQrModal({
     setRecipient(null);
     try {
       const headers: Record<string, string> = {};
-      if (gateToken) headers['x-gate-token'] = gateToken;
+      if (gateToken) {
+        headers['x-gate-token'] = gateToken;
+        headers['x-device-id'] = getClientDeviceId();
+      }
       const res = await optionalAuthFetch(`/api/wallet/qr-recipient/${encodeURIComponent(clean)}`, {
         headers,
       });

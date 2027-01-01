@@ -25,7 +25,14 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { auth, logOut, optionalAuthFetch, signInWithGoogle } from './lib/firebase.ts';
+import {
+  auth,
+  getClientDeviceId,
+  logOut,
+  optionalAuthFetch,
+  setInMemoryGateToken,
+  signInWithGoogle,
+} from './lib/firebase.ts';
 import {
   SERVICE_CATEGORIES,
   TOTAL_BUILTIN_SERVICES,
@@ -81,6 +88,7 @@ import {
 } from './components/CompanySignupQrModal.tsx';
 import { CustomerQrModal } from './components/CustomerQrModal.tsx';
 import { BalancePermissionModal } from './components/BalancePermissionModal.tsx';
+import { formatProfessionalName } from './lib/nameFormat.ts';
 import {
   DEFAULT_CHATBOOK_COLOR,
   resolveAccentHex,
@@ -158,21 +166,13 @@ export default function App() {
   const [fbUser, setFbUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [gateToken, setGateToken] = useState<string>(() => {
-    try {
-      return localStorage.getItem('prachin_gate_session') || '';
-    } catch {
-      return '';
-    }
+    // Never auto-unlock from localStorage; purge any legacy stored gate token immediately
+    setInMemoryGateToken('');
+    return '';
   });
   const [gateUser, setGateUser] = useState<GateUserSessionInfo | null>(null);
   const [userReferralCard, setUserReferralCard] = useState<string>('');
-  const [gateChecking, setGateChecking] = useState<boolean>(() => {
-    try {
-      return Boolean(localStorage.getItem('prachin_gate_session'));
-    } catch {
-      return false;
-    }
-  });
+  const [gateChecking, setGateChecking] = useState<boolean>(false);
   const [qrSignupAction] = useState<{ openNewAccount: boolean; refId: string }>(() => {
     try {
       const p = new URLSearchParams(window.location.search);
@@ -204,6 +204,22 @@ export default function App() {
   const [customerQrLookupCode, setCustomerQrLookupCode] = useState('');
   const [showBalancePermissionModal, setShowBalancePermissionModal] = useState(false);
   const [balanceDisplayAllowed, setBalanceDisplayAllowed] = useState(false);
+  // Strict hard wall: whenever ANY QR link (?action=new-account or ?action=customer-qr) is opened,
+  // force the fresh security gate FIRST so no device can auto-open an account or see a balance.
+  const [qrForceGate, setQrForceGate] = useState<boolean>(() => {
+    try {
+      const p = new URLSearchParams(window.location.search);
+      const action = (p.get('action') || '').toLowerCase();
+      return (
+        action === 'new-account' ||
+        action === 'register' ||
+        action === 'customer-qr' ||
+        window.location.pathname === '/register'
+      );
+    } catch {
+      return false;
+    }
+  });
 
   const [view, setView] = useState<AppView>('home');
   const [navHistory, setNavHistory] = useState<Array<{ view: AppView; scrollY: number }>>([]);
@@ -388,12 +404,13 @@ export default function App() {
 
   const isUnlocked = Boolean(fbUser) || Boolean(gateToken && gateUser);
   const actorUid = fbUser?.uid || gateUser?.uid || `guest_${guestId}`;
-  const actorName =
+  const actorName = formatProfessionalName(
     profileNameOverride ||
-    fbUser?.displayName ||
-    gateUser?.displayName ||
-    fbUser?.email?.split('@')[0] ||
-    'আব্দুস সালাম';
+      fbUser?.displayName ||
+      gateUser?.displayName ||
+      fbUser?.email?.split('@')[0] ||
+      'আব্দুস সালাম',
+  );
 
   const handleChangeChatBookColor = (colorVal: string) => {
     setChatBookColor(colorVal);
@@ -440,7 +457,12 @@ export default function App() {
       const next = !b;
       if (next) {
         if (gateToken && !fbUser) {
-          fetch('/api/auth/gate-session', { headers: { 'x-gate-token': gateToken } })
+          fetch('/api/auth/gate-session', {
+            headers: {
+              'x-gate-token': gateToken,
+              'x-device-id': getClientDeviceId(),
+            },
+          })
             .then((r) => (r.ok ? r.json() : null))
             .then((d) => {
               if (typeof d?.user?.balanceDisplayAllowed === 'boolean') {
@@ -485,7 +507,10 @@ export default function App() {
     let cancelled = false;
     setGateChecking(true);
     fetch('/api/auth/gate-session', {
-      headers: { 'x-gate-token': gateToken },
+      headers: {
+        'x-gate-token': gateToken,
+        'x-device-id': getClientDeviceId(),
+      },
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -499,11 +524,7 @@ export default function App() {
             setWalletBalance(data.user.walletBalance);
           }
         } else {
-          try {
-            localStorage.removeItem('prachin_gate_session');
-          } catch {
-            // ignore
-          }
+          setInMemoryGateToken('');
           setGateToken('');
           setGateUser(null);
         }
@@ -543,22 +564,22 @@ export default function App() {
     };
   }, [isUnlocked, gateUser?.referralCard4x4]);
 
-  // If an already signed-in user scans the Company New-Account QR, open Account Opening directly without breaking their session
+  // If a user completed fresh authentication after scanning a Company New-Account QR, open Account Opening directly
   useEffect(() => {
-    if (qrSignupAction.openNewAccount && isUnlocked) {
+    if (qrSignupAction.openNewAccount && isUnlocked && !qrForceGate) {
       setPrefilledRefCode(qrSignupAction.refId || DEFAULT_COMPANY_REF_ID);
       setShowAccountOpening(true);
     }
-  }, [qrSignupAction.openNewAccount, qrSignupAction.refId, isUnlocked]);
+  }, [qrSignupAction.openNewAccount, qrSignupAction.refId, isUnlocked, qrForceGate]);
 
-  // If a signed-in user scans a Customer Personal QR (?action=customer-qr&to=...), open Details / Send Money / Cash Out directly
+  // If a user completed fresh authentication after scanning a Customer Personal QR, open safe Details / Send Money / Cash Out ONLY
   useEffect(() => {
-    if (qrCustomerAction.open && qrCustomerAction.targetCode && isUnlocked) {
+    if (qrCustomerAction.open && qrCustomerAction.targetCode && isUnlocked && !qrForceGate) {
       setCustomerQrLookupCode(qrCustomerAction.targetCode);
       setShowCustomerQr(true);
       setQrCustomerAction({ open: false, targetCode: '' });
     }
-  }, [qrCustomerAction.open, qrCustomerAction.targetCode, isUnlocked]);
+  }, [qrCustomerAction.open, qrCustomerAction.targetCode, isUnlocked, qrForceGate]);
 
   // Load Prachin Connect public config (default-OFF gate + theme/branding)
   useEffect(() => {
@@ -1273,16 +1294,25 @@ export default function App() {
           </p>
           <p className="text-xs text-white/85 mt-1">নিরাপদ সেশন যাচাই হচ্ছে...</p>
         </div>
-      ) : !landingSlug && !isUnlocked ? (
+      ) : !landingSlug && (!isUnlocked || qrForceGate) ? (
         <BkashLoginGate
           themeColor={chatBookColor}
           accentHex={activeAccentHex}
           appName={publicConfig?.branding?.appName || 'Prachin Chat Book'}
           initialTab={qrSignupAction.openNewAccount ? 'register' : 'login'}
           companyRefId={qrSignupAction.openNewAccount ? qrSignupAction.refId : ''}
+          qrGuardMode={
+            qrSignupAction.openNewAccount
+              ? 'company_signup'
+              : qrCustomerAction.open
+                ? 'customer_qr'
+                : null
+          }
           onUnlocked={(token, user) => {
+            setInMemoryGateToken(token);
             setGateToken(token);
             setGateUser(user);
+            setQrForceGate(false);
             if (typeof user.balanceDisplayAllowed === 'boolean') {
               setBalanceDisplayAllowed(user.balanceDisplayAllowed);
             }
@@ -1291,7 +1321,10 @@ export default function App() {
             }
             setChatBookSubScreen('home');
           }}
-          onAdminGoogleSignIn={handleSignIn}
+          onAdminGoogleSignIn={() => {
+            setQrForceGate(false);
+            void handleSignIn();
+          }}
         />
       ) : !landingSlug && view === 'home' ? (
         <BkashChatBookShell
@@ -1353,11 +1386,7 @@ export default function App() {
           onServiceClick={handleServiceClick}
           onSignIn={handleSignIn}
           onSignOut={() => {
-            try {
-              localStorage.removeItem('prachin_gate_session');
-            } catch {
-              // ignore
-            }
+            setInMemoryGateToken('');
             setGateToken('');
             setGateUser(null);
             setUserReferralCard('');
@@ -2008,10 +2037,8 @@ export default function App() {
                 </div>
                 <div>
                   <p className="text-sm font-bold">ওয়ালেট ও রেফারেল</p>
-                  <p className="text-xs text-[#EFE6FF]/85 font-mono tabular-nums">
-                    {balanceDisplayAllowed || isAdmin
-                      ? `ব্যালেন্স: ৳${walletBalance.toLocaleString('en-US')}.00`
-                      : 'ব্যালেন্স: ০-০-০ (অনুমতি সাপেক্ষে)'}
+                  <p className="text-xs text-[#EFE6FF]/85">
+                    ব্যালেন্স দেখতে প্রোফাইল ছবির পাশে <strong>অ্যাকাউন্ট দেখুন</strong> চাপুন
                   </p>
                 </div>
               </div>

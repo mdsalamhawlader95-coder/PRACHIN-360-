@@ -13,9 +13,18 @@ async function getGateHmacSecret(): Promise<string> {
   return generated;
 }
 
+export function hashDeviceId(deviceId: string): string {
+  return crypto
+    .createHash('sha256')
+    .update(String(deviceId || '').trim() || 'unknown-device')
+    .digest('hex')
+    .slice(0, 32);
+}
+
 export async function signGateSessionToken(payload: {
   uid: string;
   email: string;
+  deviceHash?: string;
   iat: number;
   exp: number;
 }): Promise<string> {
@@ -27,7 +36,8 @@ export async function signGateSessionToken(payload: {
 
 export async function verifyGateSessionToken(
   token: string,
-): Promise<{ uid: string; email: string; iat?: number; exp: number } | null> {
+  expectedDeviceId?: string,
+): Promise<{ uid: string; email: string; deviceHash?: string; iat?: number; exp: number } | null> {
   const parts = String(token || '').split('.');
   if (parts.length !== 3 || parts[0] !== 'pgs1') return null;
   const [, body, sig] = parts;
@@ -41,10 +51,16 @@ export async function verifyGateSessionToken(
     const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as {
       uid: string;
       email: string;
+      deviceHash?: string;
       iat?: number;
       exp: number;
     };
     if (!parsed?.uid || Date.now() > Number(parsed.exp || 0)) return null;
+    if (parsed.deviceHash) {
+      if (!expectedDeviceId || hashDeviceId(expectedDeviceId) !== parsed.deviceHash) {
+        return null;
+      }
+    }
     return parsed;
   } catch {
     return null;

@@ -512,24 +512,10 @@ export function WalletReferralView({
                 </span>
               )}
             </div>
-            <div className="flex flex-wrap items-baseline gap-5 pt-1">
-              <div>
-                <div className="text-[11px] text-rose-200">নগদ ওয়ালেট</div>
-                <div className="text-3xl font-bold font-mono tabular-nums">
-                  ৳ {walletBalance.toLocaleString('en-US')}.00
-                </div>
+            <div className="pt-1">
+              <div className="inline-flex items-center gap-2 rounded-xl bg-white/15 border border-white/25 px-3.5 py-2 text-xs font-semibold text-white">
+                ব্যালেন্স কেবল হোম পেজে আপনার প্রোফাইল ছবির পাশে <strong>অ্যাকাউন্ট দেখুন</strong> বাটনে দেখা যাবে।
               </div>
-              {pointAccount && (
-                <div className="border-l border-white/20 pl-5">
-                  <div className="text-[11px] text-rose-200">উপলব্ধ পয়েন্ট (১ Pt = ৳{rateBdt})</div>
-                  <div className="text-2xl font-bold font-mono tabular-nums text-amber-200">
-                    {pointAccount.availablePoints.toLocaleString('en-US')} Pts
-                    <span className="text-xs font-normal text-rose-100 ml-1.5">
-                      (= ৳{Math.round(pointAccount.availablePoints * rateBdt).toLocaleString('en-US')})
-                    </span>
-                  </div>
-                </div>
-              )}
             </div>
             <p className="text-[11px] text-rose-100/80">
               ব্যালেন্স ও পয়েন্ট কেবল সার্ভার-সাইড যাচাইকৃত লেজার এবং অনুমোদনের মাধ্যমে পরিবর্তিত হয়।

@@ -70081,12 +70081,31 @@ async function updateCurrentUserPassword(newPassword) {
 	await updatePassword(auth.currentUser, newPassword);
 	return true;
 }
+var inMemoryGateToken = "";
+function getClientDeviceId() {
+	try {
+		if (typeof window === "undefined") return "server";
+		let deviceId = localStorage.getItem("prachin_device_id") || "";
+		if (!deviceId) {
+			deviceId = `dev_${Math.random().toString(36).slice(2, 12)}`;
+			localStorage.setItem("prachin_device_id", deviceId);
+		}
+		return deviceId;
+	} catch {
+		return "mobile_web";
+	}
+}
+function setInMemoryGateToken(token) {
+	inMemoryGateToken = String(token || "").trim();
+	try {
+		if (typeof window !== "undefined") localStorage.removeItem("prachin_gate_session");
+	} catch {}
+}
 function getSavedGateToken() {
 	try {
-		return typeof window !== "undefined" ? localStorage.getItem("prachin_gate_session") || "" : "";
-	} catch {
-		return "";
-	}
+		if (typeof window !== "undefined") localStorage.removeItem("prachin_gate_session");
+	} catch {}
+	return inMemoryGateToken;
 }
 async function authFetch(input, init = {}) {
 	await auth.authStateReady();
@@ -70099,6 +70118,7 @@ async function authFetch(input, init = {}) {
 		const gateToken = getSavedGateToken();
 		if (!gateToken) throw new Error("অনুগ্রহ করে আগে সাইন ইন করুন।");
 		headers.set("x-gate-token", gateToken);
+		headers.set("x-device-id", getClientDeviceId());
 	}
 	if (typeof init.body === "string" && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
 	return fetch(input, {
@@ -70115,7 +70135,10 @@ async function optionalAuthFetch(input, init = {}) {
 		headers.set("Authorization", `Bearer ${token}`);
 	} else {
 		const gateToken = getSavedGateToken();
-		if (gateToken) headers.set("x-gate-token", gateToken);
+		if (gateToken) {
+			headers.set("x-gate-token", gateToken);
+			headers.set("x-device-id", getClientDeviceId());
+		}
 	}
 	if (typeof init.body === "string" && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
 	return fetch(input, {
@@ -83170,17 +83193,15 @@ function WalletModal({ txType, serviceName, balance, balanceDisplayAllowed = tru
 			className: "space-y-5",
 			children: [
 				/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-					className: "flex items-center justify-between pb-4 border-b border-slate-100",
-					children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("p", {
-						className: "text-xs text-slate-500",
-						children: "বর্তমান ওয়ালেট ব্যালেন্স"
-					}), balanceDisplayAllowed ? /* @__PURE__ */ import_jsx_runtime.jsxs("p", {
-						className: "text-2xl font-bold font-mono tabular-nums text-slate-900",
-						children: ["৳", balance.toLocaleString("en-US")]
-					}) : /* @__PURE__ */ import_jsx_runtime.jsx("p", {
-						className: "text-sm font-bold text-amber-700 mt-0.5",
-						children: "০-০-০ · সুপার অ্যাডমিনের অনুমতি বা টাকা পাঠানোর পর দেখাবে"
-					})] }), /* @__PURE__ */ import_jsx_runtime.jsx(CreditCard, { className: "w-6 h-6 text-[#4A1780]" })]
+					className: "flex items-center justify-between pb-3 border-b border-slate-100 gap-2",
+					children: [/* @__PURE__ */ import_jsx_runtime.jsxs("p", {
+						className: "text-xs text-slate-600",
+						children: [
+							"ব্যালেন্স কেবল প্রোফাইল ছবির পাশে ",
+							/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "অ্যাকাউন্ট দেখুন" }),
+							" বাটনে প্রদর্শিত হয়।"
+						]
+					}), /* @__PURE__ */ import_jsx_runtime.jsx(CreditCard, { className: "w-5 h-5 text-[#4A1780] shrink-0" })]
 				}),
 				/* @__PURE__ */ import_jsx_runtime.jsxs("form", {
 					onSubmit: handleSend,
@@ -89707,43 +89728,16 @@ function WalletReferralView({ guestId, isSignedIn, walletBalance, pointConversio
 									})
 								]
 							}),
-							/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-								className: "flex flex-wrap items-baseline gap-5 pt-1",
-								children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
-									className: "text-[11px] text-rose-200",
-									children: "নগদ ওয়ালেট"
-								}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-									className: "text-3xl font-bold font-mono tabular-nums",
+							/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+								className: "pt-1",
+								children: /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "inline-flex items-center gap-2 rounded-xl bg-white/15 border border-white/25 px-3.5 py-2 text-xs font-semibold text-white",
 									children: [
-										"৳ ",
-										walletBalance.toLocaleString("en-US"),
-										".00"
+										"ব্যালেন্স কেবল হোম পেজে আপনার প্রোফাইল ছবির পাশে ",
+										/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "অ্যাকাউন্ট দেখুন" }),
+										" বাটনে দেখা যাবে।"
 									]
-								})] }), pointAccount && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-									className: "border-l border-white/20 pl-5",
-									children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-										className: "text-[11px] text-rose-200",
-										children: [
-											"উপলব্ধ পয়েন্ট (১ Pt = ৳",
-											rateBdt,
-											")"
-										]
-									}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-										className: "text-2xl font-bold font-mono tabular-nums text-amber-200",
-										children: [
-											pointAccount.availablePoints.toLocaleString("en-US"),
-											" Pts",
-											/* @__PURE__ */ import_jsx_runtime.jsxs("span", {
-												className: "text-xs font-normal text-rose-100 ml-1.5",
-												children: [
-													"(= ৳",
-													Math.round(pointAccount.availablePoints * rateBdt).toLocaleString("en-US"),
-													")"
-												]
-											})
-										]
-									})]
-								})]
+								})
 							}),
 							/* @__PURE__ */ import_jsx_runtime.jsx("p", {
 								className: "text-[11px] text-rose-100/80",
@@ -92879,6 +92873,11 @@ var TR = {
 		"बैलेंस देखें",
 		"عرض الرصيد"
 	],
+	"অ্যাকাউন্ট দেখুন": [
+		"View account",
+		"खाता देखें",
+		"عرض الحساب"
+	],
 	"সেন্ড মানি": [
 		"Send money",
 		"पैसे भेजें",
@@ -93145,7 +93144,10 @@ function BkashChatBookShell(props) {
 		setShowTransferModal(true);
 		try {
 			const headers = {};
-			if (props.gateToken) headers["x-gate-token"] = props.gateToken;
+			if (props.gateToken) {
+				headers["x-gate-token"] = props.gateToken;
+				headers["x-device-id"] = getClientDeviceId();
+			}
 			const res = await fetch("/api/wallet/funds", { headers });
 			if (res.ok) {
 				const d = await res.json();
@@ -93169,7 +93171,10 @@ function BkashChatBookShell(props) {
 				"Content-Type": "application/json",
 				"Idempotency-Key": idempotencyKey
 			};
-			if (props.gateToken) headers["x-gate-token"] = props.gateToken;
+			if (props.gateToken) {
+				headers["x-gate-token"] = props.gateToken;
+				headers["x-device-id"] = getClientDeviceId();
+			}
 			const res = await fetch("/api/wallet/transfer-points", {
 				method: "POST",
 				headers,
@@ -93188,7 +93193,10 @@ function BkashChatBookShell(props) {
 			setTransferMsg(`সফলভাবে ${pts} পয়েন্ট ট্রান্সফার হয়েছে!`);
 			setTransferPoints("");
 			if (d.balances && typeof d.balances.wallet_balance === "number") props.onFundsUpdated?.(d.balances.wallet_balance);
-			const fRes = await fetch("/api/wallet/funds", { headers: props.gateToken ? { "x-gate-token": props.gateToken } : {} });
+			const fRes = await fetch("/api/wallet/funds", { headers: props.gateToken ? {
+				"x-gate-token": props.gateToken,
+				"x-device-id": getClientDeviceId()
+			} : {} });
 			if (fRes.ok) {
 				const fd = await fRes.json();
 				if (Array.isArray(fd.funds)) setFundsList(fd.funds);
@@ -93637,8 +93645,8 @@ function BkashChatBookShell(props) {
 							onClick: () => props.onOpenCustomerQr?.()
 						}] : [],
 						...isAdmin && props.onOpenBalancePermissionPanel ? [{
-							icon: ShieldCheck,
-							label: "ব্যালেন্স দেখার অনুমতি",
+							icon: Users,
+							label: "কাস্টমার অ্যাকাউন্ট (Admin)",
 							onClick: () => props.onOpenBalancePermissionPanel?.()
 						}] : [],
 						{
@@ -93732,7 +93740,7 @@ function BkashChatBookShell(props) {
 										type: "button",
 										onClick: onToggleBalance,
 										className: "mt-1 inline-flex items-center gap-2 bg-white text-slate-900 rounded-full p-1 pr-3 text-xs sm:text-sm font-semibold shadow-xs active:scale-95 transition-transform",
-										"aria-label": "ব্যালেন্স দেখুন",
+										"aria-label": "অ্যাকাউন্ট দেখুন",
 										children: [
 											/* @__PURE__ */ import_jsx_runtime.jsx("span", {
 												className: "px-2.5 py-0.5 rounded-full text-white font-bold text-xs",
@@ -93741,7 +93749,7 @@ function BkashChatBookShell(props) {
 											}),
 											/* @__PURE__ */ import_jsx_runtime.jsx("span", {
 												className: "font-mono tabular-nums",
-												children: balanceShown ? props.balanceDisplayAllowed === false ? "অনুমতি সাপেক্ষে (০-০-০)" : `${walletBalance.toLocaleString("en-US")}.00` : trLabel("ব্যালেন্স দেখুন", lang)
+												children: balanceShown ? props.balanceDisplayAllowed === false ? "অনুমতি সাপেক্ষে (০-০-০)" : `${walletBalance.toLocaleString("en-US")}.00` : trLabel("অ্যাকাউন্ট দেখুন", lang)
 											}),
 											balanceShown ? /* @__PURE__ */ import_jsx_runtime.jsx(EyeOff, { className: "w-3.5 h-3.5 text-slate-400" }) : /* @__PURE__ */ import_jsx_runtime.jsx(Eye, { className: "w-3.5 h-3.5 text-slate-400" })
 										]
@@ -94200,21 +94208,13 @@ function BkashChatBookShell(props) {
 												children: "সব স্টেটমেন্ট →"
 											})]
 										}),
-										/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-											className: "flex items-baseline justify-between gap-2",
-											children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
-												className: "text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-slate-900",
-												children: balanceShown ? props.balanceDisplayAllowed === false ? "অনুমতি সাপেক্ষে" : `৳${walletBalance.toLocaleString("en-US")}.00` : "৳•••••"
-											}), /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
-												type: "button",
-												onClick: onToggleBalance,
-												className: "text-xs font-semibold text-slate-600 hover:text-slate-900 inline-flex items-center gap-1",
-												children: [balanceShown ? /* @__PURE__ */ import_jsx_runtime.jsx(EyeOff, { className: "w-3.5 h-3.5" }) : /* @__PURE__ */ import_jsx_runtime.jsx(Eye, { className: "w-3.5 h-3.5" }), balanceShown ? "লুকান" : "দেখুন"]
-											})]
-										}),
-										props.balanceDisplayAllowed === false && balanceShown && /* @__PURE__ */ import_jsx_runtime.jsx("p", {
-											className: "text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5",
-											children: "নতুন অ্যাকাউন্ট ০-০-০ থেকে শুরু হয়। সুপার অ্যাডমিনের অনুমতি বা অন্য অ্যাকাউন্ট থেকে টাকা পাঠানোর পর ব্যালেন্স দেখাবে।"
+										/* @__PURE__ */ import_jsx_runtime.jsxs("p", {
+											className: "text-[11px] font-medium text-slate-600 bg-white border border-slate-200 rounded-xl px-3 py-2",
+											children: [
+												"ব্যালেন্স দেখতে উপরে আপনার প্রোফাইল ছবির পাশে ",
+												/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "অ্যাকাউন্ট দেখুন" }),
+												" বাটনে ট্যাপ করুন।"
+											]
 										}),
 										/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 											className: "grid grid-cols-2 gap-2",
@@ -94662,22 +94662,21 @@ function BkashChatBookShell(props) {
 			subScreen === "history" && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [renderTopSubBar("লেনদেন ও ইনবক্স"), /* @__PURE__ */ import_jsx_runtime.jsxs("main", {
 				className: "max-w-4xl mx-auto p-4 sm:p-6 space-y-4",
 				children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-					className: "bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between",
+					className: "bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between gap-3",
 					children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
-						className: "text-xs text-slate-500",
-						children: "বর্তমান ব্যালেন্স"
+						className: "text-xs font-bold text-slate-800",
+						children: "লেনদেন স্টেটমেন্ট ও ইনবক্স"
 					}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-						className: "text-2xl font-extrabold font-mono tabular-nums",
-						style: { color: accentHex },
+						className: "text-[11px] text-slate-500 mt-0.5",
 						children: [
-							"৳",
-							walletBalance.toLocaleString("en-US"),
-							".00"
+							"ব্যালেন্স দেখতে প্রোফাইল ছবির পাশে ",
+							/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "অ্যাকাউন্ট দেখুন" }),
+							" বাটন ব্যবহার করুন।"
 						]
 					})] }), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
 						type: "button",
 						onClick: () => onOpenWalletReferral(),
-						className: "px-4 py-2 rounded-xl text-white text-xs font-bold",
+						className: "px-4 py-2 rounded-xl text-white text-xs font-bold shrink-0",
 						style: { background: themeColor },
 						children: "ওয়ালেট ও রেফারেল"
 					})]
@@ -94777,7 +94776,7 @@ function BkashChatBookShell(props) {
 							{
 								icon: Wallet,
 								label: "ওয়ালেট ও রেফারেল",
-								sub: `ব্যালেন্স ৳${walletBalance.toLocaleString("en-US")}`,
+								sub: "ফান্ড ট্রান্সফার ও রেফারেল ব্যবস্থাপনা",
 								onClick: () => onOpenWalletReferral()
 							},
 							{
@@ -95134,7 +95133,7 @@ function BkashChatBookShell(props) {
 										type: "button",
 										onClick: props.onOpenBalancePermissionPanel,
 										className: "px-3.5 py-2 rounded-xl border border-amber-200 bg-amber-50 text-xs font-bold text-amber-900 hover:bg-amber-100 inline-flex items-center gap-1.5",
-										children: [/* @__PURE__ */ import_jsx_runtime.jsx(ShieldCheck, { className: "w-3.5 h-3.5" }), " ব্যালেন্স অনুমতি"]
+										children: [/* @__PURE__ */ import_jsx_runtime.jsx(Users, { className: "w-3.5 h-3.5" }), " কাস্টমার অ্যাকাউন্ট (Admin)"]
 									}),
 									props.onOpenCompanySignupQr && /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
 										type: "button",
@@ -95333,18 +95332,13 @@ function BkashChatBookShell(props) {
 								children: /* @__PURE__ */ import_jsx_runtime.jsx(X, { className: "w-4 h-4" })
 							})]
 						}),
-						fundsList.length > 0 && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
-							className: "grid grid-cols-2 gap-2",
-							children: fundsList.map((f) => /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-								className: "rounded-xl bg-slate-50 border border-slate-200 p-2.5",
-								children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
-									className: "text-[10.5px] font-semibold text-slate-500 line-clamp-1",
-									children: f.labelBn
-								}), /* @__PURE__ */ import_jsx_runtime.jsx("div", {
-									className: "text-sm font-extrabold font-mono text-slate-900 mt-0.5",
-									children: f.balance.toLocaleString("en-US")
-								})]
-							}, f.id))
+						/* @__PURE__ */ import_jsx_runtime.jsxs("p", {
+							className: "text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2",
+							children: [
+								"ব্যালেন্স কেবল প্রোফাইল ছবির পাশে ",
+								/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "অ্যাকাউন্ট দেখুন" }),
+								" বাটনে প্রদর্শিত হয়। নিচ থেকে উৎস ও গন্তব্য ফান্ড নির্বাচন করে ট্রান্সফার করুন।"
+							]
 						}),
 						transferErr && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
 							className: "rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-800",
@@ -95488,7 +95482,7 @@ function BkashChatBookShell(props) {
 	});
 }
 // src/components/BkashLoginGate.tsx
-function BkashLoginGate({ themeColor, accentHex, appName, initialTab = "login", companyRefId = "", onUnlocked, onAdminGoogleSignIn }) {
+function BkashLoginGate({ themeColor, accentHex, appName, initialTab = "login", companyRefId = "", qrGuardMode = null, onUnlocked, onAdminGoogleSignIn }) {
 	const [authTab, setAuthTab] = import_react.useState(initialTab);
 	const [step, setStep] = import_react.useState("credentials");
 	const [name, setName] = import_react.useState("হাকিম কবিরাজ আব্দুস সালাম");
@@ -95560,16 +95554,7 @@ function BkashLoginGate({ themeColor, accentHex, appName, initialTab = "login", 
 		}
 		setBusy(true);
 		try {
-			let deviceId = "";
-			try {
-				deviceId = localStorage.getItem("prachin_device_id") || "";
-				if (!deviceId) {
-					deviceId = `dev_${Math.random().toString(36).slice(2, 12)}`;
-					localStorage.setItem("prachin_device_id", deviceId);
-				}
-			} catch {
-				deviceId = "mobile_web";
-			}
+			const deviceId = getClientDeviceId();
 			const platform = window.innerWidth < 1024 ? "mobile" : "desktop";
 			const res = await fetch("/api/auth/verify-otp", {
 				method: "POST",
@@ -95586,9 +95571,7 @@ function BkashLoginGate({ themeColor, accentHex, appName, initialTab = "login", 
 				setError(data.error || "OTP কোডটি সঠিক নয়।");
 				return;
 			}
-			try {
-				localStorage.setItem("prachin_gate_session", data.sessionToken);
-			} catch {}
+			setInMemoryGateToken(data.sessionToken);
 			onUnlocked(data.sessionToken, data.user);
 		} catch {
 			setError("OTP যাচাই করতে সমস্যা হয়েছে।");
@@ -95626,6 +95609,24 @@ function BkashLoginGate({ themeColor, accentHex, appName, initialTab = "login", 
 				children: step === "credentials" ? /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 					className: "p-5 sm:p-6 space-y-5",
 					children: [
+						qrGuardMode === "company_signup" && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+							className: "rounded-2xl bg-sky-50 border border-sky-200 p-3 text-xs text-sky-950 font-semibold flex items-start gap-2",
+							children: [/* @__PURE__ */ import_jsx_runtime.jsx(ShieldCheck, { className: "w-4 h-4 text-sky-700 shrink-0 mt-0.5" }), /* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: [
+								"নিরাপদ প্রবেশ: কোম্পানি QR কোড শুধু ",
+								/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "নতুন অ্যাকাউন্ট খোলার" }),
+								" জন্য। এখানে কোনো পুরোনো অ্যাকাউন্ট বা ব্যালেন্স দেখা যাবে না।"
+							] })]
+						}),
+						qrGuardMode === "customer_qr" && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+							className: "rounded-2xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-950 font-semibold flex items-start gap-2",
+							children: [/* @__PURE__ */ import_jsx_runtime.jsx(Lock, { className: "w-4 h-4 text-rose-700 shrink-0 mt-0.5" }), /* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: [
+								"নিরাপত্তা লক: এই QR কোড ব্যবহার করতে আপনার নিজের অ্যাকাউন্টের ",
+								/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "মোবাইল নম্বর, পাসওয়ার্ড ও ৬-সংখ্যার Gmail OTP" }),
+								" দিয়ে লগইন করুন। অ্যাকাউন্ট না থাকলে আগে ",
+								/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "নতুন অ্যাকাউন্ট" }),
+								" খুলুন। এখানে কারও ব্যালেন্স দেখা যাবে না।"
+							] })]
+						}),
 						/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 							className: "grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-2xl",
 							children: [/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
@@ -98444,8 +98445,8 @@ function CompanySignupQrModal({ companyName = "মেসার্স প্র�
 						})]
 					}),
 					/* @__PURE__ */ import_jsx_runtime.jsx("p", {
-						className: "text-[11px] text-slate-500",
-						children: "পরীক্ষামূলক: এই QR কোড শুধু নতুন গ্রাহক অ্যাকাউন্ট খোলার জন্য তৈরি; পুরোনো অ্যাকাউন্ট, ব্যালেন্স বা নিরাপত্তা গার্ডে কোনো পরিবর্তন করে না।"
+						className: "text-[11px] text-slate-700 font-semibold",
+						children: "সুরক্ষিত প্রবেশ: এই QR কোড যেকোনো মোবাইল থেকে স্ক্যান করলে কোনো পুরোনো অ্যাকাউন্ট বা ব্যালেন্স দেখা যাবে না—শুধু নতুন অ্যাকাউন্ট খোলার ফর্ম (লগইন ও OTP সহ) খুলবে।"
 					})
 				]
 			})]
@@ -98603,7 +98604,10 @@ function CustomerQrModal({ myName, myCompanyUserId = "", myCardNumber4x4 = "", t
 		setRecipient(null);
 		try {
 			const headers = {};
-			if (gateToken) headers["x-gate-token"] = gateToken;
+			if (gateToken) {
+				headers["x-gate-token"] = gateToken;
+				headers["x-device-id"] = getClientDeviceId();
+			}
 			const res = await optionalAuthFetch(`/api/wallet/qr-recipient/${encodeURIComponent(clean)}`, { headers });
 			const data = await res.json();
 			if (!res.ok || !data?.recipient) {
@@ -98977,11 +98981,33 @@ function CustomerQrModal({ myName, myCompanyUserId = "", myCardNumber4x4 = "", t
 		})
 	});
 }
+// src/lib/nameFormat.ts
+/**
+* Formats a customer name cleanly in professional Title Case for Latin/English words
+* (first letter uppercase, remaining letters lowercase) while keeping Bangla and other scripts intact.
+*
+* Examples:
+* - "shahjahan bhandari"  -> "Shahjahan Bhandari"
+* - "PRACHIN CARE LTD"    -> "Prachin Care Ltd"
+* - "md. salam hawlader"  -> "Md. Salam Hawlader"
+* - "হাকিম আব্দুস সালাম"    -> "হাকিম আব্দুস সালাম"
+*/
+function formatProfessionalName(raw) {
+	const cleaned = String(raw || "").replace(/\s+/g, " ").trim();
+	if (!cleaned) return "";
+	return cleaned.split(" ").map((word) => word.split(/(-|'|’)/).map((part) => {
+		if (part === "-" || part === "'" || part === "’" || !part) return part;
+		if (/^[A-Za-z]/.test(part)) return part.charAt(0).toUpperCase() + part.slice(1).toLowerCase();
+		return part;
+	}).join("")).join(" ");
+}
 // src/components/BalancePermissionModal.tsx
 function BalancePermissionModal({ gateToken = "", themeColor = "#0b4da2", onClose }) {
 	const [rows, setRows] = import_react.useState([]);
 	const [loading, setLoading] = import_react.useState(true);
 	const [busyUid, setBusyUid] = import_react.useState("");
+	const [search, setSearch] = import_react.useState("");
+	const [expandedUid, setExpandedUid] = import_react.useState(null);
 	const [error, setError] = import_react.useState("");
 	const [message, setMessage] = import_react.useState("");
 	const loadList = async () => {
@@ -98989,11 +99015,14 @@ function BalancePermissionModal({ gateToken = "", themeColor = "#0b4da2", onClos
 		setError("");
 		try {
 			const headers = {};
-			if (gateToken) headers["x-gate-token"] = gateToken;
+			if (gateToken) {
+				headers["x-gate-token"] = gateToken;
+				headers["x-device-id"] = getClientDeviceId();
+			}
 			const res = await optionalAuthFetch("/api/admin/users/balance-visibility", { headers });
 			const data = await res.json();
 			if (!res.ok || !Array.isArray(data?.accounts)) {
-				setError(data?.error || "তালিকা লোড করা যায়নি।");
+				setError(data?.error || "কাস্টমার অ্যাকাউন্ট তালিকা লোড করা যায়নি।");
 				return;
 			}
 			setRows(data.accounts);
@@ -99006,6 +99035,20 @@ function BalancePermissionModal({ gateToken = "", themeColor = "#0b4da2", onClos
 	import_react.useEffect(() => {
 		loadList();
 	}, []);
+	const filteredRows = import_react.useMemo(() => {
+		const q = search.trim().toLowerCase();
+		if (!q) return rows;
+		return rows.filter((r) => formatProfessionalName(r.displayName).toLowerCase().includes(q) || (r.companyUserId || "").toLowerCase().includes(q) || (r.cardNumber4x4 || "").toLowerCase().includes(q) || (r.phone || "").toLowerCase().includes(q) || (r.email || "").toLowerCase().includes(q));
+	}, [rows, search]);
+	const stats = import_react.useMemo(() => {
+		const total = rows.length;
+		const allowed = rows.filter((r) => r.balanceDisplayAllowed).length;
+		return {
+			total,
+			allowed,
+			pending: total - allowed
+		};
+	}, [rows]);
 	const togglePermission = async (row) => {
 		const nextApproved = !row.balanceDisplayApproved;
 		setBusyUid(row.uid);
@@ -99013,7 +99056,10 @@ function BalancePermissionModal({ gateToken = "", themeColor = "#0b4da2", onClos
 		setMessage("");
 		try {
 			const headers = { "Content-Type": "application/json" };
-			if (gateToken) headers["x-gate-token"] = gateToken;
+			if (gateToken) {
+				headers["x-gate-token"] = gateToken;
+				headers["x-device-id"] = getClientDeviceId();
+			}
 			const res = await optionalAuthFetch(`/api/admin/users/${encodeURIComponent(row.uid)}/balance-visibility`, {
 				method: "POST",
 				headers,
@@ -99024,7 +99070,7 @@ function BalancePermissionModal({ gateToken = "", themeColor = "#0b4da2", onClos
 				setError(data?.error || "অনুমতি আপডেট ব্যর্থ হয়েছে।");
 				return;
 			}
-			setMessage(`${row.displayName}-এর ব্যালেন্স দেখার অনুমতি ${nextApproved ? "অনুমোদিত" : "বন্ধ"} করা হয়েছে।`);
+			setMessage(`${formatProfessionalName(row.displayName)}-এর ব্যালেন্স দেখার অনুমতি ${nextApproved ? "অনুমোদিত" : "বন্ধ"} করা হয়েছে।`);
 			await loadList();
 		} catch {
 			setError("অনুমতি পরিবর্তনে সমস্যা হয়েছে।");
@@ -99040,98 +99086,310 @@ function BalancePermissionModal({ gateToken = "", themeColor = "#0b4da2", onClos
 			default: return "০-০-০ (অনুমতি অপেক্ষমাণ)";
 		}
 	};
+	const formatDate = (iso) => {
+		if (!iso) return "—";
+		try {
+			return new Date(iso).toLocaleDateString("bn-BD", {
+				year: "numeric",
+				month: "short",
+				day: "numeric"
+			});
+		} catch {
+			return iso.slice(0, 10);
+		}
+	};
 	return /* @__PURE__ */ import_jsx_runtime.jsx("div", {
-		className: "fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4",
+		className: "fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4",
 		onClick: onClose,
 		children: /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-			className: "bg-white rounded-3xl max-w-2xl w-full overflow-hidden shadow-2xl border border-slate-200 max-h-[88vh] flex flex-col",
+			className: "bg-white rounded-3xl max-w-3xl w-full overflow-hidden shadow-2xl border border-slate-200 max-h-[90vh] flex flex-col",
 			onClick: (e) => e.stopPropagation(),
-			children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-				className: "px-5 py-4 text-white flex items-center justify-between gap-3 shrink-0",
-				style: { background: themeColor },
-				children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-					className: "flex items-center gap-2.5 min-w-0",
-					children: [/* @__PURE__ */ import_jsx_runtime.jsx(ShieldCheck, { className: "w-5 h-5 shrink-0" }), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-						className: "min-w-0",
-						children: [/* @__PURE__ */ import_jsx_runtime.jsx("h3", {
-							className: "text-sm sm:text-base font-extrabold truncate",
-							children: "ব্যালেন্স দেখার অনুমতি (Super Admin)"
-						}), /* @__PURE__ */ import_jsx_runtime.jsx("p", {
-							className: "text-[11px] text-white/85 truncate",
-							children: "নতুন অ্যাকাউন্ট ০-০-০ থেকে শুরু হয়; অনুমতি বা টাকা পাঠানোর পর ব্যালেন্স দেখাবে"
+			children: [
+				/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+					className: "px-5 py-4 text-white flex items-center justify-between gap-3 shrink-0",
+					style: { background: themeColor },
+					children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+						className: "flex items-center gap-2.5 min-w-0",
+						children: [/* @__PURE__ */ import_jsx_runtime.jsx(Users, { className: "w-5 h-5 shrink-0" }), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+							className: "min-w-0",
+							children: [/* @__PURE__ */ import_jsx_runtime.jsx("h3", {
+								className: "text-sm sm:text-base font-extrabold truncate",
+								children: "কাস্টমার অ্যাকাউন্ট কন্ট্রোল (Super Admin)"
+							}), /* @__PURE__ */ import_jsx_runtime.jsx("p", {
+								className: "text-[11px] text-white/85 truncate",
+								children: "সকল কাস্টমারের নাম, আইডি, ব্যালেন্স, সম্পূর্ণ তথ্য ও ব্যালেন্স দেখার অনুমতি নিয়ন্ত্রণ"
+							})]
+						})]
+					}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+						className: "flex items-center gap-1.5 shrink-0",
+						children: [/* @__PURE__ */ import_jsx_runtime.jsx("button", {
+							type: "button",
+							onClick: () => void loadList(),
+							className: "p-1.5 rounded-full bg-white/15 hover:bg-white/25",
+							"aria-label": "রিফ্রেশ",
+							children: /* @__PURE__ */ import_jsx_runtime.jsx(RefreshCw, { className: `w-4 h-4 ${loading ? "animate-spin" : ""}` })
+						}), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
+							type: "button",
+							onClick: onClose,
+							className: "p-1.5 rounded-full bg-white/15 hover:bg-white/25",
+							"aria-label": "বন্ধ করুন",
+							children: /* @__PURE__ */ import_jsx_runtime.jsx(X, { className: "w-4 h-4" })
 						})]
 					})]
-				}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-					className: "flex items-center gap-1.5 shrink-0",
-					children: [/* @__PURE__ */ import_jsx_runtime.jsx("button", {
-						type: "button",
-						onClick: () => void loadList(),
-						className: "p-1.5 rounded-full bg-white/15 hover:bg-white/25",
-						"aria-label": "রিফ্রেশ",
-						children: /* @__PURE__ */ import_jsx_runtime.jsx(RefreshCw, { className: `w-4 h-4 ${loading ? "animate-spin" : ""}` })
-					}), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
-						type: "button",
-						onClick: onClose,
-						className: "p-1.5 rounded-full bg-white/15 hover:bg-white/25",
-						"aria-label": "বন্ধ করুন",
-						children: /* @__PURE__ */ import_jsx_runtime.jsx(X, { className: "w-4 h-4" })
+				}),
+				/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+					className: "px-4 pt-3 pb-3 bg-slate-50 border-b border-slate-200 space-y-3 shrink-0",
+					children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+						className: "grid grid-cols-3 gap-2 text-center",
+						children: [
+							/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "rounded-xl bg-white border border-slate-200 p-2",
+								children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+									className: "text-[10px] font-semibold text-slate-500",
+									children: "মোট কাস্টমার"
+								}), /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+									className: "text-base font-extrabold font-mono text-slate-900",
+									children: stats.total
+								})]
+							}),
+							/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "rounded-xl bg-emerald-50 border border-emerald-200 p-2",
+								children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+									className: "text-[10px] font-semibold text-emerald-700",
+									children: "ব্যালেন্স চালু"
+								}), /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+									className: "text-base font-extrabold font-mono text-emerald-800",
+									children: stats.allowed
+								})]
+							}),
+							/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "rounded-xl bg-amber-50 border border-amber-200 p-2",
+								children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+									className: "text-[10px] font-semibold text-amber-700",
+									children: "০-০-০ অপেক্ষমাণ"
+								}), /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+									className: "text-base font-extrabold font-mono text-amber-800",
+									children: stats.pending
+								})]
+							})
+						]
+					}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+						className: "relative",
+						children: [/* @__PURE__ */ import_jsx_runtime.jsx(Search, { className: "w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" }), /* @__PURE__ */ import_jsx_runtime.jsx("input", {
+							type: "text",
+							value: search,
+							onChange: (e) => setSearch(e.target.value),
+							placeholder: "নাম, ১৬-ডিজিট কার্ড, PC আইডি বা মোবাইল দিয়ে খুঁজুন...",
+							className: "w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+						})]
 					})]
-				})]
-			}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-				className: "p-4 overflow-y-auto space-y-3",
-				children: [
-					error && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
-						className: "p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800",
-						children: error
-					}),
-					message && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-						className: "p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center gap-1.5",
-						children: [/* @__PURE__ */ import_jsx_runtime.jsx(CircleCheck, { className: "w-4 h-4 shrink-0" }), /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: message })]
-					}),
-					loading ? /* @__PURE__ */ import_jsx_runtime.jsx("p", {
-						className: "py-8 text-center text-xs text-slate-500",
-						children: "অ্যাকাউন্ট তালিকা লোড হচ্ছে..."
-					}) : rows.length === 0 ? /* @__PURE__ */ import_jsx_runtime.jsx("p", {
-						className: "py-8 text-center text-xs text-slate-500",
-						children: "কোনো অ্যাকাউন্ট পাওয়া যায়নি।"
-					}) : /* @__PURE__ */ import_jsx_runtime.jsx("div", {
-						className: "space-y-2",
-						children: rows.map((row) => /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-							className: "p-3 rounded-2xl border border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3",
-							children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-								className: "min-w-0 flex-1 space-y-0.5",
-								children: [
-									/* @__PURE__ */ import_jsx_runtime.jsx("div", {
-										className: "text-xs sm:text-sm font-bold text-slate-900 truncate",
-										children: row.displayName
-									}),
-									/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-										className: "text-[11px] font-mono text-slate-600 flex flex-wrap gap-x-2",
+				}),
+				/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+					className: "p-4 overflow-y-auto space-y-2.5",
+					children: [
+						error && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+							className: "p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800",
+							children: error
+						}),
+						message && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+							className: "p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center gap-1.5",
+							children: [/* @__PURE__ */ import_jsx_runtime.jsx(CircleCheck, { className: "w-4 h-4 shrink-0" }), /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: message })]
+						}),
+						loading ? /* @__PURE__ */ import_jsx_runtime.jsx("p", {
+							className: "py-10 text-center text-xs text-slate-500",
+							children: "কাস্টমার অ্যাকাউন্ট লোড হচ্ছে..."
+						}) : filteredRows.length === 0 ? /* @__PURE__ */ import_jsx_runtime.jsx("p", {
+							className: "py-10 text-center text-xs text-slate-500",
+							children: "কোনো কাস্টমার অ্যাকাউন্ট পাওয়া যায়নি।"
+						}) : filteredRows.map((row) => {
+							const formattedName = formatProfessionalName(row.displayName);
+							const isExpanded = expandedUid === row.uid;
+							return /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "rounded-2xl border border-slate-200 bg-slate-50 overflow-hidden",
+								children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "p-3.5 flex flex-wrap items-center justify-between gap-3",
+									children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+										className: "min-w-0 flex-1 space-y-1",
 										children: [
-											row.companyUserId && /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: row.companyUserId }),
-											row.cardNumber4x4 && /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: row.cardNumber4x4 }),
-											/* @__PURE__ */ import_jsx_runtime.jsx("span", { children: row.maskedPhone })
+											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+												className: "flex flex-wrap items-center gap-2",
+												children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+													className: "px-2 py-0.5 rounded-md bg-slate-900 text-white text-[10px] font-bold",
+													children: "কাস্টমার অ্যাকাউন্ট"
+												}), /* @__PURE__ */ import_jsx_runtime.jsx("span", {
+													className: "text-sm font-extrabold text-slate-900 truncate",
+													children: formattedName
+												})]
+											}),
+											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+												className: "text-[11px] font-mono text-slate-600 flex flex-wrap gap-x-2.5 gap-y-0.5",
+												children: [
+													row.companyUserId && /* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: ["ID: ", row.companyUserId] }),
+													row.cardNumber4x4 && /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: row.cardNumber4x4 }),
+													/* @__PURE__ */ import_jsx_runtime.jsxs("span", {
+														className: "font-sans font-bold text-slate-800",
+														children: ["ব্যালেন্স: ৳", Number(row.walletBalance || 0).toLocaleString("en-US")]
+													})
+												]
+											}),
+											/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+												className: `text-[11px] font-bold ${row.balanceDisplayAllowed ? "text-emerald-700" : "text-amber-700"}`,
+												children: reasonLabel(row.reason)
+											})
 										]
-									}),
-									/* @__PURE__ */ import_jsx_runtime.jsx("div", {
-										className: `text-[11px] font-bold ${row.balanceDisplayAllowed ? "text-emerald-700" : "text-amber-700"}`,
-										children: reasonLabel(row.reason)
-									})
-								]
-							}), row.reason === "super_admin" ? /* @__PURE__ */ import_jsx_runtime.jsx("span", {
-								className: "px-3 py-1.5 rounded-xl bg-slate-200 text-slate-700 text-[11px] font-bold",
-								children: "স্থায়ী চালু"
-							}) : /* @__PURE__ */ import_jsx_runtime.jsx("button", {
-								type: "button",
-								disabled: busyUid === row.uid,
-								onClick: () => void togglePermission(row),
-								className: `px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 ${row.balanceDisplayApproved ? "bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100" : "bg-emerald-700 text-white hover:bg-emerald-800"}`,
-								children: row.balanceDisplayApproved ? /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx(EyeOff, { className: "w-3.5 h-3.5" }), " অনুমতি বন্ধ"] }) : /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx(Eye, { className: "w-3.5 h-3.5" }), " অনুমতি দিন"] })
-							})]
-						}, row.uid))
-					})
-				]
-			})]
+									}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+										className: "flex flex-wrap items-center gap-2 shrink-0",
+										children: [/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+											type: "button",
+											onClick: () => setExpandedUid(isExpanded ? null : row.uid),
+											className: "px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-slate-800 text-xs font-bold inline-flex items-center gap-1 hover:bg-slate-100",
+											children: [
+												/* @__PURE__ */ import_jsx_runtime.jsx(User, { className: "w-3.5 h-3.5" }),
+												" কাস্টমারের নাম ও তথ্য",
+												isExpanded ? /* @__PURE__ */ import_jsx_runtime.jsx(ChevronUp, { className: "w-3.5 h-3.5" }) : /* @__PURE__ */ import_jsx_runtime.jsx(ChevronDown, { className: "w-3.5 h-3.5" })
+											]
+										}), row.reason === "super_admin" ? /* @__PURE__ */ import_jsx_runtime.jsxs("span", {
+											className: "px-3 py-1.5 rounded-xl bg-slate-200 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1",
+											children: [/* @__PURE__ */ import_jsx_runtime.jsx(ShieldCheck, { className: "w-3.5 h-3.5" }), " স্থায়ী চালু"]
+										}) : /* @__PURE__ */ import_jsx_runtime.jsx("button", {
+											type: "button",
+											disabled: busyUid === row.uid,
+											onClick: () => void togglePermission(row),
+											className: `px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 ${row.balanceDisplayApproved ? "bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100" : "bg-emerald-700 text-white hover:bg-emerald-800"}`,
+											children: row.balanceDisplayApproved ? /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx(EyeOff, { className: "w-3.5 h-3.5" }), " অনুমতি বন্ধ"] }) : /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx(Eye, { className: "w-3.5 h-3.5" }), " অনুমতি দিন"] })
+										})]
+									})]
+								}), isExpanded && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "px-3.5 pb-3.5 pt-2 bg-white border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs",
+									children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+										className: "space-y-1.5",
+										children: [
+											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+												className: "flex items-center gap-1.5 text-slate-700",
+												children: [
+													/* @__PURE__ */ import_jsx_runtime.jsx(User, { className: "w-3.5 h-3.5 text-slate-400 shrink-0" }),
+													/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+														className: "text-slate-500",
+														children: "পূর্ণ নাম:"
+													}),
+													/* @__PURE__ */ import_jsx_runtime.jsx("strong", {
+														className: "text-slate-900",
+														children: formattedName
+													})
+												]
+											}),
+											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+												className: "flex items-center gap-1.5 text-slate-700",
+												children: [
+													/* @__PURE__ */ import_jsx_runtime.jsx(IdCard, { className: "w-3.5 h-3.5 text-slate-400 shrink-0" }),
+													/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+														className: "text-slate-500",
+														children: "১৬-ডিজিট কার্ড:"
+													}),
+													/* @__PURE__ */ import_jsx_runtime.jsx("strong", {
+														className: "font-mono text-slate-900",
+														children: row.cardNumber4x4 || "নেই"
+													})
+												]
+											}),
+											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+												className: "flex items-center gap-1.5 text-slate-700",
+												children: [
+													/* @__PURE__ */ import_jsx_runtime.jsx(Phone, { className: "w-3.5 h-3.5 text-slate-400 shrink-0" }),
+													/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+														className: "text-slate-500",
+														children: "মোবাইল:"
+													}),
+													/* @__PURE__ */ import_jsx_runtime.jsx("strong", {
+														className: "font-mono text-slate-900",
+														children: row.phone || row.maskedPhone
+													})
+												]
+											}),
+											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+												className: "flex items-center gap-1.5 text-slate-700",
+												children: [
+													/* @__PURE__ */ import_jsx_runtime.jsx(Mail, { className: "w-3.5 h-3.5 text-slate-400 shrink-0" }),
+													/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+														className: "text-slate-500",
+														children: "ইমেইল:"
+													}),
+													/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+														className: "font-mono text-slate-800 truncate",
+														children: row.email || "—"
+													})
+												]
+											})
+										]
+									}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+										className: "space-y-1.5 bg-slate-50 rounded-xl p-2.5 border border-slate-200",
+										children: [
+											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+												className: "flex items-center justify-between",
+												children: [/* @__PURE__ */ import_jsx_runtime.jsxs("span", {
+													className: "text-slate-500 inline-flex items-center gap-1",
+													children: [/* @__PURE__ */ import_jsx_runtime.jsx(Wallet, { className: "w-3.5 h-3.5" }), " ওয়ালেট ব্যালেন্স"]
+												}), /* @__PURE__ */ import_jsx_runtime.jsxs("strong", {
+													className: "font-mono text-slate-900",
+													children: [
+														"৳",
+														Number(row.walletBalance || 0).toLocaleString("en-US"),
+														".00"
+													]
+												})]
+											}),
+											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+												className: "flex items-center justify-between",
+												children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+													className: "text-slate-500",
+													children: "উপলব্ধ পয়েন্ট"
+												}), /* @__PURE__ */ import_jsx_runtime.jsx("span", {
+													className: "font-mono font-bold text-slate-800",
+													children: Number(row.availablePoints || 0).toLocaleString("en-US")
+												})]
+											}),
+											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+												className: "flex items-center justify-between",
+												children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+													className: "text-slate-500",
+													children: "অর্জিত / ওয়ার্ক"
+												}), /* @__PURE__ */ import_jsx_runtime.jsxs("span", {
+													className: "font-mono text-slate-700",
+													children: [
+														Number(row.earnedPoints || 0),
+														" / ",
+														Number(row.workPoints || 0)
+													]
+												})]
+											}),
+											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+												className: "flex items-center justify-between",
+												children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+													className: "text-slate-500",
+													children: "রেফারার"
+												}), /* @__PURE__ */ import_jsx_runtime.jsx("span", {
+													className: "font-mono text-slate-700",
+													children: row.referredByCode || "—"
+												})]
+											}),
+											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+												className: "flex items-center justify-between",
+												children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+													className: "text-slate-500",
+													children: "তৈরির তারিখ"
+												}), /* @__PURE__ */ import_jsx_runtime.jsx("span", {
+													className: "text-slate-700",
+													children: formatDate(row.createdAt)
+												})]
+											})
+										]
+									})]
+								})]
+							}, row.uid);
+						})
+					]
+				})
+			]
 		})
 	});
 }
@@ -99686,21 +99944,12 @@ function App() {
 	const [fbUser, setFbUser] = import_react.useState(null);
 	const [isAdmin, setIsAdmin] = import_react.useState(false);
 	const [gateToken, setGateToken] = import_react.useState(() => {
-		try {
-			return localStorage.getItem("prachin_gate_session") || "";
-		} catch {
-			return "";
-		}
+		setInMemoryGateToken("");
+		return "";
 	});
 	const [gateUser, setGateUser] = import_react.useState(null);
 	const [userReferralCard, setUserReferralCard] = import_react.useState("");
-	const [gateChecking, setGateChecking] = import_react.useState(() => {
-		try {
-			return Boolean(localStorage.getItem("prachin_gate_session"));
-		} catch {
-			return false;
-		}
-	});
+	const [gateChecking, setGateChecking] = import_react.useState(false);
 	const [qrSignupAction] = import_react.useState(() => {
 		try {
 			const p = new URLSearchParams(window.location.search);
@@ -99738,6 +99987,14 @@ function App() {
 	const [customerQrLookupCode, setCustomerQrLookupCode] = import_react.useState("");
 	const [showBalancePermissionModal, setShowBalancePermissionModal] = import_react.useState(false);
 	const [balanceDisplayAllowed, setBalanceDisplayAllowed] = import_react.useState(false);
+	const [qrForceGate, setQrForceGate] = import_react.useState(() => {
+		try {
+			const action = (new URLSearchParams(window.location.search).get("action") || "").toLowerCase();
+			return action === "new-account" || action === "register" || action === "customer-qr" || window.location.pathname === "/register";
+		} catch {
+			return false;
+		}
+	});
 	const [view, setView] = import_react.useState("home");
 	const [navHistory, setNavHistory] = import_react.useState([]);
 	const [publicConfig, setPublicConfig] = import_react.useState(null);
@@ -99899,7 +100156,7 @@ function App() {
 	const canAccessChat = Boolean(chatConfig?.canAccess);
 	const isUnlocked = Boolean(fbUser) || Boolean(gateToken && gateUser);
 	const actorUid = fbUser?.uid || gateUser?.uid || `guest_${guestId}`;
-	const actorName = profileNameOverride || fbUser?.displayName || gateUser?.displayName || fbUser?.email?.split("@")[0] || "আব্দুস সালাম";
+	const actorName = formatProfessionalName(profileNameOverride || fbUser?.displayName || gateUser?.displayName || fbUser?.email?.split("@")[0] || "আব্দুস সালাম");
 	const handleChangeChatBookColor = (colorVal) => {
 		setChatBookColor(colorVal);
 		try {
@@ -99931,7 +100188,10 @@ function App() {
 		setBalanceShown((b) => {
 			const next = !b;
 			if (next) {
-				if (gateToken && !fbUser) fetch("/api/auth/gate-session", { headers: { "x-gate-token": gateToken } }).then((r) => r.ok ? r.json() : null).then((d) => {
+				if (gateToken && !fbUser) fetch("/api/auth/gate-session", { headers: {
+					"x-gate-token": gateToken,
+					"x-device-id": getClientDeviceId()
+				} }).then((r) => r.ok ? r.json() : null).then((d) => {
 					if (typeof d?.user?.balanceDisplayAllowed === "boolean") setBalanceDisplayAllowed(d.user.balanceDisplayAllowed);
 					if (typeof d?.user?.walletBalance === "number") setWalletBalance(d.user.walletBalance);
 				}).catch(() => {});
@@ -99957,16 +100217,17 @@ function App() {
 		}
 		let cancelled = false;
 		setGateChecking(true);
-		fetch("/api/auth/gate-session", { headers: { "x-gate-token": gateToken } }).then((res) => res.ok ? res.json() : null).then((data) => {
+		fetch("/api/auth/gate-session", { headers: {
+			"x-gate-token": gateToken,
+			"x-device-id": getClientDeviceId()
+		} }).then((res) => res.ok ? res.json() : null).then((data) => {
 			if (cancelled) return;
 			if (data?.authenticated && data?.user) {
 				setGateUser(data.user);
 				if (typeof data.user.balanceDisplayAllowed === "boolean") setBalanceDisplayAllowed(data.user.balanceDisplayAllowed);
 				if (typeof data.user.walletBalance === "number") setWalletBalance(data.user.walletBalance);
 			} else {
-				try {
-					localStorage.removeItem("prachin_gate_session");
-				} catch {}
+				setInMemoryGateToken("");
 				setGateToken("");
 				setGateUser(null);
 			}
@@ -99997,17 +100258,18 @@ function App() {
 		};
 	}, [isUnlocked, gateUser?.referralCard4x4]);
 	import_react.useEffect(() => {
-		if (qrSignupAction.openNewAccount && isUnlocked) {
+		if (qrSignupAction.openNewAccount && isUnlocked && !qrForceGate) {
 			setPrefilledRefCode(qrSignupAction.refId || "PC-2026-594253");
 			setShowAccountOpening(true);
 		}
 	}, [
 		qrSignupAction.openNewAccount,
 		qrSignupAction.refId,
-		isUnlocked
+		isUnlocked,
+		qrForceGate
 	]);
 	import_react.useEffect(() => {
-		if (qrCustomerAction.open && qrCustomerAction.targetCode && isUnlocked) {
+		if (qrCustomerAction.open && qrCustomerAction.targetCode && isUnlocked && !qrForceGate) {
 			setCustomerQrLookupCode(qrCustomerAction.targetCode);
 			setShowCustomerQr(true);
 			setQrCustomerAction({
@@ -100018,7 +100280,8 @@ function App() {
 	}, [
 		qrCustomerAction.open,
 		qrCustomerAction.targetCode,
-		isUnlocked
+		isUnlocked,
+		qrForceGate
 	]);
 	import_react.useEffect(() => {
 		let cancelled = false;
@@ -100694,20 +100957,26 @@ function App() {
 						children: "নিরাপদ সেশন যাচাই হচ্ছে..."
 					})
 				]
-			}) : !landingSlug && !isUnlocked ? /* @__PURE__ */ import_jsx_runtime.jsx(BkashLoginGate, {
+			}) : !landingSlug && (!isUnlocked || qrForceGate) ? /* @__PURE__ */ import_jsx_runtime.jsx(BkashLoginGate, {
 				themeColor: chatBookColor,
 				accentHex: activeAccentHex,
 				appName: publicConfig?.branding?.appName || "Prachin Chat Book",
 				initialTab: qrSignupAction.openNewAccount ? "register" : "login",
 				companyRefId: qrSignupAction.openNewAccount ? qrSignupAction.refId : "",
+				qrGuardMode: qrSignupAction.openNewAccount ? "company_signup" : qrCustomerAction.open ? "customer_qr" : null,
 				onUnlocked: (token, user) => {
+					setInMemoryGateToken(token);
 					setGateToken(token);
 					setGateUser(user);
+					setQrForceGate(false);
 					if (typeof user.balanceDisplayAllowed === "boolean") setBalanceDisplayAllowed(user.balanceDisplayAllowed);
 					if (typeof user.walletBalance === "number") setWalletBalance(user.walletBalance);
 					setChatBookSubScreen("home");
 				},
-				onAdminGoogleSignIn: handleSignIn
+				onAdminGoogleSignIn: () => {
+					setQrForceGate(false);
+					handleSignIn();
+				}
 			}) : !landingSlug && view === "home" ? /* @__PURE__ */ import_jsx_runtime.jsx(BkashChatBookShell, {
 				subScreen: chatBookSubScreen,
 				setSubScreen: setChatBookSubScreen,
@@ -100770,9 +101039,7 @@ function App() {
 				onServiceClick: handleServiceClick,
 				onSignIn: handleSignIn,
 				onSignOut: () => {
-					try {
-						localStorage.removeItem("prachin_gate_session");
-					} catch {}
+					setInMemoryGateToken("");
 					setGateToken("");
 					setGateUser(null);
 					setUserReferralCard("");
@@ -101172,9 +101439,13 @@ function App() {
 								}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("p", {
 									className: "text-sm font-bold",
 									children: "ওয়ালেট ও রেফারেল"
-								}), /* @__PURE__ */ import_jsx_runtime.jsx("p", {
-									className: "text-xs text-[#EFE6FF]/85 font-mono tabular-nums",
-									children: balanceDisplayAllowed || isAdmin ? `ব্যালেন্স: ৳${walletBalance.toLocaleString("en-US")}.00` : "ব্যালেন্স: ০-০-০ (অনুমতি সাপেক্ষে)"
+								}), /* @__PURE__ */ import_jsx_runtime.jsxs("p", {
+									className: "text-xs text-[#EFE6FF]/85",
+									children: [
+										"ব্যালেন্স দেখতে প্রোফাইল ছবির পাশে ",
+										/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "অ্যাকাউন্ট দেখুন" }),
+										" চাপুন"
+									]
 								})] })]
 							}), /* @__PURE__ */ import_jsx_runtime.jsx(ChevronRight, { className: "w-5 h-5 text-[#FFD84D]" })]
 						}),
@@ -120208,6 +120479,7 @@ function SuperAdminPortal({ initialSection = "overview" }) {
 	const [secSub, setSecSub] = import_react.useState(mapped.secSub ?? "features");
 	const [headerSearch, setHeaderSearch] = import_react.useState("");
 	const [sidebarOpen, setSidebarOpen] = import_react.useState(false);
+	const [showCustomerAccountsModal, setShowCustomerAccountsModal] = import_react.useState(false);
 	const [accessError, setAccessError] = import_react.useState("");
 	const [overview, setOverview] = import_react.useState(null);
 	const [lowStockProducts, setLowStockProducts] = import_react.useState([]);
@@ -120751,6 +121023,12 @@ function SuperAdminPortal({ initialSection = "overview" }) {
 									] }), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 										className: "flex flex-wrap gap-2 shrink-0",
 										children: [
+											/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+												type: "button",
+												onClick: () => setShowCustomerAccountsModal(true),
+												className: "px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 transition flex items-center gap-2 shadow-xs",
+												children: [/* @__PURE__ */ import_jsx_runtime.jsx(Users, { className: "w-3.5 h-3.5" }), " কাস্টমার অ্যাকাউন্ট"]
+											}),
 											/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
 												type: "button",
 												onClick: () => {
@@ -121861,6 +122139,10 @@ function SuperAdminPortal({ initialSection = "overview" }) {
 					className: `p360-toast-enter px-4 py-3 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-2.5 text-white ${t.type === "success" ? "bg-emerald-600" : t.type === "error" ? "bg-rose-600" : "bg-slate-800"}`,
 					children: [t.type === "success" ? /* @__PURE__ */ import_jsx_runtime.jsx(CircleCheck, { className: "w-4 h-4 shrink-0" }) : t.type === "error" ? /* @__PURE__ */ import_jsx_runtime.jsx(TriangleAlert, { className: "w-4 h-4 shrink-0" }) : /* @__PURE__ */ import_jsx_runtime.jsx(Info, { className: "w-4 h-4 shrink-0" }), /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: t.message })]
 				}, t.id))
+			}),
+			showCustomerAccountsModal && /* @__PURE__ */ import_jsx_runtime.jsx(BalancePermissionModal, {
+				themeColor: themeColors.primary,
+				onClose: () => setShowCustomerAccountsModal(false)
 			})
 		]
 	});

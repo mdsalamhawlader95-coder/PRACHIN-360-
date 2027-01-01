@@ -18,7 +18,8 @@ import {
 } from '../lib/accountOpeningService.ts';
 import { findGradePoolCard, findGradePoolCardByUid } from '../lib/gradeCardPool.ts';
 import { SUPER_ADMIN_EMAIL } from '../middleware/auth.ts';
-import { signGateSessionToken, verifyGateSessionToken } from '../lib/gateToken.ts';
+import { formatProfessionalName } from '../lib/nameFormat.ts';
+import { hashDeviceId, signGateSessionToken, verifyGateSessionToken } from '../lib/gateToken.ts';
 import {
   buildWalletIdempotencyTxRef,
   hashIdempotencyPayload,
@@ -101,7 +102,8 @@ async function resolveAuthenticatedUid(req: express.Request): Promise<{
 
   const candidateGate = gateHeader || (bearer.startsWith('pgs1.') ? bearer : '');
   if (candidateGate) {
-    const decodedGate = await verifyGateSessionToken(candidateGate);
+    const deviceId = String(req.headers['x-device-id'] || '').trim();
+    const decodedGate = await verifyGateSessionToken(candidateGate, deviceId);
     if (decodedGate) {
       return { uid: decodedGate.uid, email: decodedGate.email, authKind: 'gate' };
     }
@@ -198,7 +200,7 @@ bkashAuthWalletRouter.post('/auth/login-otp', async (req, res) => {
         .values({
           uid: newUid,
           email: rawGmail,
-          displayName: rawName || 'হাকিম কবিরাজ আব্দুস সালাম',
+          displayName: formatProfessionalName(rawName) || 'হাকিম কবিরাজ আব্দুস সালাম',
           phone: cleanDigits,
           role: 'customer',
           hierarchyTier: 'customer',
@@ -419,8 +421,9 @@ bkashAuthWalletRouter.post('/auth/verify-otp', async (req, res) => {
     const sessionToken = await signGateSessionToken({
       uid: userRow.uid,
       email: userRow.email,
+      deviceHash: hashDeviceId(deviceId),
       iat: nowMs,
-      exp: nowMs + 7 * 24 * 60 * 60 * 1000,
+      exp: nowMs + 2 * 60 * 60 * 1000, // Short-lived 2-hour device-bound session
     });
 
     await logPlatformAudit({
@@ -468,6 +471,15 @@ bkashAuthWalletRouter.get('/auth/gate-session', async (req, res) => {
     const [userRow] = await db.select().from(users).where(eq(users.uid, resolved.uid)).limit(1);
     if (!userRow) {
       res.status(401).json({ authenticated: false });
+      return;
+    }
+    const sessionState = await getAccountSessionState(userRow.uid);
+    if (sessionState.globalState === 'LOCKED_BOTH') {
+      res.status(403).json({
+        authenticated: false,
+        code: 'LOCKED_BOTH',
+        error: 'নিরাপত্তার কারণে এই অ্যাকাউন্টটি লক করা আছে।',
+      });
       return;
     }
     const referralCard4x4 = await ensureUserHas16DigitCardAndReferral(userRow.uid, userRow.companyUserId);
@@ -834,6 +846,7 @@ bkashAuthWalletRouter.get('/admin/users/balance-visibility', async (req, res) =>
         uid: users.uid,
         displayName: users.displayName,
         companyUserId: users.companyUserId,
+        digitalCommNumber: users.digitalCommNumber,
         phone: users.phone,
         email: users.email,
         role: users.role,
@@ -841,11 +854,12 @@ bkashAuthWalletRouter.get('/admin/users/balance-visibility', async (req, res) =>
         walletBalance: users.walletBalance,
         availablePoints: users.availablePoints,
         earnedPoints: users.earnedPoints,
+        workPoints: users.workPoints,
         createdAt: users.createdAt,
       })
       .from(users)
       .orderBy(desc(users.createdAt))
-      .limit(80);
+      .limit(120);
 
     const flagsMap = await getUserSecurityFlagsMap();
     const list = await Promise.all(
@@ -863,12 +877,20 @@ bkashAuthWalletRouter.get('/admin/users/balance-visibility', async (req, res) =>
         const card = await findGradePoolCardByUid(row.uid);
         return {
           uid: row.uid,
-          displayName: row.displayName,
+          displayName: formatProfessionalName(row.displayName),
           companyUserId: row.companyUserId || '',
+          digitalCommNumber: row.digitalCommNumber || '',
           cardNumber4x4: card?.displayCard4x4 || '',
+          phone: row.phone || '',
           maskedPhone: maskPhoneSafe(row.phone),
+          email: row.email || '',
+          referredByCode: flagsMap[row.uid]?.referredByCode || '',
           role: row.role,
           hierarchyTier: row.hierarchyTier,
+          walletBalance: Number(row.walletBalance || 0),
+          availablePoints: Number(row.availablePoints || 0),
+          earnedPoints: Number(row.earnedPoints || 0),
+          workPoints: Number(row.workPoints || 0),
           balanceDisplayAllowed: status.allowed,
           balanceDisplayApproved: status.balanceDisplayApproved,
           hasIncomingCredit: status.hasIncomingCredit,

@@ -81,6 +81,7 @@ import {
 } from '../lib/chatBookLocale.ts';
 import type { ContentSliderDTO } from './admin/adminTypes.ts';
 import { ProductVisual } from './ProductVisual.tsx';
+import { getClientDeviceId } from '../lib/firebase.ts';
 
 export type ChatBookSubScreen =
   | 'home'
@@ -290,7 +291,10 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
     setShowTransferModal(true);
     try {
       const headers: Record<string, string> = {};
-      if (props.gateToken) headers['x-gate-token'] = props.gateToken;
+      if (props.gateToken) {
+        headers['x-gate-token'] = props.gateToken;
+        headers['x-device-id'] = getClientDeviceId();
+      }
       const res = await fetch('/api/wallet/funds', { headers });
       if (res.ok) {
         const d = await res.json();
@@ -317,7 +321,10 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
         'Content-Type': 'application/json',
         'Idempotency-Key': idempotencyKey,
       };
-      if (props.gateToken) headers['x-gate-token'] = props.gateToken;
+      if (props.gateToken) {
+        headers['x-gate-token'] = props.gateToken;
+        headers['x-device-id'] = getClientDeviceId();
+      }
       const res = await fetch('/api/wallet/transfer-points', {
         method: 'POST',
         headers,
@@ -334,7 +341,9 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
         props.onFundsUpdated?.(d.balances.wallet_balance);
       }
       const fRes = await fetch('/api/wallet/funds', {
-        headers: props.gateToken ? { 'x-gate-token': props.gateToken } : {},
+        headers: props.gateToken
+          ? { 'x-gate-token': props.gateToken, 'x-device-id': getClientDeviceId() }
+          : {},
       });
       if (fRes.ok) {
         const fd = await fRes.json();
@@ -650,7 +659,7 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
                 ? [{ icon: QrCode, label: 'আমার ব্যক্তিগত QR কোড', onClick: () => props.onOpenCustomerQr?.() }]
                 : []),
               ...(isAdmin && props.onOpenBalancePermissionPanel
-                ? [{ icon: ShieldCheck, label: 'ব্যালেন্স দেখার অনুমতি', onClick: () => props.onOpenBalancePermissionPanel?.() }]
+                ? [{ icon: Users, label: 'কাস্টমার অ্যাকাউন্ট (Admin)', onClick: () => props.onOpenBalancePermissionPanel?.() }]
                 : []),
               { icon: Bot, label: 'ভার্চুয়াল অ্যাসিস্টেন্ট', onClick: () => openNoteItem('virtual_assistant') },
             ].map((row) => {
@@ -755,7 +764,7 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
                       type="button"
                       onClick={onToggleBalance}
                       className="mt-1 inline-flex items-center gap-2 bg-white text-slate-900 rounded-full p-1 pr-3 text-xs sm:text-sm font-semibold shadow-xs active:scale-95 transition-transform"
-                      aria-label="ব্যালেন্স দেখুন"
+                      aria-label="অ্যাকাউন্ট দেখুন"
                     >
                       <span
                         className="px-2.5 py-0.5 rounded-full text-white font-bold text-xs"
@@ -768,7 +777,7 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
                           ? props.balanceDisplayAllowed === false
                             ? 'অনুমতি সাপেক্ষে (০-০-০)'
                             : `${walletBalance.toLocaleString('en-US')}.00`
-                          : trLabel('ব্যালেন্স দেখুন', lang)}
+                          : trLabel('অ্যাকাউন্ট দেখুন', lang)}
                       </span>
                       {balanceShown ? (
                         <EyeOff className="w-3.5 h-3.5 text-slate-400" />
@@ -1187,28 +1196,9 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
                         সব স্টেটমেন্ট →
                       </button>
                     </div>
-                    <div className="flex items-baseline justify-between gap-2">
-                      <div className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-slate-900">
-                        {balanceShown
-                          ? props.balanceDisplayAllowed === false
-                            ? 'অনুমতি সাপেক্ষে'
-                            : `৳${walletBalance.toLocaleString('en-US')}.00`
-                          : '৳•••••'}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={onToggleBalance}
-                        className="text-xs font-semibold text-slate-600 hover:text-slate-900 inline-flex items-center gap-1"
-                      >
-                        {balanceShown ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                        {balanceShown ? 'লুকান' : 'দেখুন'}
-                      </button>
-                    </div>
-                    {props.balanceDisplayAllowed === false && balanceShown && (
-                      <p className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5">
-                        নতুন অ্যাকাউন্ট ০-০-০ থেকে শুরু হয়। সুপার অ্যাডমিনের অনুমতি বা অন্য অ্যাকাউন্ট থেকে টাকা পাঠানোর পর ব্যালেন্স দেখাবে।
-                      </p>
-                    )}
+                    <p className="text-[11px] font-medium text-slate-600 bg-white border border-slate-200 rounded-xl px-3 py-2">
+                      ব্যালেন্স দেখতে উপরে আপনার প্রোফাইল ছবির পাশে <strong>অ্যাকাউন্ট দেখুন</strong> বাটনে ট্যাপ করুন।
+                    </p>
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
@@ -1678,17 +1668,17 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
         <>
           {renderTopSubBar('লেনদেন ও ইনবক্স')}
           <main className="max-w-4xl mx-auto p-4 sm:p-6 space-y-4">
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between">
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between gap-3">
               <div>
-                <div className="text-xs text-slate-500">বর্তমান ব্যালেন্স</div>
-                <div className="text-2xl font-extrabold font-mono tabular-nums" style={{ color: accentHex }}>
-                  ৳{walletBalance.toLocaleString('en-US')}.00
+                <div className="text-xs font-bold text-slate-800">লেনদেন স্টেটমেন্ট ও ইনবক্স</div>
+                <div className="text-[11px] text-slate-500 mt-0.5">
+                  ব্যালেন্স দেখতে প্রোফাইল ছবির পাশে <strong>অ্যাকাউন্ট দেখুন</strong> বাটন ব্যবহার করুন।
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => onOpenWalletReferral()}
-                className="px-4 py-2 rounded-xl text-white text-xs font-bold"
+                className="px-4 py-2 rounded-xl text-white text-xs font-bold shrink-0"
                 style={{ background: themeColor }}
               >
                 ওয়ালেট ও রেফারেল
@@ -1764,7 +1754,7 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
                 { icon: Settings, label: trLabel('কালার থিম', lang), sub: '৭টি রঙ + ১২টি মাল্টি কালার + ডিফল্ট রিসেট', onClick: () => setSubScreen('theme') },
                 { icon: Globe, label: trLabel('ভাষা / Language', lang), sub: 'বাংলা, English, हिन्दी, العربية', onClick: () => setSubScreen('lang') },
                 { icon: User, label: trLabel('প্রোফাইল', lang), sub: `${userName} · ছবি ও অ্যাকাউন্ট`, onClick: () => setSubScreen('profile') },
-                { icon: Wallet, label: 'ওয়ালেট ও রেফারেল', sub: `ব্যালেন্স ৳${walletBalance.toLocaleString('en-US')}`, onClick: () => onOpenWalletReferral() },
+                { icon: Wallet, label: 'ওয়ালেট ও রেফারেল', sub: 'ফান্ড ট্রান্সফার ও রেফারেল ব্যবস্থাপনা', onClick: () => onOpenWalletReferral() },
                 { icon: Briefcase, label: 'প্রাচীন ৩৬০ উদ্যোক্তা কিট', sub: '৬টি মেগা প্যাকেজ ও ১০০টি সার্ভিস', onClick: () => onOpenEntrepreneurKit() },
                 { icon: Building2, label: 'ল্যান্ডিং পেজ বিল্ডার ও টুলস', sub: 'পেজ তৈরি ও AI টুলস', onClick: () => onOpenBuilderTools() },
               ].map((row) => {
@@ -2138,7 +2128,7 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
                       onClick={props.onOpenBalancePermissionPanel}
                       className="px-3.5 py-2 rounded-xl border border-amber-200 bg-amber-50 text-xs font-bold text-amber-900 hover:bg-amber-100 inline-flex items-center gap-1.5"
                     >
-                      <ShieldCheck className="w-3.5 h-3.5" /> ব্যালেন্স অনুমতি
+                      <Users className="w-3.5 h-3.5" /> কাস্টমার অ্যাকাউন্ট (Admin)
                     </button>
                   )}
                   {props.onOpenCompanySignupQr && (
@@ -2370,20 +2360,9 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
               </button>
             </div>
 
-            {fundsList.length > 0 && (
-              <div className="grid grid-cols-2 gap-2">
-                {fundsList.map((f) => (
-                  <div key={f.id} className="rounded-xl bg-slate-50 border border-slate-200 p-2.5">
-                    <div className="text-[10.5px] font-semibold text-slate-500 line-clamp-1">
-                      {f.labelBn}
-                    </div>
-                    <div className="text-sm font-extrabold font-mono text-slate-900 mt-0.5">
-                      {f.balance.toLocaleString('en-US')}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+            <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+              ব্যালেন্স কেবল প্রোফাইল ছবির পাশে <strong>অ্যাকাউন্ট দেখুন</strong> বাটনে প্রদর্শিত হয়। নিচ থেকে উৎস ও গন্তব্য ফান্ড নির্বাচন করে ট্রান্সফার করুন।
+            </p>
 
             {transferErr && (
               <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-800">

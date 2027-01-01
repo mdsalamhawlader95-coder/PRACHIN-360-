@@ -171,18 +171,7 @@ export function PrachinHeroDial({
 
           {/* Preserved Real App Shortcuts (Balance, Chat, Health Library, Doctors, SaaS Hub) */}
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
-            {showWalletButton && (
-              <button
-                type="button"
-                onClick={onToggleBalance}
-                className="px-4 py-2 rounded-full bg-[#E8B23A] hover:bg-[#F5C54E] text-[#2B1B00] font-bold text-xs sm:text-sm inline-flex items-center gap-2 shadow-md transition-colors whitespace-nowrap"
-              >
-                {balanceShown ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                <span className="font-mono tabular-nums">
-                  {balanceShown ? `৳ ${walletBalance.toLocaleString('en-US')}.00` : 'ব্যালেন্স দেখুন'}
-                </span>
-              </button>
-            )}
+            {showWalletButton && null}
             <button
               type="button"
               onClick={onOpenChat}

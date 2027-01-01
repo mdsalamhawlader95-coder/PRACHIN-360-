@@ -51,7 +51,8 @@ export const requireAuth = async (
 
   const candidateGate = gateHeader || (bearer.startsWith('pgs1.') ? bearer : '');
   if (candidateGate) {
-    const decodedGate = await verifyGateSessionToken(candidateGate);
+    const deviceId = String(req.headers['x-device-id'] || '').trim();
+    const decodedGate = await verifyGateSessionToken(candidateGate, deviceId);
     if (decodedGate) {
       // Strictly non-admin customer token (email_verified: false prevents Super Admin / Root elevation)
       req.user = {
@@ -95,7 +96,8 @@ export const optionalAuth = async (
 
   const candidateGate = gateHeader || (bearer.startsWith('pgs1.') ? bearer : '');
   if (candidateGate) {
-    const decodedGate = await verifyGateSessionToken(candidateGate);
+    const deviceId = String(req.headers['x-device-id'] || '').trim();
+    const decodedGate = await verifyGateSessionToken(candidateGate, deviceId);
     if (decodedGate) {
       req.user = {
         uid: decodedGate.uid,

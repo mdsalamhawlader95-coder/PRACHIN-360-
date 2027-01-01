@@ -12,6 +12,7 @@ import {
   User,
   UserPlus,
 } from 'lucide-react';
+import { getClientDeviceId, setInMemoryGateToken } from '../lib/firebase.ts';
 
 export interface GateUserSessionInfo {
   uid: string;
@@ -35,6 +36,7 @@ interface BkashLoginGateProps {
   appName: string;
   initialTab?: 'login' | 'register';
   companyRefId?: string;
+  qrGuardMode?: 'company_signup' | 'customer_qr' | null;
   onUnlocked: (sessionToken: string, user: GateUserSessionInfo) => void;
   onAdminGoogleSignIn: () => void;
 }
@@ -45,6 +47,7 @@ export function BkashLoginGate({
   appName,
   initialTab = 'login',
   companyRefId = '',
+  qrGuardMode = null,
   onUnlocked,
   onAdminGoogleSignIn,
 }: BkashLoginGateProps) {
@@ -130,16 +133,7 @@ export function BkashLoginGate({
 
     setBusy(true);
     try {
-      let deviceId = '';
-      try {
-        deviceId = localStorage.getItem('prachin_device_id') || '';
-        if (!deviceId) {
-          deviceId = `dev_${Math.random().toString(36).slice(2, 12)}`;
-          localStorage.setItem('prachin_device_id', deviceId);
-        }
-      } catch {
-        deviceId = 'mobile_web';
-      }
+      const deviceId = getClientDeviceId();
       const platform = window.innerWidth < 1024 ? 'mobile' : 'desktop';
 
       const res = await fetch('/api/auth/verify-otp', {
@@ -157,11 +151,8 @@ export function BkashLoginGate({
         setError(data.error || 'OTP কোডটি সঠিক নয়।');
         return;
       }
-      try {
-        localStorage.setItem('prachin_gate_session', data.sessionToken);
-      } catch {
-        // ignore storage errors
-      }
+      // Strictly keep gate token in memory only (never persist to localStorage)
+      setInMemoryGateToken(data.sessionToken);
       onUnlocked(data.sessionToken, data.user as GateUserSessionInfo);
     } catch {
       setError('OTP যাচাই করতে সমস্যা হয়েছে।');
@@ -204,6 +195,22 @@ export function BkashLoginGate({
         <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
           {step === 'credentials' ? (
             <div className="p-5 sm:p-6 space-y-5">
+              {qrGuardMode === 'company_signup' && (
+                <div className="rounded-2xl bg-sky-50 border border-sky-200 p-3 text-xs text-sky-950 font-semibold flex items-start gap-2">
+                  <ShieldCheck className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" />
+                  <span>
+                    নিরাপদ প্রবেশ: কোম্পানি QR কোড শুধু <strong>নতুন অ্যাকাউন্ট খোলার</strong> জন্য। এখানে কোনো পুরোনো অ্যাকাউন্ট বা ব্যালেন্স দেখা যাবে না।
+                  </span>
+                </div>
+              )}
+              {qrGuardMode === 'customer_qr' && (
+                <div className="rounded-2xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-950 font-semibold flex items-start gap-2">
+                  <Lock className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+                  <span>
+                    নিরাপত্তা লক: এই QR কোড ব্যবহার করতে আপনার নিজের অ্যাকাউন্টের <strong>মোবাইল নম্বর, পাসওয়ার্ড ও ৬-সংখ্যার Gmail OTP</strong> দিয়ে লগইন করুন। অ্যাকাউন্ট না থাকলে আগে <strong>নতুন অ্যাকাউন্ট</strong> খুলুন। এখানে কারও ব্যালেন্স দেখা যাবে না।
+                  </span>
+                </div>
+              )}
               {/* Mode Toggle */}
               <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-2xl">
                 <button

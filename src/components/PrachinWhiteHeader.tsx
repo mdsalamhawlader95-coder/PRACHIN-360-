@@ -154,20 +154,7 @@ export function PrachinWhiteHeader({
             )}
           </button>
 
-          {showWalletButton && (
-            <button
-              type="button"
-              onClick={onToggleBalance}
-              className="flex items-center gap-1 px-2 py-1 sm:px-3 sm:py-1.5 rounded-lg bg-[#8E1B31] hover:bg-[#721527] active:scale-95 text-white font-semibold text-[11px] sm:text-xs shadow-xs transition-all shrink-0"
-              title="ডিজিটাল পয়েন্ট ও ওয়ালেট ব্যালেন্স"
-            >
-              <Wallet className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                {balanceShown ? `৳ ${walletBalance.toFixed(2)}` : balanceButtonText}
-              </span>
-              {balanceShown ? <EyeOff className="w-3.5 h-3.5 shrink-0 ml-0.5" /> : <Eye className="w-3.5 h-3.5 shrink-0 ml-0.5" />}
-            </button>
-          )}
+          {showWalletButton && null}
         </div>
 
         {/* Center: Search Bar */}

@@ -75,9 +75,13 @@ export async function checkForLiveUpdate(currentVersion: string, manual = false)
  */
 export function runBriefLoginGate(onDone: (route: 'app' | 'login') => void) {
   const MAX_LOGIN_MS = 1800; // 1.8 seconds
-  const hasSession = Boolean(localStorage.getItem('prachin_gate_session'));
+  try {
+    localStorage.removeItem('prachin_gate_session');
+  } catch {
+    // ignore storage errors
+  }
   const timer = window.setTimeout(() => {
-    onDone(hasSession ? 'app' : 'login');
+    onDone('login');
   }, MAX_LOGIN_MS);
 
   return () => window.clearTimeout(timer);

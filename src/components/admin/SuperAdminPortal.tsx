@@ -73,6 +73,7 @@ import {
   type CrmVendorRow,
 } from './VendorControlCrmPanel.tsx';
 import { SaasHub } from '../saas/SaasHub.tsx';
+import { BalancePermissionModal } from '../BalancePermissionModal.tsx';
 
 type SectionId =
   | 'orders'
@@ -315,6 +316,7 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
 
   const [headerSearch, setHeaderSearch] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [showCustomerAccountsModal, setShowCustomerAccountsModal] = useState(false);
   const [accessError, setAccessError] = useState('');
 
   const [overview, setOverview] = useState<Record<string, number> | null>(null);
@@ -925,6 +927,13 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomerAccountsModal(true)}
+                    className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 transition flex items-center gap-2 shadow-xs"
+                  >
+                    <Users className="w-3.5 h-3.5" /> কাস্টমার অ্যাকাউন্ট
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -1985,6 +1994,12 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
           </div>
         ))}
       </div>
+      {showCustomerAccountsModal && (
+        <BalancePermissionModal
+          themeColor={themeColors.primary}
+          onClose={() => setShowCustomerAccountsModal(false)}
+        />
+      )}
     </div>
   );
 }

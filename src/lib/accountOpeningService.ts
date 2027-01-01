@@ -17,6 +17,7 @@ import {
 } from './treasuryService.ts';
 import { logPlatformAudit } from './saas/tenantContext.ts';
 import { normalizeAndValidateBdPhone } from './validation.ts';
+import { formatProfessionalName } from './nameFormat.ts';
 
 /**
  * Account Opening & Bonus Cap Policy:
@@ -333,7 +334,7 @@ export async function createPrachinAccount(
     };
   }
 
-  const cleanName = String(input.displayName || '').trim().slice(0, 80);
+  const cleanName = formatProfessionalName(String(input.displayName || '').trim().slice(0, 80));
   if (cleanName.length < 2) {
     return {
       ok: false,

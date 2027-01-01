@@ -165,20 +165,11 @@ export function WalletModal({
         </div>
       ) : (
         <div className="space-y-5">
-          <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-            <div>
-              <p className="text-xs text-slate-500">বর্তমান ওয়ালেট ব্যালেন্স</p>
-              {balanceDisplayAllowed ? (
-                <p className="text-2xl font-bold font-mono tabular-nums text-slate-900">
-                  ৳{balance.toLocaleString('en-US')}
-                </p>
-              ) : (
-                <p className="text-sm font-bold text-amber-700 mt-0.5">
-                  ০-০-০ · সুপার অ্যাডমিনের অনুমতি বা টাকা পাঠানোর পর দেখাবে
-                </p>
-              )}
-            </div>
-            <CreditCard className="w-6 h-6 text-[#4A1780]" />
+          <div className="flex items-center justify-between pb-3 border-b border-slate-100 gap-2">
+            <p className="text-xs text-slate-600">
+              ব্যালেন্স কেবল প্রোফাইল ছবির পাশে <strong>অ্যাকাউন্ট দেখুন</strong> বাটনে প্রদর্শিত হয়।
+            </p>
+            <CreditCard className="w-5 h-5 text-[#4A1780] shrink-0" />
           </div>
 
           <form onSubmit={handleSend} className="space-y-3.5">
