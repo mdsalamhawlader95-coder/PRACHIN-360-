@@ -1,0 +1,12 @@
+{
+  "name": "Prachin Chat Book - Prachin 360°",
+  "short_name": "Prachin 360°",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b1220",
+  "theme_color": "#0f766e",
+  "icons": [
+    { "src": "/public/assets/aistudio/Prachin_360__Rotating_Logo_Animation__0.25x__95de5466.gif", "sizes": "192x192", "type": "image/gif" },
+    { "src": "/public/assets/aistudio/Prachin_360__Rotating_Logo_Animation__0.25x__95de5466.gif", "sizes": "512x512", "type": "image/gif", "purpose": "any maskable" }
+  ]
+}
