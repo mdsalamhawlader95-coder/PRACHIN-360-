@@ -18,6 +18,7 @@ import {
   signUpWithEmailPassword,
   updateCurrentUserPassword,
 } from '../lib/firebase.ts';
+import { CustomerQrMiniBadge } from './CustomerQrModal.tsx';
 
 interface SignupPolicyState {
   assistedSignupEnabled: boolean;
@@ -424,13 +425,16 @@ export function AccountOpeningModal({
                 <div className="bg-white/10 rounded-xl p-2">
                   <div className="text-[10px] text-slate-300">রেফারার ও শুরুর ব্যালেন্স</div>
                   <div className="font-mono font-bold text-sky-300">{createdSummary.referredByCode}</div>
-                  <div className="text-amber-300 font-bold">
-                    {createdSummary.bonusGrantedPoints > 0
-                      ? `+${createdSummary.bonusGrantedPoints} পয়েন্ট (ট্রেজারি-ব্যাকড)`
-                      : 'শুরুর ব্যালেন্স: ০-০-০ (৳০ · ০ পয়েন্ট · ০ ওয়ার্ক)'}
+                  <div className="text-amber-300 font-bold text-[11px] leading-snug">
+                    ০-০-০ (সুপার অ্যাডমিন অনুমতি বা টাকা পাঠানোর পর ব্যালেন্স দেখাবে)
                   </div>
                 </div>
               </div>
+              <CustomerQrMiniBadge
+                targetCode={createdSummary.cardNumber4x4 || createdSummary.companyUserId || createdSummary.digitalCommNumber}
+                displayName={createdSummary.displayName}
+                cardNumber4x4={createdSummary.cardNumber4x4}
+              />
               {createdSummary.mustChangePassword && (
                 <div className="text-[11px] bg-amber-500/20 border border-amber-400/40 rounded-lg p-2 text-amber-100">
                   অস্থায়ী পাসওয়ার্ড দিয়ে খোলা হয়েছে: প্রথম লগইনের পর পাসওয়ার্ড পরিবর্তন না করা পর্যন্ত ৫০০+ পয়েন্ট ট্রান্সফার ও ক্যাশ-আউট বন্ধ থাকবে। আপনার সেশনে কোনো পাসওয়ার্ড সংরক্ষিত হয়নি।

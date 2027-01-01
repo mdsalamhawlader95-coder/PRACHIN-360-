@@ -1,7 +1,7 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
-import { eq, or, sql } from 'drizzle-orm';
+import { eq, desc, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { users, walletTransactions } from '../db/schema.ts';
 import { financialLedgers } from '../db/platformSchema.ts';
@@ -12,8 +12,12 @@ import {
   ensureUserHas16DigitCardAndReferral,
   getUserSecurityFlagsMap,
   hashPasswordScrypt,
+  resolveBalanceDisplayForUser,
+  setBalanceDisplayPermission,
   type UserSecurityFlag,
 } from '../lib/accountOpeningService.ts';
+import { findGradePoolCard, findGradePoolCardByUid } from '../lib/gradeCardPool.ts';
+import { SUPER_ADMIN_EMAIL } from '../middleware/auth.ts';
 import { signGateSessionToken, verifyGateSessionToken } from '../lib/gateToken.ts';
 import {
   buildWalletIdempotencyTxRef,
@@ -27,6 +31,12 @@ import { getAccountSessionState, registerDeviceLogin } from '../lib/crossDeviceS
 import { logPlatformAudit } from '../lib/saas/tenantContext.ts';
 
 export const bkashAuthWalletRouter = express.Router();
+
+function maskPhoneSafe(phone: string | null | undefined): string {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length < 7) return 'সুরক্ষিত';
+  return `${digits.slice(0, 3)}****${digits.slice(-4)}`;
+}
 
 const OTP_CHALLENGES_KEY = 'sys.auth_otp_challenges';
 const GATE_SECRET_KEY = 'sys.gate_session_hmac_secret';
@@ -205,7 +215,13 @@ bkashAuthWalletRouter.post('/auth/login-otp', async (req, res) => {
         .returning();
       matchedUser = inserted;
 
+      const cleanRefBy = String(body.referredByCode || '').trim().slice(0, 60);
       const assignedCard4x4 = await ensureUserHas16DigitCardAndReferral(newUid, companyUserId);
+      if (cleanRefBy) {
+        await db.execute(
+          sql`UPDATE referral_profiles SET referred_by_code = ${cleanRefBy} WHERE user_uid = ${newUid} AND referred_by_code = ''`,
+        ).catch(() => {});
+      }
       const nowIso = new Date().toISOString();
       const newFlag: UserSecurityFlag = {
         uid: newUid,
@@ -213,8 +229,10 @@ bkashAuthWalletRouter.post('/auth/login-otp', async (req, res) => {
         passwordHash: hashPasswordScrypt(password),
         signupType: 'standard',
         createdByUid: newUid,
-        referredByCode: '',
+        referredByCode: cleanRefBy,
         assignedCard4x4,
+        balanceDisplayApproved: false,
+        balanceDisplayApprovedAt: null,
         passwordChangedAt: nowIso,
         createdAt: nowIso,
         updatedAt: nowIso,
@@ -386,6 +404,16 @@ bkashAuthWalletRouter.post('/auth/verify-otp', async (req, res) => {
     const referralCard4x4 = await ensureUserHas16DigitCardAndReferral(userRow.uid, userRow.companyUserId);
     const flagsMap = await getUserSecurityFlagsMap();
     const cardVerified = Boolean(flagsMap[userRow.uid]?.assignedCard4x4 || referralCard4x4);
+    const balanceDisplay = await resolveBalanceDisplayForUser({
+      uid: userRow.uid,
+      role: userRow.role,
+      hierarchyTier: userRow.hierarchyTier,
+      walletBalance: userRow.walletBalance,
+      availablePoints: userRow.availablePoints,
+      earnedPoints: userRow.earnedPoints,
+      flag: flagsMap[userRow.uid] || null,
+      isSuperAdminEmail: (userRow.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase(),
+    });
 
     const nowMs = Date.now();
     const sessionToken = await signGateSessionToken({
@@ -414,10 +442,12 @@ bkashAuthWalletRouter.post('/auth/verify-otp', async (req, res) => {
         email: userRow.email,
         companyUserId: userRow.companyUserId,
         referralCard4x4,
-        walletBalance: userRow.walletBalance,
-        availablePoints: userRow.availablePoints,
-        earnedPoints: userRow.earnedPoints,
-        workPoints: userRow.workPoints,
+        walletBalance: balanceDisplay.allowed ? userRow.walletBalance : 0,
+        availablePoints: balanceDisplay.allowed ? userRow.availablePoints : 0,
+        earnedPoints: balanceDisplay.allowed ? userRow.earnedPoints : 0,
+        workPoints: balanceDisplay.allowed ? userRow.workPoints : 0,
+        balanceDisplayAllowed: balanceDisplay.allowed,
+        balanceDisplayReason: balanceDisplay.reason,
         cardVerified,
       },
     });
@@ -442,6 +472,16 @@ bkashAuthWalletRouter.get('/auth/gate-session', async (req, res) => {
     }
     const referralCard4x4 = await ensureUserHas16DigitCardAndReferral(userRow.uid, userRow.companyUserId);
     const flagsMap = await getUserSecurityFlagsMap();
+    const balanceDisplay = await resolveBalanceDisplayForUser({
+      uid: userRow.uid,
+      role: userRow.role,
+      hierarchyTier: userRow.hierarchyTier,
+      walletBalance: userRow.walletBalance,
+      availablePoints: userRow.availablePoints,
+      earnedPoints: userRow.earnedPoints,
+      flag: flagsMap[userRow.uid] || null,
+      isSuperAdminEmail: (userRow.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase(),
+    });
     res.json({
       authenticated: true,
       user: {
@@ -451,10 +491,12 @@ bkashAuthWalletRouter.get('/auth/gate-session', async (req, res) => {
         email: userRow.email,
         companyUserId: userRow.companyUserId,
         referralCard4x4,
-        walletBalance: userRow.walletBalance,
-        availablePoints: userRow.availablePoints,
-        earnedPoints: userRow.earnedPoints,
-        workPoints: userRow.workPoints,
+        walletBalance: balanceDisplay.allowed ? userRow.walletBalance : 0,
+        availablePoints: balanceDisplay.allowed ? userRow.availablePoints : 0,
+        earnedPoints: balanceDisplay.allowed ? userRow.earnedPoints : 0,
+        workPoints: balanceDisplay.allowed ? userRow.workPoints : 0,
+        balanceDisplayAllowed: balanceDisplay.allowed,
+        balanceDisplayReason: balanceDisplay.reason,
         cardVerified: Boolean(flagsMap[userRow.uid]?.assignedCard4x4 || referralCard4x4),
       },
     });
@@ -477,12 +519,23 @@ bkashAuthWalletRouter.get('/wallet/funds', async (req, res) => {
       res.status(404).json({ error: 'অ্যাকাউন্ট পাওয়া যায়নি।' });
       return;
     }
+    const balanceDisplay = await resolveBalanceDisplayForUser({
+      uid: userRow.uid,
+      role: userRow.role,
+      hierarchyTier: userRow.hierarchyTier,
+      walletBalance: userRow.walletBalance,
+      availablePoints: userRow.availablePoints,
+      earnedPoints: userRow.earnedPoints,
+      isSuperAdminEmail: (userRow.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase(),
+    });
     res.json({
+      balanceDisplayAllowed: balanceDisplay.allowed,
+      balanceDisplayReason: balanceDisplay.reason,
       funds: [
-        { id: 'wallet_balance', labelBn: FUND_LABELS.wallet_balance, balance: userRow.walletBalance },
-        { id: 'available_points', labelBn: FUND_LABELS.available_points, balance: userRow.availablePoints },
-        { id: 'earned_points', labelBn: FUND_LABELS.earned_points, balance: userRow.earnedPoints },
-        { id: 'work_points', labelBn: FUND_LABELS.work_points, balance: userRow.workPoints },
+        { id: 'wallet_balance', labelBn: FUND_LABELS.wallet_balance, balance: balanceDisplay.allowed ? userRow.walletBalance : 0 },
+        { id: 'available_points', labelBn: FUND_LABELS.available_points, balance: balanceDisplay.allowed ? userRow.availablePoints : 0 },
+        { id: 'earned_points', labelBn: FUND_LABELS.earned_points, balance: balanceDisplay.allowed ? userRow.earnedPoints : 0 },
+        { id: 'work_points', labelBn: FUND_LABELS.work_points, balance: balanceDisplay.allowed ? userRow.workPoints : 0 },
       ],
     });
   } catch (err) {
@@ -672,5 +725,211 @@ bkashAuthWalletRouter.post('/wallet/transfer-points', async (req, res) => {
   } catch (err) {
     console.error('POST /api/wallet/transfer-points error:', err);
     res.status(500).json({ error: 'ফান্ড ট্রান্সফার সম্পন্ন করা যায়নি।' });
+  }
+});
+
+// 6) GET /api/wallet/qr-recipient/:code — Safe customer QR lookup for Details / Send Money / Cash Out
+//    NEVER exposes balance, email, password hash, internal uid, or full private phone.
+bkashAuthWalletRouter.get('/wallet/qr-recipient/:code', async (req, res) => {
+  try {
+    const resolved = await resolveAuthenticatedUid(req);
+    if (!resolved) {
+      res.status(401).json({ error: 'গ্রাহকের QR তথ্য দেখতে আগে লগইন করুন।' });
+      return;
+    }
+    const rawCode = decodeURIComponent(String(req.params.code || '')).trim().slice(0, 80);
+    if (!rawCode || rawCode.length < 4) {
+      res.status(400).json({ error: 'সঠিক গ্রাহক QR কোড, কার্ড নম্বর বা আইডি দিন।' });
+      return;
+    }
+
+    const normalizedDigits = rawCode.replace(/[\s-]/g, '');
+    const poolCard = await findGradePoolCard(rawCode);
+    const lookupKey = poolCard?.assignedUid || rawCode;
+
+    const [target] = await db
+      .select({
+        uid: users.uid,
+        displayName: users.displayName,
+        companyUserId: users.companyUserId,
+        digitalCommNumber: users.digitalCommNumber,
+        phone: users.phone,
+        hierarchyTier: users.hierarchyTier,
+      })
+      .from(users)
+      .where(
+        or(
+          eq(users.uid, lookupKey),
+          eq(users.companyUserId, rawCode.toUpperCase()),
+          eq(users.digitalCommNumber, rawCode),
+          eq(users.qrToken, rawCode),
+          eq(users.phone, normalizedDigits),
+        ),
+      )
+      .limit(1);
+
+    if (!target) {
+      res.status(404).json({ error: 'এই QR কোড বা আইডির কোনো গ্রাহক অ্যাকাউন্ট পাওয়া যায়নি।' });
+      return;
+    }
+
+    const card = poolCard?.assignedUid === target.uid ? poolCard : await findGradePoolCardByUid(target.uid);
+    const cardNumber4x4 = card?.displayCard4x4 || '';
+    const tierLabelMap: Record<string, string> = {
+      company_ownership: 'অফিশিয়াল কোম্পানি অ্যাকাউন্ট',
+      divisional: 'বিভাগীয় অ্যাকাউন্ট',
+      agent: 'অনুমোদিত এজেন্ট',
+      customer: 'গ্রাহক অ্যাকাউন্ট',
+    };
+
+    res.json({
+      ok: true,
+      recipient: {
+        displayName: target.displayName,
+        companyUserId: target.companyUserId || '',
+        cardNumber4x4,
+        maskedPhone: maskPhoneSafe(target.phone),
+        roleLabelBn: tierLabelMap[target.hierarchyTier || 'customer'] || 'গ্রাহক অ্যাকাউন্ট',
+        qrTargetCode: target.companyUserId || cardNumber4x4 || target.digitalCommNumber || normalizedDigits,
+      },
+    });
+  } catch (err) {
+    console.error('GET /api/wallet/qr-recipient/:code error:', err);
+    res.status(500).json({ error: 'গ্রাহক QR তথ্য লোড করা যায়নি।' });
+  }
+});
+
+async function requireSuperAdminDual(req: express.Request): Promise<{ uid: string; email: string } | null> {
+  const resolved = await resolveAuthenticatedUid(req);
+  if (!resolved) return null;
+  if (resolved.email && resolved.email.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()) {
+    return { uid: resolved.uid, email: resolved.email };
+  }
+  const [u] = await db
+    .select({ uid: users.uid, email: users.email, role: users.role, hierarchyTier: users.hierarchyTier })
+    .from(users)
+    .where(eq(users.uid, resolved.uid))
+    .limit(1);
+  if (!u) return null;
+  if (
+    u.role === 'admin' ||
+    u.hierarchyTier === 'company_ownership' ||
+    (u.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()
+  ) {
+    return { uid: u.uid, email: u.email };
+  }
+  return null;
+}
+
+// 7) GET /api/admin/users/balance-visibility — Super Admin list of accounts & balance view permission
+bkashAuthWalletRouter.get('/admin/users/balance-visibility', async (req, res) => {
+  try {
+    const admin = await requireSuperAdminDual(req);
+    if (!admin) {
+      res.status(403).json({ error: 'শুধু সুপার অ্যাডমিন এই অনুমতি তালিকা দেখতে পারবেন।' });
+      return;
+    }
+    const rows = await db
+      .select({
+        uid: users.uid,
+        displayName: users.displayName,
+        companyUserId: users.companyUserId,
+        phone: users.phone,
+        email: users.email,
+        role: users.role,
+        hierarchyTier: users.hierarchyTier,
+        walletBalance: users.walletBalance,
+        availablePoints: users.availablePoints,
+        earnedPoints: users.earnedPoints,
+        createdAt: users.createdAt,
+      })
+      .from(users)
+      .orderBy(desc(users.createdAt))
+      .limit(80);
+
+    const flagsMap = await getUserSecurityFlagsMap();
+    const list = await Promise.all(
+      rows.map(async (row) => {
+        const status = await resolveBalanceDisplayForUser({
+          uid: row.uid,
+          role: row.role,
+          hierarchyTier: row.hierarchyTier,
+          walletBalance: row.walletBalance,
+          availablePoints: row.availablePoints,
+          earnedPoints: row.earnedPoints,
+          flag: flagsMap[row.uid] || null,
+          isSuperAdminEmail: (row.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase(),
+        });
+        const card = await findGradePoolCardByUid(row.uid);
+        return {
+          uid: row.uid,
+          displayName: row.displayName,
+          companyUserId: row.companyUserId || '',
+          cardNumber4x4: card?.displayCard4x4 || '',
+          maskedPhone: maskPhoneSafe(row.phone),
+          role: row.role,
+          hierarchyTier: row.hierarchyTier,
+          balanceDisplayAllowed: status.allowed,
+          balanceDisplayApproved: status.balanceDisplayApproved,
+          hasIncomingCredit: status.hasIncomingCredit,
+          reason: status.reason,
+          createdAt: row.createdAt,
+        };
+      }),
+    );
+
+    res.json({ ok: true, accounts: list });
+  } catch (err) {
+    console.error('GET /api/admin/users/balance-visibility error:', err);
+    res.status(500).json({ error: 'অ্যাকাউন্ট তালিকা লোড করা যায়নি।' });
+  }
+});
+
+// 8) POST /api/admin/users/:uid/balance-visibility — Super Admin grants/revokes balance viewing permission
+bkashAuthWalletRouter.post('/admin/users/:uid/balance-visibility', async (req, res) => {
+  try {
+    const admin = await requireSuperAdminDual(req);
+    if (!admin) {
+      res.status(403).json({ error: 'শুধু সুপার অ্যাডমিন ব্যালেন্স দেখার অনুমতি দিতে পারবেন।' });
+      return;
+    }
+    const targetUid = String(req.params.uid || '').trim().slice(0, 128);
+    const approved = Boolean(req.body?.approved);
+    if (!targetUid) {
+      res.status(400).json({ error: 'সঠিক অ্যাকাউন্ট আইডি দিন।' });
+      return;
+    }
+
+    const [target] = await db
+      .select({ uid: users.uid, displayName: users.displayName, companyUserId: users.companyUserId })
+      .from(users)
+      .where(eq(users.uid, targetUid))
+      .limit(1);
+    if (!target) {
+      res.status(404).json({ error: 'অ্যাকাউন্টটি পাওয়া যায়নি।' });
+      return;
+    }
+
+    const updatedFlag = await setBalanceDisplayPermission(targetUid, approved, admin.uid);
+    await logPlatformAudit({
+      tenantId: 1,
+      actorUid: admin.uid,
+      actorEmail: admin.email,
+      actorRole: 'super_admin',
+      eventType: 'BALANCE_DISPLAY_PERMISSION_UPDATED',
+      resourceType: 'user_account',
+      resourceId: targetUid,
+      summary: `${target.displayName} (${target.companyUserId || targetUid}) ব্যালেন্স দেখার অনুমতি: ${approved ? 'অনুমোদিত' : 'বন্ধ'}`,
+      metadata: { targetUid, approved, adminUid: admin.uid },
+    });
+
+    res.json({
+      ok: true,
+      uid: targetUid,
+      balanceDisplayApproved: Boolean(updatedFlag.balanceDisplayApproved),
+    });
+  } catch (err) {
+    console.error('POST /api/admin/users/:uid/balance-visibility error:', err);
+    res.status(500).json({ error: 'অনুমতি আপডেট করা যায়নি।' });
   }
 });

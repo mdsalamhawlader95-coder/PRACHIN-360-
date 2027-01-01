@@ -24,6 +24,8 @@ export interface GateUserSessionInfo {
   availablePoints: number;
   earnedPoints: number;
   workPoints: number;
+  balanceDisplayAllowed?: boolean;
+  balanceDisplayReason?: string;
   cardVerified: boolean;
 }
 
@@ -31,6 +33,8 @@ interface BkashLoginGateProps {
   themeColor: string;
   accentHex: string;
   appName: string;
+  initialTab?: 'login' | 'register';
+  companyRefId?: string;
   onUnlocked: (sessionToken: string, user: GateUserSessionInfo) => void;
   onAdminGoogleSignIn: () => void;
 }
@@ -39,10 +43,12 @@ export function BkashLoginGate({
   themeColor,
   accentHex,
   appName,
+  initialTab = 'login',
+  companyRefId = '',
   onUnlocked,
   onAdminGoogleSignIn,
 }: BkashLoginGateProps) {
-  const [authTab, setAuthTab] = useState<'login' | 'register'>('login');
+  const [authTab, setAuthTab] = useState<'login' | 'register'>(initialTab);
   const [step, setStep] = useState<'credentials' | 'otp'>('credentials');
 
   const [name, setName] = useState('হাকিম কবিরাজ আব্দুস সালাম');
@@ -89,6 +95,7 @@ export function BkashLoginGate({
           gmail: gmail.trim() || undefined,
           password,
           channel: 'gmail',
+          referredByCode: authTab === 'register' && companyRefId ? companyRefId : undefined,
         }),
       });
       const data = await res.json();

@@ -49,9 +49,133 @@ export interface UserSecurityFlag {
   createdByUid: string;
   referredByCode: string;
   assignedCard4x4: string;
+  balanceDisplayApproved?: boolean; // Super Admin permission to view balance before first incoming transfer
+  balanceDisplayApprovedAt?: string | null;
+  balanceDisplayApprovedByUid?: string;
   passwordChangedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export type BalanceDisplayReason =
+  | 'super_admin'
+  | 'admin_approved'
+  | 'transfer_received'
+  | 'pending_permission';
+
+export interface BalanceDisplayStatus {
+  allowed: boolean;
+  reason: BalanceDisplayReason;
+  balanceDisplayApproved: boolean;
+  hasIncomingCredit: boolean;
+}
+
+export async function hasIncomingCreditTransaction(uid: string): Promise<boolean> {
+  if (!uid || uid.startsWith('guest_')) return false;
+  try {
+    const wtRes = await pool.query(
+      `SELECT 1 FROM wallet_transactions WHERE user_uid = $1 AND direction = 'credit' AND amount > 0 LIMIT 1`,
+      [uid],
+    );
+    if (wtRes.rows.length > 0) return true;
+    const flRes = await pool.query(
+      `SELECT 1 FROM financial_ledgers WHERE user_uid = $1 AND direction = 'credit' AND amount > 0 LIMIT 1`,
+      [uid],
+    );
+    return flRes.rows.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+export async function resolveBalanceDisplayForUser(input: {
+  uid: string;
+  role?: string | null;
+  hierarchyTier?: string | null;
+  walletBalance?: number | null;
+  availablePoints?: number | null;
+  earnedPoints?: number | null;
+  flag?: UserSecurityFlag | null;
+  isSuperAdminEmail?: boolean;
+}): Promise<BalanceDisplayStatus> {
+  const flag = input.flag !== undefined ? input.flag : await getUserSecurityFlag(input.uid);
+  const adminApproved = Boolean(flag?.balanceDisplayApproved);
+  const isOwnerOrAdmin =
+    Boolean(input.isSuperAdminEmail) ||
+    input.role === 'admin' ||
+    input.hierarchyTier === 'company_ownership';
+
+  const positiveBalance =
+    Number(input.walletBalance || 0) > 0 ||
+    Number(input.availablePoints || 0) > 0 ||
+    Number(input.earnedPoints || 0) > 0;
+
+  if (isOwnerOrAdmin) {
+    return {
+      allowed: true,
+      reason: 'super_admin',
+      balanceDisplayApproved: adminApproved,
+      hasIncomingCredit: positiveBalance,
+    };
+  }
+  if (adminApproved) {
+    return {
+      allowed: true,
+      reason: 'admin_approved',
+      balanceDisplayApproved: true,
+      hasIncomingCredit: positiveBalance,
+    };
+  }
+  const hasCreditTx = positiveBalance ? true : await hasIncomingCreditTransaction(input.uid);
+  if (hasCreditTx) {
+    return {
+      allowed: true,
+      reason: 'transfer_received',
+      balanceDisplayApproved: false,
+      hasIncomingCredit: true,
+    };
+  }
+  return {
+    allowed: false,
+    reason: 'pending_permission',
+    balanceDisplayApproved: false,
+    hasIncomingCredit: false,
+  };
+}
+
+export async function setBalanceDisplayPermission(
+  targetUid: string,
+  approved: boolean,
+  adminUid: string,
+): Promise<UserSecurityFlag> {
+  const map = await getUserSecurityFlagsMap();
+  const curr = map[targetUid];
+  const now = new Date().toISOString();
+  const next: UserSecurityFlag = curr
+    ? {
+        ...curr,
+        balanceDisplayApproved: approved,
+        balanceDisplayApprovedAt: approved ? now : null,
+        balanceDisplayApprovedByUid: adminUid,
+        updatedAt: now,
+      }
+    : {
+        uid: targetUid,
+        mustChangePassword: false,
+        signupType: 'standard',
+        createdByUid: targetUid,
+        referredByCode: '',
+        assignedCard4x4: '',
+        balanceDisplayApproved: approved,
+        balanceDisplayApprovedAt: approved ? now : null,
+        balanceDisplayApprovedByUid: adminUid,
+        passwordChangedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+  map[targetUid] = next;
+  await kvSet(KV_KEYS.USER_SECURITY_FLAGS, map, 'User Security Flags', adminUid);
+  return next;
 }
 
 export async function getAccountSignupPolicy(): Promise<AccountSignupPolicy> {
@@ -345,62 +469,10 @@ export async function createPrachinAccount(
       [uid, newRefCode, resolvedReferralCode],
     );
 
-    // 6. Treasury-Backed Signup Bonus with Idempotency-Key (if enabled)
-    let bonusGrantedPoints = 0;
-    if (policy.signupBonusEnabled && policy.signupBonusPoints > 0) {
-      const bonusEntryRef = input.idempotencyKey
-        ? `SIGNUP-BONUS-${input.idempotencyKey}`
-        : `SIGNUP-BONUS-${uid}`;
-
-      const existingBonus = await client.query(
-        `SELECT id FROM financial_ledgers WHERE entry_ref = $1 LIMIT 1`,
-        [bonusEntryRef],
-      );
-
-      if (existingBonus.rows.length === 0) {
-        const debitRes = await debitCompanyTreasury(policy.signupBonusPoints, 'system');
-        if (debitRes.ok) {
-          bonusGrantedPoints = policy.signupBonusPoints;
-          const nextPts = initialPoints + bonusGrantedPoints;
-
-          await client.query(
-            `UPDATE users SET available_points = $1, earned_points = earned_points + $2, updated_at = NOW() WHERE uid = $3`,
-            [nextPts, bonusGrantedPoints, uid],
-          );
-
-          await client.query(
-            `INSERT INTO financial_ledgers (
-              tenant_id, ledger_type, entry_ref, user_uid, direction, amount,
-              previous_balance, new_balance, payment_gateway_ref, reason, admin_uid, status, meta_json
-            ) VALUES (
-              1, 'point_treasury', $1, $2, 'credit', $3,
-              $4, $5, $6, $7, 'system', 'verified', $8
-            )`,
-            [
-              bonusEntryRef,
-              uid,
-              bonusGrantedPoints,
-              initialPoints,
-              nextPts,
-              generated.companyUserId,
-              `Treasury-backed Signup Welcome Bonus (${input.signupType})`,
-              JSON.stringify({
-                signupType: input.signupType,
-                referredByCode: resolvedReferralCode,
-                treasuryRemaining: debitRes.remaining,
-              }),
-            ],
-          );
-
-          await evaluateAndTriggerReplenishmentAlert(
-            debitRes.remaining,
-            'sys.company_treasury',
-            'Company Central Treasury Vault',
-            'system',
-          );
-        }
-      }
-    }
+    // 6. Permanent Owner Rule: Every new account opens strictly at 0-0-0 balance.
+    //    Funds may only appear after Super Admin permission or an incoming transfer instruction.
+    const bonusGrantedPoints = 0;
+    void initialPoints;
 
     await client.query('COMMIT');
 
@@ -437,6 +509,8 @@ export async function createPrachinAccount(
       createdByUid: input.createdByUid || uid,
       referredByCode: resolvedReferralCode,
       assignedCard4x4: displayCard4x4,
+      balanceDisplayApproved: false,
+      balanceDisplayApprovedAt: null,
       passwordChangedAt: mustChangePassword ? null : nowIso,
       createdAt: nowIso,
       updatedAt: nowIso,

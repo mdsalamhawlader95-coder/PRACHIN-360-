@@ -76,6 +76,12 @@ import {
   type GateUserSessionInfo,
 } from './components/BkashLoginGate.tsx';
 import {
+  CompanySignupQrModal,
+  DEFAULT_COMPANY_REF_ID,
+} from './components/CompanySignupQrModal.tsx';
+import { CustomerQrModal } from './components/CustomerQrModal.tsx';
+import { BalancePermissionModal } from './components/BalancePermissionModal.tsx';
+import {
   DEFAULT_CHATBOOK_COLOR,
   resolveAccentHex,
   type ChatBookLang,
@@ -167,6 +173,37 @@ export default function App() {
       return false;
     }
   });
+  const [qrSignupAction] = useState<{ openNewAccount: boolean; refId: string }>(() => {
+    try {
+      const p = new URLSearchParams(window.location.search);
+      const action = (p.get('action') || '').toLowerCase();
+      const refId = (p.get('ref') || DEFAULT_COMPANY_REF_ID).trim();
+      return {
+        openNewAccount: action === 'new-account' || action === 'register' || window.location.pathname === '/register',
+        refId: refId || DEFAULT_COMPANY_REF_ID,
+      };
+    } catch {
+      return { openNewAccount: false, refId: DEFAULT_COMPANY_REF_ID };
+    }
+  });
+  const [showCompanySignupQr, setShowCompanySignupQr] = useState(false);
+  const [qrCustomerAction, setQrCustomerAction] = useState<{ open: boolean; targetCode: string }>(() => {
+    try {
+      const p = new URLSearchParams(window.location.search);
+      const action = (p.get('action') || '').toLowerCase();
+      const to = (p.get('to') || '').trim();
+      return {
+        open: action === 'customer-qr' && to.length >= 4,
+        targetCode: to,
+      };
+    } catch {
+      return { open: false, targetCode: '' };
+    }
+  });
+  const [showCustomerQr, setShowCustomerQr] = useState(false);
+  const [customerQrLookupCode, setCustomerQrLookupCode] = useState('');
+  const [showBalancePermissionModal, setShowBalancePermissionModal] = useState(false);
+  const [balanceDisplayAllowed, setBalanceDisplayAllowed] = useState(false);
 
   const [view, setView] = useState<AppView>('home');
   const [navHistory, setNavHistory] = useState<Array<{ view: AppView; scrollY: number }>>([]);
@@ -331,9 +368,11 @@ export default function App() {
   const catRailRef = useRef<HTMLDivElement | null>(null);
 
   // Modals
-  const [walletModal, setWalletModal] = useState<{ txType: string; serviceName: string } | null>(
-    null,
-  );
+  const [walletModal, setWalletModal] = useState<{
+    txType: string;
+    serviceName: string;
+    initialCounterparty?: string;
+  } | null>(null);
   const [orderProduct, setOrderProduct] = useState<ProductDTO | null>(null);
   const [detailProduct, setDetailProduct] = useState<ProductDTO | null>(null);
   const [showQr, setShowQr] = useState(false);
@@ -404,6 +443,9 @@ export default function App() {
           fetch('/api/auth/gate-session', { headers: { 'x-gate-token': gateToken } })
             .then((r) => (r.ok ? r.json() : null))
             .then((d) => {
+              if (typeof d?.user?.balanceDisplayAllowed === 'boolean') {
+                setBalanceDisplayAllowed(d.user.balanceDisplayAllowed);
+              }
               if (typeof d?.user?.walletBalance === 'number') {
                 setWalletBalance(d.user.walletBalance);
               }
@@ -413,6 +455,9 @@ export default function App() {
           optionalAuthFetch('/api/bootstrap', { headers: { 'x-guest-id': guestId } })
             .then((r) => r.json())
             .then((d) => {
+              if (typeof d.balanceDisplayAllowed === 'boolean') {
+                setBalanceDisplayAllowed(d.balanceDisplayAllowed);
+              }
               if (typeof d.walletBalance === 'number') setWalletBalance(d.walletBalance);
             })
             .catch(() => {});
@@ -447,6 +492,9 @@ export default function App() {
         if (cancelled) return;
         if (data?.authenticated && data?.user) {
           setGateUser(data.user as GateUserSessionInfo);
+          if (typeof data.user.balanceDisplayAllowed === 'boolean') {
+            setBalanceDisplayAllowed(data.user.balanceDisplayAllowed);
+          }
           if (typeof data.user.walletBalance === 'number') {
             setWalletBalance(data.user.walletBalance);
           }
@@ -495,6 +543,23 @@ export default function App() {
     };
   }, [isUnlocked, gateUser?.referralCard4x4]);
 
+  // If an already signed-in user scans the Company New-Account QR, open Account Opening directly without breaking their session
+  useEffect(() => {
+    if (qrSignupAction.openNewAccount && isUnlocked) {
+      setPrefilledRefCode(qrSignupAction.refId || DEFAULT_COMPANY_REF_ID);
+      setShowAccountOpening(true);
+    }
+  }, [qrSignupAction.openNewAccount, qrSignupAction.refId, isUnlocked]);
+
+  // If a signed-in user scans a Customer Personal QR (?action=customer-qr&to=...), open Details / Send Money / Cash Out directly
+  useEffect(() => {
+    if (qrCustomerAction.open && qrCustomerAction.targetCode && isUnlocked) {
+      setCustomerQrLookupCode(qrCustomerAction.targetCode);
+      setShowCustomerQr(true);
+      setQrCustomerAction({ open: false, targetCode: '' });
+    }
+  }, [qrCustomerAction.open, qrCustomerAction.targetCode, isUnlocked]);
+
   // Load Prachin Connect public config (default-OFF gate + theme/branding)
   useEffect(() => {
     let cancelled = false;
@@ -531,6 +596,9 @@ export default function App() {
         if (Array.isArray(data.products)) setProducts(data.products);
         if (Array.isArray(data.customServices)) setCustomServices(data.customServices);
         if (Array.isArray(data.orders)) setOrders(data.orders);
+        if (typeof data.balanceDisplayAllowed === 'boolean') {
+          setBalanceDisplayAllowed(data.balanceDisplayAllowed);
+        }
         if (typeof data.walletBalance === 'number') setWalletBalance(data.walletBalance);
         if (Array.isArray(data.transactions)) setTransactions(data.transactions);
         if (Array.isArray(data.threads)) setThreads(data.threads);
@@ -1210,9 +1278,14 @@ export default function App() {
           themeColor={chatBookColor}
           accentHex={activeAccentHex}
           appName={publicConfig?.branding?.appName || 'Prachin Chat Book'}
+          initialTab={qrSignupAction.openNewAccount ? 'register' : 'login'}
+          companyRefId={qrSignupAction.openNewAccount ? qrSignupAction.refId : ''}
           onUnlocked={(token, user) => {
             setGateToken(token);
             setGateUser(user);
+            if (typeof user.balanceDisplayAllowed === 'boolean') {
+              setBalanceDisplayAllowed(user.balanceDisplayAllowed);
+            }
             if (typeof user.walletBalance === 'number') {
               setWalletBalance(user.walletBalance);
             }
@@ -1254,7 +1327,10 @@ export default function App() {
             setToolsTab('orders');
             navigateTo('tools');
           }}
-          onOpenQr={() => setShowQr(true)}
+          onOpenQr={() => {
+            setCustomerQrLookupCode('');
+            setShowCustomerQr(true);
+          }}
           onOpenMarket={(focus = 'products') => {
             setMarketFocus(focus);
             navigateTo('market');
@@ -1285,13 +1361,26 @@ export default function App() {
             setGateToken('');
             setGateUser(null);
             setUserReferralCard('');
+            setBalanceDisplayAllowed(false);
+            setWalletBalance(0);
+            setBalanceShown(false);
             if (fbUser) {
               void logOut();
             }
           }}
           gateToken={gateToken}
           referralCard4x4={gateUser?.referralCard4x4 || userReferralCard}
-          onFundsUpdated={(bal) => setWalletBalance(bal)}
+          balanceDisplayAllowed={balanceDisplayAllowed || isAdmin}
+          onFundsUpdated={(bal) => {
+            setWalletBalance(bal);
+            if (bal > 0) setBalanceDisplayAllowed(true);
+          }}
+          onOpenCompanySignupQr={() => setShowCompanySignupQr(true)}
+          onOpenCustomerQr={() => {
+            setCustomerQrLookupCode('');
+            setShowCustomerQr(true);
+          }}
+          onOpenBalancePermissionPanel={() => setShowBalancePermissionModal(true)}
           canAccessChat={canAccessChat}
           renderRealChatModule={() => (
             <ChatModule
@@ -1920,7 +2009,9 @@ export default function App() {
                 <div>
                   <p className="text-sm font-bold">ওয়ালেট ও রেফারেল</p>
                   <p className="text-xs text-[#EFE6FF]/85 font-mono tabular-nums">
-                    ব্যালেন্স: ৳{walletBalance.toLocaleString('en-US')}.00
+                    {balanceDisplayAllowed || isAdmin
+                      ? `ব্যালেন্স: ৳${walletBalance.toLocaleString('en-US')}.00`
+                      : 'ব্যালেন্স: ০-০-০ (অনুমতি সাপেক্ষে)'}
                   </p>
                 </div>
               </div>
@@ -2010,6 +2101,8 @@ export default function App() {
           txType={walletModal.txType}
           serviceName={walletModal.serviceName}
           balance={walletBalance}
+          balanceDisplayAllowed={balanceDisplayAllowed || isAdmin}
+          initialCounterparty={walletModal.initialCounterparty || ''}
           transactions={transactions}
           onSubmit={handleWalletSubmit}
           onClose={() => setWalletModal(null)}
@@ -2054,6 +2147,63 @@ export default function App() {
             setShowQr(false);
             setWalletModal({ txType: 'merchant_pay', serviceName: `QR পেমেন্ট: ${merchant}` });
           }}
+        />
+      )}
+
+      {showCompanySignupQr && (
+        <CompanySignupQrModal
+          companyName={publicConfig?.branding?.companyName || settings.companyName || 'মেসার্স প্রাচীন কেয়ার লিমিটেড'}
+          companyRefId={DEFAULT_COMPANY_REF_ID}
+          themeColor={chatBookColor}
+          accentHex={activeAccentHex}
+          onClose={() => setShowCompanySignupQr(false)}
+          onOpenNewAccountForm={(refId) => {
+            setPrefilledRefCode(refId);
+            setShowAccountOpening(true);
+          }}
+        />
+      )}
+
+      {showCustomerQr && (
+        <CustomerQrModal
+          myName={actorName}
+          myCompanyUserId={gateUser?.companyUserId || ''}
+          myCardNumber4x4={gateUser?.referralCard4x4 || userReferralCard}
+          themeColor={chatBookColor}
+          accentHex={activeAccentHex}
+          gateToken={gateToken}
+          initialTab={customerQrLookupCode ? 'scan' : 'my_qr'}
+          initialLookupCode={customerQrLookupCode}
+          onClose={() => {
+            setShowCustomerQr(false);
+            setCustomerQrLookupCode('');
+          }}
+          onSendMoney={(targetCode, recipientName) => {
+            setShowCustomerQr(false);
+            setCustomerQrLookupCode('');
+            setWalletModal({
+              txType: 'send_money',
+              serviceName: `সেন্ড মানি: ${recipientName}`,
+              initialCounterparty: targetCode,
+            });
+          }}
+          onCashOut={(targetCode, recipientName) => {
+            setShowCustomerQr(false);
+            setCustomerQrLookupCode('');
+            setWalletModal({
+              txType: 'cash_out',
+              serviceName: `ক্যাশ আউট: ${recipientName}`,
+              initialCounterparty: targetCode,
+            });
+          }}
+        />
+      )}
+
+      {showBalancePermissionModal && (
+        <BalancePermissionModal
+          gateToken={gateToken}
+          themeColor={chatBookColor}
+          onClose={() => setShowBalancePermissionModal(false)}
         />
       )}
 

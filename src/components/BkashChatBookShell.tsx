@@ -182,7 +182,11 @@ export interface BkashChatBookShellProps {
   renderRealChatModule: () => React.ReactNode;
   gateToken?: string;
   referralCard4x4?: string;
+  balanceDisplayAllowed?: boolean;
   onFundsUpdated?: (newWalletBalance: number) => void;
+  onOpenCompanySignupQr?: () => void;
+  onOpenCustomerQr?: () => void;
+  onOpenBalancePermissionPanel?: () => void;
 }
 
 export function BkashChatBookShell(props: BkashChatBookShellProps) {
@@ -639,6 +643,15 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
               { icon: IdCard, label: 'নমিনির তথ্য', onClick: () => openNoteItem('nominee') },
               { icon: Compass, label: 'চ্যাট বুক নিয়ে জানুন', onClick: () => openNoteItem('about') },
               { icon: Users, label: 'রেফার অ্যাপ', onClick: () => onOpenAccountOpening() },
+              ...(props.onOpenCompanySignupQr
+                ? [{ icon: QrCode, label: 'কোম্পানি অ্যাকাউন্ট QR', onClick: () => props.onOpenCompanySignupQr?.() }]
+                : []),
+              ...(props.onOpenCustomerQr
+                ? [{ icon: QrCode, label: 'আমার ব্যক্তিগত QR কোড', onClick: () => props.onOpenCustomerQr?.() }]
+                : []),
+              ...(isAdmin && props.onOpenBalancePermissionPanel
+                ? [{ icon: ShieldCheck, label: 'ব্যালেন্স দেখার অনুমতি', onClick: () => props.onOpenBalancePermissionPanel?.() }]
+                : []),
               { icon: Bot, label: 'ভার্চুয়াল অ্যাসিস্টেন্ট', onClick: () => openNoteItem('virtual_assistant') },
             ].map((row) => {
               const Icon = row.icon;
@@ -752,7 +765,9 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
                       </span>
                       <span className="font-mono tabular-nums">
                         {balanceShown
-                          ? `${walletBalance.toLocaleString('en-US')}.00`
+                          ? props.balanceDisplayAllowed === false
+                            ? 'অনুমতি সাপেক্ষে (০-০-০)'
+                            : `${walletBalance.toLocaleString('en-US')}.00`
                           : trLabel('ব্যালেন্স দেখুন', lang)}
                       </span>
                       {balanceShown ? (
@@ -1172,9 +1187,13 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
                         সব স্টেটমেন্ট →
                       </button>
                     </div>
-                    <div className="flex items-baseline justify-between">
-                      <div className="text-2xl font-extrabold font-mono tabular-nums text-slate-900">
-                        ৳{balanceShown ? `${walletBalance.toLocaleString('en-US')}.00` : '•••••'}
+                    <div className="flex items-baseline justify-between gap-2">
+                      <div className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-slate-900">
+                        {balanceShown
+                          ? props.balanceDisplayAllowed === false
+                            ? 'অনুমতি সাপেক্ষে'
+                            : `৳${walletBalance.toLocaleString('en-US')}.00`
+                          : '৳•••••'}
                       </div>
                       <button
                         type="button"
@@ -1185,6 +1204,11 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
                         {balanceShown ? 'লুকান' : 'দেখুন'}
                       </button>
                     </div>
+                    {props.balanceDisplayAllowed === false && balanceShown && (
+                      <p className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5">
+                        নতুন অ্যাকাউন্ট ০-০-০ থেকে শুরু হয়। সুপার অ্যাডমিনের অনুমতি বা অন্য অ্যাকাউন্ট থেকে টাকা পাঠানোর পর ব্যালেন্স দেখাবে।
+                      </p>
+                    )}
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
@@ -2098,7 +2122,34 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
                     {isSignedIn ? 'ভেরিফায়েড অ্যাকাউন্ট (Signed In)' : 'অতিথি ব্যবহারকারী'}
                   </div>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
+                  {props.onOpenCustomerQr && (
+                    <button
+                      type="button"
+                      onClick={props.onOpenCustomerQr}
+                      className="px-3.5 py-2 rounded-xl border border-sky-200 bg-sky-50 text-xs font-bold text-sky-900 hover:bg-sky-100 inline-flex items-center gap-1.5"
+                    >
+                      <QrCode className="w-3.5 h-3.5" /> আমার ব্যক্তিগত QR কোড
+                    </button>
+                  )}
+                  {isAdmin && props.onOpenBalancePermissionPanel && (
+                    <button
+                      type="button"
+                      onClick={props.onOpenBalancePermissionPanel}
+                      className="px-3.5 py-2 rounded-xl border border-amber-200 bg-amber-50 text-xs font-bold text-amber-900 hover:bg-amber-100 inline-flex items-center gap-1.5"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" /> ব্যালেন্স অনুমতি
+                    </button>
+                  )}
+                  {props.onOpenCompanySignupQr && (
+                    <button
+                      type="button"
+                      onClick={props.onOpenCompanySignupQr}
+                      className="px-3.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50 text-xs font-bold text-emerald-800 hover:bg-emerald-100 inline-flex items-center gap-1.5"
+                    >
+                      <QrCode className="w-3.5 h-3.5" /> কোম্পানি QR কোড
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={onOpenAccountOpening}

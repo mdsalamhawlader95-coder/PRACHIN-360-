@@ -65,7 +65,11 @@ import { aiAssistantRouter } from './src/routes/aiAssistantController.ts';
 import { prachin360Router } from './src/routes/prachin360Routes.ts';
 import { multiAgentRouter } from './src/routes/multiAgentRouterRoutes.ts';
 import { getVendorLedgerSummary } from './src/lib/vendorLedger.ts';
-import { isUserMustChangePassword } from './src/lib/accountOpeningService.ts';
+import {
+  isUserMustChangePassword,
+  resolveBalanceDisplayForUser,
+} from './src/lib/accountOpeningService.ts';
+import { findGradePoolCard } from './src/lib/gradeCardPool.ts';
 import { startPeriodicAccountingScheduler } from './src/lib/treasuryService.ts';
 import { paymentRouter } from './src/routes/paymentRoutes.ts';
 import { masterCatalogRouter } from './src/routes/masterCatalogRoutes.ts';
@@ -555,18 +559,32 @@ app.get('/api/bootstrap', optionalAuth, async (req: AuthRequest, res) => {
       .limit(40);
 
     // Compute authoritative balance dynamically (1 Point = 1 BDT for digital point accounts)
-    let walletBalance = profile
+    let rawWalletBalance = profile
       ? (typeof profile.availablePoints === 'number' && profile.availablePoints > 0
           ? profile.availablePoints
           : profile.walletBalance)
       : 0;
     if (!profile) {
       for (const tx of txRows) {
-        if (tx.direction === 'credit') walletBalance += tx.amount;
-        else if (tx.direction === 'debit') walletBalance -= tx.amount + tx.fee;
+        if (tx.direction === 'credit') rawWalletBalance += tx.amount;
+        else if (tx.direction === 'debit') rawWalletBalance -= tx.amount + tx.fee;
       }
-      if (walletBalance < 0) walletBalance = 0;
+      if (rawWalletBalance < 0) rawWalletBalance = 0;
     }
+
+    const balanceDisplay = profile
+      ? await resolveBalanceDisplayForUser({
+          uid: profile.uid,
+          role: profile.role,
+          hierarchyTier: profile.hierarchyTier,
+          walletBalance: profile.walletBalance,
+          availablePoints: profile.availablePoints,
+          earnedPoints: profile.earnedPoints,
+          isSuperAdminEmail: isAdmin,
+        })
+      : { allowed: false, reason: 'pending_permission' as const, balanceDisplayApproved: false, hasIncomingCredit: false };
+
+    const walletBalance = balanceDisplay.allowed ? rawWalletBalance : 0;
 
     res.json({
       settings: settingsRows[0] ?? {
@@ -584,6 +602,8 @@ app.get('/api/bootstrap', optionalAuth, async (req: AuthRequest, res) => {
       customServices: customSvcRows,
       orders: orderRows,
       walletBalance,
+      balanceDisplayAllowed: balanceDisplay.allowed,
+      balanceDisplayReason: balanceDisplay.reason,
       transactions: txRows,
       threads: threadRows,
       statuses: statusRows,
@@ -2175,6 +2195,8 @@ app.get('/api/wallet', optionalAuth, async (req: AuthRequest, res) => {
 
     let balance = 0;
     let availablePoints = 0;
+    let balanceDisplayAllowed = false;
+    let balanceDisplayReason: string = 'pending_permission';
     if (req.user?.uid) {
       const profile = await upsertUser(
         req.user.uid,
@@ -2182,8 +2204,19 @@ app.get('/api/wallet', optionalAuth, async (req: AuthRequest, res) => {
         req.user.name,
         Boolean(req.user.email_verified),
       );
-      balance = profile.walletBalance;
-      availablePoints = profile.availablePoints;
+      const disp = await resolveBalanceDisplayForUser({
+        uid: profile.uid,
+        role: profile.role,
+        hierarchyTier: profile.hierarchyTier,
+        walletBalance: profile.walletBalance,
+        availablePoints: profile.availablePoints,
+        earnedPoints: profile.earnedPoints,
+        isSuperAdminEmail: isSuperAdminUser(req.user),
+      });
+      balanceDisplayAllowed = disp.allowed;
+      balanceDisplayReason = disp.reason;
+      balance = disp.allowed ? profile.walletBalance : 0;
+      availablePoints = disp.allowed ? profile.availablePoints : 0;
     } else {
       for (const tx of txRows) {
         if (tx.direction === 'credit') balance += tx.amount;
@@ -2193,7 +2226,14 @@ app.get('/api/wallet', optionalAuth, async (req: AuthRequest, res) => {
     }
 
     const bonusPolicy = await getWelcomeBonusPolicy();
-    res.json({ balance, availablePoints, bonusPolicy, transactions: txRows });
+    res.json({
+      balance,
+      availablePoints,
+      balanceDisplayAllowed,
+      balanceDisplayReason,
+      bonusPolicy,
+      transactions: txRows,
+    });
   } catch (err) {
     handleServerError(res, err, 'ওয়ালেট তথ্য লোড করা যায়নি।');
   }
@@ -2394,6 +2434,74 @@ app.post('/api/wallet/tx', requireAuth, async (req: AuthRequest, res) => {
             counterparty,
           },
         });
+
+        // If sending money / merchant paying a registered PRACHIN user, atomically credit recipient
+        // so the recipient's account receives the funds and unlocks balance display immediately.
+        if (txType === 'send_money' || txType === 'merchant_pay' || txType === 'fund_transfer') {
+          const cleanCpDigits = counterparty.replace(/[\s-]/g, '');
+          const matchedCard = await findGradePoolCard(counterparty);
+          const lookupUid = matchedCard?.assignedUid || counterparty;
+          const recRes = await tx.execute(
+            sql`SELECT uid, wallet_balance, display_name, company_user_id
+                FROM users
+                WHERE uid = ${lookupUid}
+                   OR UPPER(company_user_id) = UPPER(${counterparty})
+                   OR digital_comm_number = ${counterparty}
+                   OR qr_token = ${counterparty}
+                   OR phone = ${cleanCpDigits}
+                LIMIT 1
+                FOR UPDATE`,
+          );
+          const recipientRow = (recRes.rows?.[0] ?? null) as {
+            uid: string;
+            wallet_balance: number;
+            display_name: string;
+            company_user_id: string | null;
+          } | null;
+
+          if (recipientRow && recipientRow.uid !== actorUid) {
+            const recPrev = Number(recipientRow.wallet_balance || 0);
+            const recNext = recPrev + amount;
+            await tx
+              .update(users)
+              .set({
+                walletBalance: recNext,
+                updatedAt: new Date(),
+              })
+              .where(eq(users.uid, recipientRow.uid));
+
+            await tx.insert(walletTransactions).values({
+              txRef: `${txRef}-CR`,
+              userUid: recipientRow.uid,
+              txType: 'receive_money',
+              serviceName: `${serviceName} (প্রাপ্ত)`,
+              direction: 'credit',
+              amount,
+              fee: 0,
+              counterparty: senderProfile.companyUserId || senderProfile.displayName || 'প্রেরক',
+              note: note || `${senderProfile.displayName} থেকে প্রাপ্ত`,
+              status: 'Completed',
+            });
+
+            await tx.insert(financialLedgers).values({
+              ledgerType: 'customer_wallet',
+              entryRef: `${txRef}-CR`,
+              userUid: recipientRow.uid,
+              direction: 'credit',
+              amount,
+              previousBalance: recPrev,
+              newBalance: recNext,
+              reason: `Incoming ${txType} from ${senderProfile.companyUserId || actorUid}${note ? `: ${note}` : ''}`,
+              adminUid: actorUid,
+              status: 'verified',
+              metaJson: {
+                txType: 'receive_money',
+                senderUid: actorUid,
+                baseAmount: amount,
+              },
+            });
+          }
+        }
       }
 
       const [created] = await tx
