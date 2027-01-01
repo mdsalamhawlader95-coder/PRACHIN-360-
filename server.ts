@@ -69,6 +69,7 @@ import { isUserMustChangePassword } from './src/lib/accountOpeningService.ts';
 import { startPeriodicAccountingScheduler } from './src/lib/treasuryService.ts';
 import { paymentRouter } from './src/routes/paymentRoutes.ts';
 import { masterCatalogRouter } from './src/routes/masterCatalogRoutes.ts';
+import { bkashAuthWalletRouter } from './src/routes/bkashAuthWalletRoutes.ts';
 import { canUsersCommunicateByHierarchy } from './src/routes/orgOperationsRoutes.ts';
 import { routeAiRequest } from './src/lib/saas/aiRouter.ts';
 import {
@@ -123,6 +124,7 @@ app.use('/api/prachin360', prachin360Router);
 app.use('/api/multi-agent', multiAgentRouter);
 app.use('/api/payments', paymentRouter);
 app.use('/api/master-catalog', masterCatalogRouter);
+app.use('/api', bkashAuthWalletRouter);
 
 // Helper: sanitize errors
 function handleServerError(res: express.Response, err: unknown, fallbackMsg: string) {
@@ -161,6 +163,12 @@ async function upsertUser(uid: string, email: string, displayName?: string, emai
       companyUserId,
       digitalCommNumber,
       qrToken,
+      walletBalance: 0,
+      availablePoints: 0,
+      earnedPoints: 0,
+      workPoints: 0,
+      frozenPoints: 0,
+      redeemedPoints: 0,
     })
     .returning();
   const created = result[0];
@@ -551,7 +559,7 @@ app.get('/api/bootstrap', optionalAuth, async (req: AuthRequest, res) => {
       ? (typeof profile.availablePoints === 'number' && profile.availablePoints > 0
           ? profile.availablePoints
           : profile.walletBalance)
-      : 12500;
+      : 0;
     if (!profile) {
       for (const tx of txRows) {
         if (tx.direction === 'credit') walletBalance += tx.amount;
@@ -2165,7 +2173,7 @@ app.get('/api/wallet', optionalAuth, async (req: AuthRequest, res) => {
       .orderBy(desc(walletTransactions.createdAt))
       .limit(50);
 
-    let balance = 12500;
+    let balance = 0;
     let availablePoints = 0;
     if (req.user?.uid) {
       const profile = await upsertUser(

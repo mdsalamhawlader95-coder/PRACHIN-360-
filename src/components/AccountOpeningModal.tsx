@@ -61,8 +61,8 @@ export function AccountOpeningModal({
   );
   const [policy, setPolicy] = useState<SignupPolicyState>({
     assistedSignupEnabled: true,
-    signupBonusEnabled: true,
-    signupBonusPoints: 10,
+    signupBonusEnabled: false,
+    signupBonusPoints: 0,
     smsOtpEnabled: false,
   });
   const [mustChangePwdBanner, setMustChangePwdBanner] = useState(false);
@@ -106,7 +106,7 @@ export function AccountOpeningModal({
           setPolicy({
             assistedSignupEnabled: Boolean(d.policy.assistedSignupEnabled),
             signupBonusEnabled: Boolean(d.policy.signupBonusEnabled),
-            signupBonusPoints: Number(d.policy.signupBonusPoints ?? 10),
+            signupBonusPoints: Number(d.policy.signupBonusPoints ?? 0),
             smsOtpEnabled: Boolean(d.policy.smsOtpEnabled),
           });
         }
@@ -422,10 +422,12 @@ export function AccountOpeningModal({
                   </div>
                 </div>
                 <div className="bg-white/10 rounded-xl p-2">
-                  <div className="text-[10px] text-slate-300">রেফারার ও ওয়েলকাম বোনাস</div>
+                  <div className="text-[10px] text-slate-300">রেফারার ও শুরুর ব্যালেন্স</div>
                   <div className="font-mono font-bold text-sky-300">{createdSummary.referredByCode}</div>
                   <div className="text-amber-300 font-bold">
-                    +{createdSummary.bonusGrantedPoints} পয়েন্ট (ট্রেজারি-ব্যাকড)
+                    {createdSummary.bonusGrantedPoints > 0
+                      ? `+${createdSummary.bonusGrantedPoints} পয়েন্ট (ট্রেজারি-ব্যাকড)`
+                      : 'শুরুর ব্যালেন্স: ০-০-০ (৳০ · ০ পয়েন্ট · ০ ওয়ার্ক)'}
                   </div>
                 </div>
               </div>
@@ -543,9 +545,9 @@ export function AccountOpeningModal({
                   <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
                     <span>১৬-ডিজিট গ্রাহক কার্ড (৯৬০০ ব্যান্ড, ৪x৪ ফরম্যাট) স্বয়ংক্রিয়ভাবে বরাদ্দ হবে</span>
                     <span className="font-bold text-emerald-700">
-                      {policy.signupBonusEnabled
+                      {policy.signupBonusEnabled && policy.signupBonusPoints > 0
                         ? `ওয়েলকাম বোনাস: +${policy.signupBonusPoints} পয়েন্ট`
-                        : 'ওয়েলকাম বোনাস: বন্ধ'}
+                        : 'শুরুর ব্যালেন্স: ০-০-০ (বোনাস বন্ধ)'}
                     </span>
                   </div>
 

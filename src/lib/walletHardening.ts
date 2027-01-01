@@ -14,9 +14,9 @@ export interface WelcomeBonusPolicy {
 }
 
 export const DEFAULT_WELCOME_BONUS_POLICY: WelcomeBonusPolicy = {
-  enabled: true,
-  welcomeBonusEnabled: true,
-  bonusPoints: 10,
+  enabled: false,
+  welcomeBonusEnabled: false,
+  bonusPoints: 0,
   requireEmailVerified: true,
   allowRepeatGrant: false,
   maxDailyGrants: 1000,

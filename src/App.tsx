@@ -72,6 +72,10 @@ import {
   type ChatBookSubScreen,
 } from './components/BkashChatBookShell.tsx';
 import {
+  BkashLoginGate,
+  type GateUserSessionInfo,
+} from './components/BkashLoginGate.tsx';
+import {
   DEFAULT_CHATBOOK_COLOR,
   resolveAccentHex,
   type ChatBookLang,
@@ -147,6 +151,22 @@ export default function App() {
   const [guestId] = useState<string>(() => getOrCreateGuestId());
   const [fbUser, setFbUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [gateToken, setGateToken] = useState<string>(() => {
+    try {
+      return localStorage.getItem('prachin_gate_session') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [gateUser, setGateUser] = useState<GateUserSessionInfo | null>(null);
+  const [userReferralCard, setUserReferralCard] = useState<string>('');
+  const [gateChecking, setGateChecking] = useState<boolean>(() => {
+    try {
+      return Boolean(localStorage.getItem('prachin_gate_session'));
+    } catch {
+      return false;
+    }
+  });
 
   const [view, setView] = useState<AppView>('home');
   const [navHistory, setNavHistory] = useState<Array<{ view: AppView; scrollY: number }>>([]);
@@ -262,7 +282,7 @@ export default function App() {
   const [products, setProducts] = useState<ProductDTO[]>([]);
   const [customServices, setCustomServices] = useState<CustomServiceDTO[]>([]);
   const [orders, setOrders] = useState<OrderDTO[]>([]);
-  const [walletBalance, setWalletBalance] = useState<number>(12500);
+  const [walletBalance, setWalletBalance] = useState<number>(0);
   const [transactions, setTransactions] = useState<WalletTxDTO[]>([]);
   const [threads, setThreads] = useState<ChatThreadDTO[]>([]);
   const [statuses, setStatuses] = useState<ChatStatusDTO[]>([]);
@@ -327,9 +347,14 @@ export default function App() {
   const [chatConfig, setChatConfig] = useState<ChatPublicConfig | null>(null);
   const canAccessChat = Boolean(chatConfig?.canAccess);
 
-  const actorUid = fbUser?.uid || `guest_${guestId}`;
+  const isUnlocked = Boolean(fbUser) || Boolean(gateToken && gateUser);
+  const actorUid = fbUser?.uid || gateUser?.uid || `guest_${guestId}`;
   const actorName =
-    profileNameOverride || fbUser?.displayName || fbUser?.email?.split('@')[0] || 'আব্দুস সালাম';
+    profileNameOverride ||
+    fbUser?.displayName ||
+    gateUser?.displayName ||
+    fbUser?.email?.split('@')[0] ||
+    'আব্দুস সালাম';
 
   const handleChangeChatBookColor = (colorVal: string) => {
     setChatBookColor(colorVal);
@@ -375,12 +400,23 @@ export default function App() {
     setBalanceShown((b) => {
       const next = !b;
       if (next) {
-        optionalAuthFetch('/api/bootstrap', { headers: { 'x-guest-id': guestId } })
-          .then((r) => r.json())
-          .then((d) => {
-            if (typeof d.walletBalance === 'number') setWalletBalance(d.walletBalance);
-          })
-          .catch(() => {});
+        if (gateToken && !fbUser) {
+          fetch('/api/auth/gate-session', { headers: { 'x-gate-token': gateToken } })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => {
+              if (typeof d?.user?.walletBalance === 'number') {
+                setWalletBalance(d.user.walletBalance);
+              }
+            })
+            .catch(() => {});
+        } else {
+          optionalAuthFetch('/api/bootstrap', { headers: { 'x-guest-id': guestId } })
+            .then((r) => r.json())
+            .then((d) => {
+              if (typeof d.walletBalance === 'number') setWalletBalance(d.walletBalance);
+            })
+            .catch(() => {});
+        }
       }
       return next;
     });
@@ -393,6 +429,71 @@ export default function App() {
     });
     return () => unsub();
   }, []);
+
+  // Verify persisted Mobile + Password + Gmail 6-digit OTP gate token on load
+  useEffect(() => {
+    if (!gateToken) {
+      setGateChecking(false);
+      setGateUser(null);
+      return;
+    }
+    let cancelled = false;
+    setGateChecking(true);
+    fetch('/api/auth/gate-session', {
+      headers: { 'x-gate-token': gateToken },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.authenticated && data?.user) {
+          setGateUser(data.user as GateUserSessionInfo);
+          if (typeof data.user.walletBalance === 'number') {
+            setWalletBalance(data.user.walletBalance);
+          }
+        } else {
+          try {
+            localStorage.removeItem('prachin_gate_session');
+          } catch {
+            // ignore
+          }
+          setGateToken('');
+          setGateUser(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setGateUser(null);
+      })
+      .finally(() => {
+        if (!cancelled) setGateChecking(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [gateToken]);
+
+  // Sync the logged-in user's 16-digit referral card (for Google/Firebase & OTP sessions)
+  useEffect(() => {
+    if (gateUser?.referralCard4x4) {
+      setUserReferralCard(gateUser.referralCard4x4);
+      return;
+    }
+    if (!isUnlocked) {
+      setUserReferralCard('');
+      return;
+    }
+    let cancelled = false;
+    optionalAuthFetch('/api/platform/accounts/signup-policy')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d?.myContext?.displayCard4x4) {
+          setUserReferralCard(String(d.myContext.displayCard4x4));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isUnlocked, gateUser?.referralCard4x4]);
 
   // Load Prachin Connect public config (default-OFF gate + theme/branding)
   useEffect(() => {
@@ -1086,8 +1187,40 @@ export default function App() {
     >
       <PrachinSvgSprite />
 
-      {/* PRIMARY BKASH-INSPIRED PRACHIN CHAT BOOK INTERFACE ON HOME */}
-      {!landingSlug && view === 'home' ? (
+      {/* HARD LOGIN GATE (Mobile+Password+Gmail OTP) FOR ALL CUSTOMER ROUTES */}
+      {!landingSlug && gateChecking && !fbUser ? (
+        <div
+          className="min-h-screen w-full flex flex-col items-center justify-center px-6 text-white"
+          style={{ background: chatBookColor }}
+        >
+          <div className="w-20 h-20 rounded-2xl overflow-hidden border-2 border-white/80 shadow-xl bg-[#0b1220] mb-4">
+            <img
+              src="/assets/prachin-logo-192.png"
+              alt="Prachin Chat Book"
+              className="w-full h-full object-cover"
+            />
+          </div>
+          <p className="text-base font-extrabold tracking-tight">
+            {publicConfig?.branding?.appName || 'Prachin Chat Book'}
+          </p>
+          <p className="text-xs text-white/85 mt-1">নিরাপদ সেশন যাচাই হচ্ছে...</p>
+        </div>
+      ) : !landingSlug && !isUnlocked ? (
+        <BkashLoginGate
+          themeColor={chatBookColor}
+          accentHex={activeAccentHex}
+          appName={publicConfig?.branding?.appName || 'Prachin Chat Book'}
+          onUnlocked={(token, user) => {
+            setGateToken(token);
+            setGateUser(user);
+            if (typeof user.walletBalance === 'number') {
+              setWalletBalance(user.walletBalance);
+            }
+            setChatBookSubScreen('home');
+          }}
+          onAdminGoogleSignIn={handleSignIn}
+        />
+      ) : !landingSlug && view === 'home' ? (
         <BkashChatBookShell
           subScreen={chatBookSubScreen}
           setSubScreen={setChatBookSubScreen}
@@ -1099,11 +1232,11 @@ export default function App() {
           onResetThemeColor={handleResetChatBookColor}
           lang={chatBookLang}
           onChangeLang={handleChangeChatBookLang}
-          isSignedIn={Boolean(fbUser)}
+          isSignedIn={isUnlocked}
           isAdmin={isAdmin}
           userName={actorName}
-          userPhone={fbUser?.phoneNumber || settings.hotline}
-          userSubtitle={fbUser?.email || `ID: ${guestId.slice(0, 6)}`}
+          userPhone={gateUser?.phone || fbUser?.phoneNumber || settings.hotline}
+          userSubtitle={gateUser?.companyUserId || fbUser?.email || `ID: ${guestId.slice(0, 6)}`}
           avatarPhoto={avatarPhoto}
           onUpdateProfileName={handleUpdateProfileName}
           onUploadAvatarPhoto={handleUploadAvatarPhoto}
@@ -1132,7 +1265,7 @@ export default function App() {
           onOpenEntrepreneurKit={() => navigateTo('entrepreneur_kit')}
           onOpenWalletReferral={() => navigateTo('wallet_referral')}
           onOpenAccountOpening={() => {
-            setPrefilledRefCode('');
+            setPrefilledRefCode(gateUser?.referralCard4x4 || userReferralCard || '');
             setShowAccountOpening(true);
           }}
           onOpenBuilderTools={() => {
@@ -1143,7 +1276,22 @@ export default function App() {
           onOrderProduct={(p) => setOrderProduct(p)}
           onServiceClick={handleServiceClick}
           onSignIn={handleSignIn}
-          onSignOut={() => logOut()}
+          onSignOut={() => {
+            try {
+              localStorage.removeItem('prachin_gate_session');
+            } catch {
+              // ignore
+            }
+            setGateToken('');
+            setGateUser(null);
+            setUserReferralCard('');
+            if (fbUser) {
+              void logOut();
+            }
+          }}
+          gateToken={gateToken}
+          referralCard4x4={gateUser?.referralCard4x4 || userReferralCard}
+          onFundsUpdated={(bal) => setWalletBalance(bal)}
           canAccessChat={canAccessChat}
           renderRealChatModule={() => (
             <ChatModule

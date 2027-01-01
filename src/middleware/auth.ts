@@ -7,6 +7,7 @@ import {
   isVerifiedRootOwnerToken,
   type AdminScopeContext,
 } from '../lib/adminRbac.ts';
+import { verifyGateSessionToken } from '../lib/gateToken.ts';
 
 export interface AuthRequest extends Request {
   user?: DecodedIdToken;
@@ -32,25 +33,45 @@ export const requireAuth = async (
   res: Response,
   next: NextFunction,
 ): Promise<void> => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    res.status(401).json({ error: 'অনুগ্রহ করে আগে সাইন ইন করুন।' });
-    return;
+  const gateHeader = String(req.headers['x-gate-token'] || '').trim();
+  const authHeader = req.headers.authorization || '';
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice('Bearer '.length).trim() : '';
+
+  if (bearer && !bearer.startsWith('pgs1.')) {
+    try {
+      req.user = await adminAuth.verifyIdToken(bearer);
+      next();
+      return;
+    } catch (error) {
+      console.error('Error verifying Firebase ID token:', error);
+      res.status(401).json({ error: 'সেশন যাচাই করা যায়নি। আবার সাইন ইন করুন।' });
+      return;
+    }
   }
 
-  const token = authHeader.slice('Bearer '.length).trim();
-  if (!token) {
-    res.status(401).json({ error: 'অনুগ্রহ করে আগে সাইন ইন করুন।' });
-    return;
+  const candidateGate = gateHeader || (bearer.startsWith('pgs1.') ? bearer : '');
+  if (candidateGate) {
+    const decodedGate = await verifyGateSessionToken(candidateGate);
+    if (decodedGate) {
+      // Strictly non-admin customer token (email_verified: false prevents Super Admin / Root elevation)
+      req.user = {
+        uid: decodedGate.uid,
+        email: decodedGate.email,
+        email_verified: false,
+        aud: 'prachin-gate',
+        auth_time: Math.floor((decodedGate.iat || Date.now()) / 1000),
+        exp: Math.floor(decodedGate.exp / 1000),
+        iat: Math.floor((decodedGate.iat || Date.now()) / 1000),
+        iss: 'prachin-gate',
+        sub: decodedGate.uid,
+        firebase: { identities: {}, sign_in_provider: 'custom' },
+      } as DecodedIdToken;
+      next();
+      return;
+    }
   }
 
-  try {
-    req.user = await adminAuth.verifyIdToken(token);
-    next();
-  } catch (error) {
-    console.error('Error verifying Firebase ID token:', error);
-    res.status(401).json({ error: 'সেশন যাচাই করা যায়নি। আবার সাইন ইন করুন।' });
-  }
+  res.status(401).json({ error: 'অনুগ্রহ করে আগে সাইন ইন করুন।' });
 };
 
 export const optionalAuth = async (
@@ -58,15 +79,36 @@ export const optionalAuth = async (
   _res: Response,
   next: NextFunction,
 ): Promise<void> => {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.slice('Bearer '.length).trim();
-    if (token) {
-      try {
-        req.user = await adminAuth.verifyIdToken(token);
-      } catch {
-        req.user = undefined;
-      }
+  const gateHeader = String(req.headers['x-gate-token'] || '').trim();
+  const authHeader = req.headers.authorization || '';
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice('Bearer '.length).trim() : '';
+
+  if (bearer && !bearer.startsWith('pgs1.')) {
+    try {
+      req.user = await adminAuth.verifyIdToken(bearer);
+      next();
+      return;
+    } catch {
+      req.user = undefined;
+    }
+  }
+
+  const candidateGate = gateHeader || (bearer.startsWith('pgs1.') ? bearer : '');
+  if (candidateGate) {
+    const decodedGate = await verifyGateSessionToken(candidateGate);
+    if (decodedGate) {
+      req.user = {
+        uid: decodedGate.uid,
+        email: decodedGate.email,
+        email_verified: false,
+        aud: 'prachin-gate',
+        auth_time: Math.floor((decodedGate.iat || Date.now()) / 1000),
+        exp: Math.floor(decodedGate.exp / 1000),
+        iat: Math.floor((decodedGate.iat || Date.now()) / 1000),
+        iss: 'prachin-gate',
+        sub: decodedGate.uid,
+        firebase: { identities: {}, sign_in_provider: 'custom' },
+      } as DecodedIdToken;
     }
   }
   next();

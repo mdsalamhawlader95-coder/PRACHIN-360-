@@ -42,6 +42,7 @@ import {
 } from '../lib/tierTransferLimits.ts';
 import {
   createPrachinAccount,
+  ensureUserHas16DigitCardAndReferral,
   generateCustomer16DigitCard,
   getAccountSignupPolicy,
   isUserMustChangePassword,
@@ -2339,6 +2340,11 @@ orgOperationsRouter.post('/admin/accounts/create', requireAuth, async (req: Auth
           nidHash,
           hierarchyTier,
           walletBalance: 0,
+          availablePoints: 0,
+          earnedPoints: 0,
+          workPoints: 0,
+          frozenPoints: 0,
+          redeemedPoints: 0,
         })
         .returning();
     });
@@ -2383,23 +2389,24 @@ orgOperationsRouter.get('/accounts/signup-policy', optionalAuth, async (req: Aut
 
     if (req.user?.uid) {
       const [u] = await db
-        .select({ uid: users.uid, digitalCommNumber: users.digitalCommNumber })
+        .select({ uid: users.uid, companyUserId: users.companyUserId, digitalCommNumber: users.digitalCommNumber })
         .from(users)
         .where(eq(users.uid, req.user.uid))
         .limit(1);
       if (u) {
-        const [mustChange, assignedCard] = await Promise.all([
+        const [mustChange, card4x4] = await Promise.all([
           isUserMustChangePassword(u.uid),
-          findGradePoolCardByUid(u.uid),
+          ensureUserHas16DigitCardAndReferral(u.uid, u.companyUserId),
         ]);
         const cleanCommDigits = String(u.digitalCommNumber || '').replace(/[\s-]/g, '');
         const resolvedDisplayRef =
-          assignedCard?.displayCard4x4 ||
+          card4x4 ||
           (/^\d{16}$/.test(cleanCommDigits) ? formatCard4x4(cleanCommDigits) : '') ||
+          u.companyUserId ||
           u.uid;
         myContext = {
           uid: u.uid,
-          displayCard4x4: assignedCard?.displayCard4x4 || (/^\d{16}$/.test(cleanCommDigits) ? formatCard4x4(cleanCommDigits) : null),
+          displayCard4x4: card4x4 || (/^\d{16}$/.test(cleanCommDigits) ? formatCard4x4(cleanCommDigits) : null),
           referralCode: resolvedDisplayRef,
           mustChangePassword: mustChange,
         };
@@ -2499,7 +2506,11 @@ orgOperationsRouter.post('/accounts/assisted-signup', requireAuth, async (req: A
       .where(eq(users.uid, creatorUid))
       .limit(1);
 
-    const autoReferralId = creator?.companyUserId || creatorUid;
+    const creatorCard4x4 = await ensureUserHas16DigitCardAndReferral(
+      creatorUid,
+      creator?.companyUserId || undefined,
+    );
+    const autoReferralId = creatorCard4x4 || creator?.companyUserId || creatorUid;
     const idempotencyKey = sanitizeIdempotencyKey(req.headers['idempotency-key'] || req.body?.idempotencyKey);
 
     const result = await createPrachinAccount({

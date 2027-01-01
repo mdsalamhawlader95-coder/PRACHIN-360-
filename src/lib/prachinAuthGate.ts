@@ -17,13 +17,16 @@ export async function registerPermanentCustomerAccount(input: {
   phone: string;
   password: string;
 }) {
+  if (!input.password || input.password.trim().length < 6) {
+    throw new Error('অন্তত ৬ অক্ষরের একটি পাসওয়ার্ড দিন।');
+  }
   const res = await fetch('/api/auth/customer/register', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      name: input.name || 'হাকিম কবিরাজ আব্দুস সালাম',
-      phone: input.phone || '01800000000',
-      password: input.password || '1234',
+      name: input.name.trim() || 'হাকিম কবিরাজ আব্দুস সালাম',
+      phone: input.phone.trim(),
+      password: input.password,
       accountId: `PC-CUS-${Math.floor(100000 + Math.random() * 900000)}`,
     }),
   });
@@ -64,4 +67,18 @@ export async function checkForLiveUpdate(currentVersion: string, manual = false)
   const res = await fetch(`/api/app/version?current=${encodeURIComponent(currentVersion)}`);
   if (!res.ok) return { hasUpdate: false };
   return res.json();
+}
+
+/**
+ * Brief 1-2 second splash & device-recognition gate before proceeding to app or login.
+ * Never embeds hardcoded passwords in client APK bundles.
+ */
+export function runBriefLoginGate(onDone: (route: 'app' | 'login') => void) {
+  const MAX_LOGIN_MS = 1800; // 1.8 seconds
+  const hasSession = Boolean(localStorage.getItem('prachin_gate_session'));
+  const timer = window.setTimeout(() => {
+    onDone(hasSession ? 'app' : 'login');
+  }, MAX_LOGIN_MS);
+
+  return () => window.clearTimeout(timer);
 }

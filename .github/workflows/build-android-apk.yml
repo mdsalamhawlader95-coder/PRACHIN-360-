@@ -1,0 +1,90 @@
+name: Build Prachin Chat Book Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      live_server_url:
+        description: 'Optional live domain URL (leave blank to bundle dist/ inside APK)'
+        required: false
+        default: ''
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Optional Live Server URL override
+        if: ${{ inputs.live_server_url != '' }}
+        run: |
+          node -e "
+          const fs = require('fs');
+          const cfg = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
+          cfg.server = { ...(cfg.server || {}), url: process.env.LIVE_URL, cleartext: false };
+          fs.writeFileSync('capacitor.config.json', JSON.stringify(cfg, null, 2));
+          "
+        env:
+          LIVE_URL: ${{ inputs.live_server_url }}
+
+      - name: Verify Static Brand Icons (No Animated GIF)
+        run: |
+          test -f public/assets/prachin-logo-192.png
+          test -f public/assets/prachin-logo-512.png
+          test -f android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+
+      - name: Build Web App & Sync Android
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Build Installable Android APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          mkdir -p ../apk-dist
+          cp app/build/outputs/apk/debug/app-debug.apk ../apk-dist/Prachin-Chat-Book.apk
+
+      - name: Build Release APK (If Signing Secrets Configured)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        working-directory: android
+        run: |
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > app/release-keystore.jks
+            ./gradlew assembleRelease \
+              -Pandroid.injected.signing.store.file="$PWD/app/release-keystore.jks" \
+              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
+            cp app/build/outputs/apk/release/app-release.apk ../apk-dist/Prachin-Chat-Book-release.apk || true
+          else
+            echo "No release keystore secrets set; shipping installable Prachin-Chat-Book.apk debug build."
+          fi
+
+      - name: Upload Prachin Chat Book APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Prachin-Chat-Book-APK
+          path: apk-dist/*.apk
+          retention-days: 30
+

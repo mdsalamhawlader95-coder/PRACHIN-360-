@@ -51,8 +51,8 @@ export function TreasuryProofIncomePanel({ users }: { users: AdminUserOption[] }
 
   // Signup & Bonus Policy controls
   const [assistedEnabled, setAssistedEnabled] = useState(true);
-  const [bonusEnabled, setBonusEnabled] = useState(true);
-  const [bonusPoints, setBonusPoints] = useState('10');
+  const [bonusEnabled, setBonusEnabled] = useState(false);
+  const [bonusPoints, setBonusPoints] = useState('0');
 
   // Mandatory Source Proof Mint/Adjustment form
   const [mintTargetUid, setMintTargetUid] = useState(users[0]?.uid || '');
@@ -102,7 +102,7 @@ export function TreasuryProofIncomePanel({ users }: { users: AdminUserOption[] }
         if (p.policy) {
           setAssistedEnabled(Boolean(p.policy.assistedSignupEnabled));
           setBonusEnabled(Boolean(p.policy.signupBonusEnabled));
-          setBonusPoints(String(p.policy.signupBonusPoints ?? 10));
+          setBonusPoints(String(p.policy.signupBonusPoints ?? 0));
         }
       }
     } catch {

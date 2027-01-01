@@ -1,0 +1,93 @@
+<!doctype html>
+<!-- প্রাচীন চ্যাট বুক: UI spec. মাল্টিভেন্ডর + মাল্টি বিজনেস ওয়ালেট ও চ্যাট অ্যাপ।
+Screens: login, reg, home, service, biz, shop, item, search, chat (চ্যাট/আপডেট/কমিউনিটি/কল), room, settings, theme, profile, history, qr.
+Data is demo only (localStorage). In a real app connect these to the existing backend. -->
+<html lang="bn"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>প্রাচীন চ্যাট বুক</title>
+<meta name="claude:search" content="প্রাচীন চ্যাট বুক অ্যাপের ডেমো: ওয়ালেট, মাল্টিভেন্ডর ব্যবসা, চ্যাট, সার্চ ও থিম রঙ। A wallet and chat app mockup in Bangla.">
+<style>
+:root{--c:#e0146e;--g:#e0146e;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{font-family:'Hind Siliguri','Noto Sans Bengali',sans-serif;background:#eee;color:#222}
+#app{max-width:430px;height:100%;margin:auto;background:#fff;display:flex;flex-direction:column;position:relative;overflow:hidden}
+button,input{font:inherit}button{border:0;background:none;color:inherit;cursor:pointer;padding:0}
+input{width:100%;padding:11px;margin:6px 0;border:1px solid #ccc;border-radius:8px;background:#fff;color:#222}
+.top{background:var(--g);color:#fff;display:flex;align-items:center;gap:10px;padding:14px}
+.top b{flex:1}.ic{font-size:22px;min-width:36px}
+main{flex:1;overflow:auto;padding:12px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px 4px}
+.grid button{font-size:13px}.grid i{display:block;font:26px/54px sans-serif;width:54px;margin:auto;border-radius:50%;background:#f4f4f4}
+.li{display:block;width:100%;text-align:left;padding:13px 6px;border-bottom:1px solid #eee}
+.li small{display:block;color:#777}
+.big{width:100%;background:var(--g);color:#fff;padding:12px;border-radius:8px;margin:8px 0}
+.tabs{display:flex;background:var(--g);color:#fff}.tabs button,nav button{flex:1;padding:10px 0}
+.tabs .on{border-bottom:3px solid #fff;font-weight:700}
+nav{display:flex;border-top:1px solid #eee;font-size:13px}nav .on{color:var(--c);font-weight:700}
+.pop{position:absolute;right:10px;top:54px;background:#fff;box-shadow:0 4px 20px #0004;border-radius:10px;width:240px;max-height:75%;overflow:auto;z-index:2;padding:4px 10px}
+.msg{width:fit-content;max-width:80%;margin:6px 0 6px auto;background:#e7ffdb;padding:8px 12px;border-radius:10px;overflow-wrap:anywhere}
+.colors{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;font-size:13px;margin-bottom:16px}
+.colors i{display:block;width:46px;height:46px;border-radius:50%;margin:auto}
+</style></head><body><div id="app"></div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,m=>'&#'+m.charCodeAt(0)+';');
+let D={name:'আব্দুস সালাম',ph:'01719397864',pin:'mdsalam',bal:10000,color:'#e0146e',tx:[],biz:[],chats:[{n:'গ্রাহক সেবা',m:[]}],status:[],groups:[],calls:[]};
+try{D=Object.assign(D,JSON.parse(localStorage.getItem('pcb2')||'{}'))}catch(e){}
+let V='login',A=0,back=[],menu=false,tab=0,show=false,more=false,err='';
+const save=()=>{try{localStorage.setItem('pcb2',JSON.stringify(D))}catch(e){}};
+const S=['💸 সেন্ড মানি','📲 মোবাইল রিচার্জ','🏧 ক্যাশ আউট','🛍️ পেমেন্ট','➕ অ্যাড মানি','💡 পে বিল','🏦 সঞ্চয়','🚚 ডেলিভারি','🎫 টিকেট ও ট্রাভেল','📶 রিচার্জ প্ল্যান','🧾 ট্যাক্স','🏛️ ব্যাংক ট্রান্সফার','📺 সাবস্ক্রিপশন','🕌 দ্বীন','🌳 প্রাচীন বন','🛡️ ইন্স্যুরেন্স','📈 বিনিয়োগ শিক্ষা','🎮 গেমস'];
+const X=['⚠️ লিমিট','🎧 গ্রাহক সেবা','📍 ম্যাপ','ℹ️ তথ্য হালনাগাদ','🪪 নমিনির তথ্য','🧭 চ্যাট বুক নিয়ে জানুন','👥 রেফার অ্যাপ','🤖 ভার্চুয়াল অ্যাসিস্টেন্ট','⚡ এক ট্যাপ লেনদেন','📳 NFC পেমেন্ট','💳 সেভ করা কার্ড','🔗 লিংকড অ্যাপস','👆 টাচ/ফেস আইডি','🔔 নোটিফিকেশন','📱 নাম্বার আপডেট','🛟 অন্যান্য','🌐 ২ জিবি ইন্টারনেট অফার','👗 ৳১,০০০ ডিসকাউন্ট অফার','👟 ৳২০০ ডিসকাউন্ট অফার','⚡ নিজ নাম্বারে রিচার্জ','💖 প্রিয় নাম্বার'];
+const links=a=>a.map(i=>btn(X[i],`go('item',${i})`)).join('');
+const COL=[['গোলাপি','#e0146e'],['সবুজ','#0b7a4b'],['নীল','#1557b0'],['বেগুনি','#6a2c91'],['কমলা','#c25100'],['লাল','#b3261e'],['কালো','#222222']];
+const MORE=[['আকাশি','#0277bd'],['টিল','#00796b'],['জলপাই','#556b2f'],['বাদামি','#6d4c41'],['মেরুন','#800000'],['নেভি','#0d1b5e'],['ইন্ডিগো','#3949ab'],['ম্যাজেন্টা','#ad1457'],['সোনালি','#8d6e00'],['ধূসর','#546e7a'],['ফিরোজা','#00838f'],['রংধনু','linear-gradient(120deg,#c62828,#c25100,#0b7a4b,#1557b0,#6a2c91)']];
+function go(v,a){if(v!==V||a!==A)back.push([V,A]);V=v;A=a||0;menu=false;err='';render()}
+function prev(){[V,A]=back.pop()||['home',0];menu=false;err='';render()}
+const btn=(label,js,cls='li')=>`<button type="button" class="${cls}" onclick="${js}">${label}</button>`;
+const inp=(id,ph,type='text')=>`<input id="${id}" type="${type}" placeholder="${ph}" aria-label="${ph}">`;
+const form=(fields,fn,label)=>`<form onsubmit="event.preventDefault();${fn}">${fields}<p style="color:#c62828">${err}</p><button class="big">${label}</button></form>`;
+const bar=t=>`<div class="top">${btn('⬅','prev()','ic')}<b>${esc(t)}</b></div>`;
+const icons=list=>`<div class="grid">${list.map(i=>`<button onclick="go('service',${i})"><i>${S[i].split(' ')[0]}</i>${S[i].slice(S[i].indexOf(' ')+1)}</button>`).join('')}</div>`;
+const val=id=>$(id).value.trim();
+const fail=m=>{err=m;render()};
+const log=t=>D.tx.unshift(t+' · '+new Date().toLocaleString('bn-BD'));
+const rows=a=>a.map(x=>`<div class="li">${esc(x)}</div>`).join('')||'<p>এখনো কিছু নেই।</p>';
+function login(){if(val('ph')!==D.ph||$('pin').value!==D.pin)return fail('নম্বর বা পাসওয়ার্ড মেলেনি।');back=[];V='home';err='';render()}
+function register(){const n=val('nm'),p=val('ph'),w=$('pin').value;if(!n||!/^01\d{9}$/.test(p)||w.length<5)return fail('নাম, ১১ সংখ্যার নম্বর ও ৫+ অক্ষরের পাসওয়ার্ড দিন।');D={name:n,ph:p,pin:w,bal:0,color:D.color,tx:[],biz:[],chats:[{n:'গ্রাহক সেবা',m:[]}],status:[],groups:[],calls:[]};save();back=[];V='home';err='';render()}
+function pay(){const to=val('to'),a=Number(val('amt'));if(!to||!(a>0))return fail('নম্বর ও সঠিক পরিমাণ দিন।');const add=A===4;if(!add&&a>D.bal)return fail('ব্যালেন্স যথেষ্ট নয়।');D.bal+=add?a:-a;log(`${S[A]}: ${to} — ৳${a}`);save();go('history')}
+function add(key){const n=val('new');if(!n)return fail('আগে কিছু লিখুন।');const type=$('type')?val('type'):'';
+if(key==='biz')D.biz.push({n,t:type,p:[]});else if(key==='chats')D.chats.push({n,m:[]});else D[key].unshift(n);save();err='';render()}
+function note(){const n=val('new');if(!n)return fail('আগে কিছু লিখুন।');D.notes=D.notes||{};(D.notes[A]=D.notes[A]||[]).unshift(n);save();err='';render()}
+function product(){const n=val('new'),p=Number(val('price'));if(!n||!(p>0))return fail('পণ্যের নাম ও দাম দিন।');D.biz[A].p.push([n,p]);save();err='';render()}
+function order(i){const [n,p]=D.biz[A].p[i];if(p>D.bal)return fail('ব্যালেন্স যথেষ্ট নয়।');D.bal-=p;log(`অর্ডার: ${n} (${D.biz[A].n}) — ৳${p}`);save();go('history')}
+function send(t){t=t||val('new');if(!t)return;D.chats[A].m.push(t);save();render()}
+function call(type){D.calls.unshift(`${type} ${D.chats[A].n} (ডেমো)`);save();tab=3;go('chat')}
+function color(c){D.color=c;save();render()}
+function find(q){q=q.toLowerCase();const hit=s=>s.toLowerCase().includes(q);
+$('res').innerHTML=S.map((s,i)=>hit(s)?btn(s,`go('service',${i})`):'').join('')+D.biz.map((b,i)=>hit(b.n+' '+b.t)?btn('🏪 '+esc(b.n),`go('shop',${i})`):'').join('')+D.chats.map((c,i)=>hit(c.n)?btn('💬 '+esc(c.n),`go('room',${i})`):'').join('')||'<p>কিছু পাওয়া যায়নি।</p>'}
+const swatch=l=>`<div class="colors">${l.map(x=>`<button onclick="color('${x[1]}')"><i style="background:${x[1]}"></i>${D.color===x[1]?'✔ ':''}${x[0]}</button>`).join('')}</div>`;
+const dots=btn('🔍',"go('search')",'ic')+btn('⋮','menu=!menu;render()','ic');
+const pop=()=>menu?`<div class="pop">${[['⚙️ সেটিং','settings'],['👤 প্রোফাইল','profile'],['🏪 আমার ব্যবসা','biz'],['📊 স্টেটমেন্ট','history']].map(x=>btn(x[0],`go('${x[1]}')`)).join('')}${links([0,1,2,3,4,5,6,7])}${btn('🚪 লগ আউট',"back=[];go('login')")}</div>`:'';
+const screens={
+login:()=>`<div class="top"><b style="font-size:26px">প্রাচীন চ্যাট বুক</b></div><main>${form(inp('ph','মোবাইল নম্বর','tel')+inp('pin','পাসওয়ার্ড','password'),'login()','লগইন করুন')}${btn('নতুন অ্যাকাউন্ট খুলুন',"go('reg')",'big')}<small>ডেমো লগইন: 01719397864 / mdsalam</small></main>`,
+reg:()=>bar('নতুন অ্যাকাউন্ট')+`<main>${form(inp('nm','নাম')+inp('ph','মোবাইল নম্বর','tel')+inp('pin','পাসওয়ার্ড','password'),'register()','অ্যাকাউন্ট খুলুন')}</main>`,
+home:()=>`<div class="top">${btn('💬',"go('chat')",'ic')}<b>${esc(D.name)}<br>${btn(show?'৳ '+D.bal:'৳ ব্যালেন্স দেখুন','show=!show;render()','')}</b>${dots}</div><main>${icons([0,1,2,3,4,5,6,7])}${btn('🏪 মাল্টিভেন্ডর ব্যবসা — সব ধরনের ব্যবসা',"go('biz')",'big')}<h3>অন্যান্য সেবাসমূহ</h3>${icons([8,9,10,11,12,13,14,15,16,17])}<h3>অফার ও কুইক ফিচার</h3>${links([16,17,18,19,20])}</main>`,
+service:()=>bar(S[A])+`<main>${form(inp('to','নম্বর / অ্যাকাউন্ট / বিবরণ')+inp('amt','টাকার পরিমাণ','number'),'pay()','নিশ্চিত করুন')}</main>`,
+biz:()=>bar('সব ব্যবসা')+`<main>${D.biz.map((b,i)=>btn(`${esc(b.n)}<small>${esc(b.t)}</small>`,`go('shop',${i})`)).join('')}<h3>নতুন ব্যবসা যুক্ত করুন</h3>${form(inp('new','ব্যবসা / দোকানের নাম')+inp('type','ব্যবসার ধরন (যেকোনো)'),"add('biz')",'ব্যবসা যুক্ত করুন')}</main>`,
+shop:()=>bar(D.biz[A].n)+`<main>${D.biz[A].p.map((p,i)=>btn(`${esc(p[0])} — ৳${p[1]}<small>অর্ডার করতে চাপুন</small>`,`order(${i})`)).join('')}${form(inp('new','পণ্য / সেবার নাম')+inp('price','দাম','number'),'product()','পণ্য যুক্ত করুন')}</main>`,
+search:()=>bar('সার্চ')+`<main><input placeholder="সেবা, ব্যবসা বা চ্যাট খুঁজুন" aria-label="সার্চ" oninput="find(this.value)"><div id="res"></div></main>`,
+chat:()=>{const T=['চ্যাট','আপডেট','কমিউনিটি','কল'],K=['chats','status','groups'],H=['নতুন চ্যাটের নাম বা নম্বর','আপনার স্ট্যাটাস লিখুন','নতুন কমিউনিটির নাম'];
+const list=tab===0?D.chats.map((c,i)=>btn(`👤 ${esc(c.n)}<small>${esc(c.m[c.m.length-1]||'বার্তা পাঠান')}</small>`,`go('room',${i})`)).join(''):rows(D[['','status','groups','calls'][tab]]);
+return `<div class="top">${btn('⬅','prev()','ic')}<b>প্রাচীন চ্যাট</b>${dots}</div><div class="tabs">${T.map((t,i)=>btn(t,`tab=${i};err='';render()`,i===tab?'on':'')).join('')}</div><main>${list}${tab<3?form(inp('new',H[tab]),`add('${K[tab]}')`,'যুক্ত করুন'):'<p>কল করতে কোনো চ্যাটে ঢুকুন।</p>'}</main>`},
+room:()=>`<div class="top">${btn('⬅','prev()','ic')}<b>${esc(D.chats[A].n)}</b>${btn('📞',"call('📞')",'ic')}${btn('🎥',"call('🎥')",'ic')}</div><main>${D.chats[A].m.map(m=>`<div class="msg">${esc(m)}</div>`).join('')}</main><form style="display:flex;gap:6px;padding:8px" onsubmit="event.preventDefault();send()"><label class="ic">📎<input type="file" hidden onchange="if(this.files[0])send('📎 '+this.files[0].name)"></label>${inp('new','বার্তা লিখুন')}<button class="ic">➤</button></form>`,
+settings:()=>bar('সেটিং')+`<main>${btn('🎨 কালার থিম',"go('theme')")}${btn('👤 প্রোফাইল',"go('profile')")}${links([8,9,10,11,12,13,14,15])}</main>`,
+theme:()=>bar('কালার থিম')+`<main>${swatch(COL)}${btn('🌈 মাল্টি কালার','more=!more;render()','big')}${more?swatch(MORE):''}</main>`,
+profile:()=>bar('আমার প্রোফাইল')+`<main><p>${esc(D.name)}<br>${esc(D.ph)}</p>${form(inp('nm','নতুন নাম'),"if(val('nm')){D.name=val('nm');save();render()}",'নাম পরিবর্তন করুন')}</main>`,
+history:()=>bar('লেনদেন ও ইনবক্স')+`<main>${rows(D.tx)}</main>`,
+item:()=>bar(X[A])+`<main>${rows((D.notes||{})[A]||[])}${form(inp('new','তথ্য লিখুন'),'note()','সংরক্ষণ করুন')}</main>`,
+qr:()=>bar('QR স্ক্যান')+`<main><p>QR ছবি তুলুন বা বেছে নিন (ডেমোতে কোড পড়া হয় না)।</p><input type="file" accept="image/*" capture="environment"></main>`};
+function render(){const r=document.documentElement.style;r.setProperty('--g',D.color);r.setProperty('--c',D.color.startsWith('#')?D.color:'#6a2c91');
+const nav=['home','biz','qr','history'].includes(V)?`<nav>${[['home','🏠 হোম'],['biz','🏪 ব্যবসা'],['qr','🔳 QR'],['history','✉️ ইনবক্স']].map(n=>btn(n[1],`go('${n[0]}')`,V===n[0]?'on':'')).join('')}</nav>`:'';
+$('app').innerHTML=screens[V]()+nav+pop();if(V==='search')find('')}
+render();
+</script></body></html>

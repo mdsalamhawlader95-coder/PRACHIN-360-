@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowLeftRight,
   ArrowUpRight,
   Award,
   Banknote,
@@ -13,8 +14,10 @@ import {
   ChevronRight,
   ChevronLeft,
   Compass,
+  Copy,
   Eye,
   EyeOff,
+  Flame,
   Gamepad2,
   Globe,
   Headphones,
@@ -83,6 +86,7 @@ export type ChatBookSubScreen =
   | 'home'
   | 'search'
   | 'chatbook'
+  | 'boost'
   | 'history'
   | 'settings'
   | 'categories'
@@ -176,6 +180,9 @@ export interface BkashChatBookShellProps {
   onSignOut: () => void;
   canAccessChat: boolean;
   renderRealChatModule: () => React.ReactNode;
+  gateToken?: string;
+  referralCard4x4?: string;
+  onFundsUpdated?: (newWalletBalance: number) => void;
 }
 
 export function BkashChatBookShell(props: BkashChatBookShellProps) {
@@ -232,6 +239,7 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState(userName);
+  const [copiedRefCard, setCopiedRefCard] = useState(false);
   const [activeNoteKey, setActiveNoteKey] = useState<string>('limit');
   const [noteInput, setNoteInput] = useState('');
   const [notesMap, setNotesMap] = useState<Record<string, string[]>>(() => {
@@ -261,6 +269,79 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
   const [localGroups, setLocalGroups] = useState<string[]>(['উদ্যোক্তা কমিউনিটি', 'স্বাস্থ্য পরামর্শ']);
   const [localCalls, setLocalCalls] = useState<string[]>([]);
   const [chatInput, setChatInput] = useState('');
+
+  // Atomic Fund-to-Fund Point Transfer modal state
+  const [showTransferModal, setShowTransferModal] = useState(false);
+  const [fundsList, setFundsList] = useState<Array<{ id: string; labelBn: string; balance: number }>>([]);
+  const [fromFundId, setFromFundId] = useState('wallet_balance');
+  const [toFundId, setToFundId] = useState('available_points');
+  const [transferPoints, setTransferPoints] = useState('');
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [transferMsg, setTransferMsg] = useState('');
+  const [transferErr, setTransferErr] = useState('');
+
+  const openPointTransferModal = async () => {
+    setTransferErr('');
+    setTransferMsg('');
+    setShowTransferModal(true);
+    try {
+      const headers: Record<string, string> = {};
+      if (props.gateToken) headers['x-gate-token'] = props.gateToken;
+      const res = await fetch('/api/wallet/funds', { headers });
+      if (res.ok) {
+        const d = await res.json();
+        if (Array.isArray(d.funds)) setFundsList(d.funds);
+      }
+    } catch {
+      // Fallback handled cleanly
+    }
+  };
+
+  const submitPointTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTransferErr('');
+    setTransferMsg('');
+    const pts = Math.round(Number(transferPoints));
+    if (!Number.isFinite(pts) || pts <= 0) {
+      setTransferErr('সঠিক পয়েন্ট সংখ্যা লিখুন।');
+      return;
+    }
+    setTransferBusy(true);
+    try {
+      const idempotencyKey = `f2f-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': idempotencyKey,
+      };
+      if (props.gateToken) headers['x-gate-token'] = props.gateToken;
+      const res = await fetch('/api/wallet/transfer-points', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ fromFundId, toFundId, points: pts, idempotencyKey }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        setTransferErr(d.error || 'পয়েন্ট ট্রান্সফার ব্যর্থ হয়েছে।');
+        return;
+      }
+      setTransferMsg(`সফলভাবে ${pts} পয়েন্ট ট্রান্সফার হয়েছে!`);
+      setTransferPoints('');
+      if (d.balances && typeof d.balances.wallet_balance === 'number') {
+        props.onFundsUpdated?.(d.balances.wallet_balance);
+      }
+      const fRes = await fetch('/api/wallet/funds', {
+        headers: props.gateToken ? { 'x-gate-token': props.gateToken } : {},
+      });
+      if (fRes.ok) {
+        const fd = await fRes.json();
+        if (Array.isArray(fd.funds)) setFundsList(fd.funds);
+      }
+    } catch {
+      setTransferErr('সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে।');
+    } finally {
+      setTransferBusy(false);
+    }
+  };
 
   const promoTrackRef = useRef<HTMLDivElement | null>(null);
   const accentHex = useMemo(() => resolveAccentHex(themeColor), [themeColor]);
@@ -327,8 +408,8 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
     { id: 'cashout', label: trLabel('ক্যাশ আউট', lang), icon: Banknote, color: '#00838f', onClick: () => onOpenWallet('cash_out', 'ক্যাশ আউট') },
     { id: 'payment', label: trLabel('পেমেন্ট', lang), icon: ShoppingBag, color: '#e8710a', onClick: () => onOpenWallet('merchant_pay', 'পেমেন্ট') },
     { id: 'add_money', label: trLabel('অ্যাড মানি', lang), icon: PlusCircle, color: '#7b3fa0', onClick: () => onOpenWallet('add_money', 'অ্যাড মানি') },
+    { id: 'point_transfer', label: trLabel('পয়েন্ট ট্রান্সফার', lang), icon: ArrowLeftRight, color: '#0b4da2', onClick: () => openPointTransferModal() },
     { id: 'pay_bill', label: trLabel('পে বিল', lang), icon: Lightbulb, color: '#5d6d63', onClick: () => onOpenWallet('pay_bill', 'পে বিল') },
-    { id: 'savings', label: trLabel('সঞ্চয়', lang), icon: PiggyBank, color: '#c2557a', onClick: () => onOpenWallet('savings', 'সঞ্চয়') },
     { id: 'delivery', label: trLabel('ডেলিভারি', lang), icon: Truck, color: '#1565c0', onClick: () => onOpenOrders() },
   ];
 
@@ -638,7 +719,11 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
                     {avatarPhoto ? (
                       <img src={avatarPhoto} alt={userName} className="w-full h-full object-cover" />
                     ) : (
-                      <User className="w-6 h-6" style={{ color: accentHex }} />
+                      <img
+                        src="/assets/prachin-logo-192.png"
+                        alt={appName}
+                        className="w-full h-full object-cover"
+                      />
                     )}
                   </button>
 
@@ -686,9 +771,10 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
                 >
                   {[
                     { id: 'home', label: trLabel('হোম', lang), icon: Home, onClick: () => setSubScreen('home') },
-                    { id: 'chatbook', label: trLabel('চ্যাটবুক', lang), icon: MessageCircle, onClick: () => setSubScreen('chatbook') },
+                    { id: 'chatbook', label: trLabel('প্রাচীন হোয়াটসঅ্যাপ', lang), icon: MessageCircle, onClick: () => setSubScreen('chatbook') },
                     { id: 'biz', label: 'মাল্টিভেন্ডর', icon: Store, onClick: () => onOpenMarket('products') },
                     { id: 'qr', label: 'QR', icon: QrCode, onClick: () => onOpenQr() },
+                    { id: 'boost', label: trLabel('বুস্ট', lang), icon: Flame, onClick: () => setSubScreen('boost') },
                     { id: 'history', label: trLabel('ইনবক্স', lang), icon: Mail, onClick: () => setSubScreen('history') },
                     { id: 'settings', label: trLabel('সেটিং', lang), icon: Settings, onClick: () => setSubScreen('settings') },
                   ].map((item) => {
@@ -1194,9 +1280,9 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
 
                   {/* Direct Communication & Support Card */}
                   <div className="pcb-card-3d rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5">
-                    <div className="text-xs font-bold text-slate-800">প্রাচীন চ্যাট বুক ও সহায়তা</div>
+                    <div className="text-xs font-bold text-slate-800">প্রাচীন হোয়াটসঅ্যাপ ও সহায়তা</div>
                     <p className="text-xs text-slate-500">
-                      গ্রাহক সেবা, ডাক্তার ও মাল্টিভেন্ডর সাপোর্টের জন্য সরাসরি চ্যাটবুক খুলুন অথবা হটলাইনে কল করুন।
+                      গ্রাহক সেবা, ডাক্তার ও মাল্টিভেন্ডর সাপোর্টের জন্য সরাসরি প্রাচীন হোয়াটসঅ্যাপ খুলুন অথবা হটলাইনে কল করুন।
                     </p>
                     <div className="flex gap-2">
                       <button
@@ -1205,7 +1291,7 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
                         className="flex-1 py-2 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5"
                         style={{ background: themeColor }}
                       >
-                        <MessageCircle className="w-3.5 h-3.5" /> চ্যাটবুক খুলুন
+                        <MessageCircle className="w-3.5 h-3.5" /> প্রাচীন হোয়াটসঅ্যাপ
                       </button>
                       <a
                         href={`tel:${hotline}`}
@@ -1337,10 +1423,10 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
         </>
       )}
 
-      {/* ==================== CHATBOOK SCREEN ==================== */}
+      {/* ==================== প্রাচীন হোয়াটসঅ্যাপ (CHATPRASIN WHATSAPP) SCREEN ==================== */}
       {subScreen === 'chatbook' && (
         <>
-          {renderTopSubBar('প্রাচীন চ্যাট বুক')}
+          {renderTopSubBar('প্রাচীন হোয়াটসঅ্যাপ')}
           {canAccessChat ? (
             <main className="max-w-6xl mx-auto p-3 sm:p-5">
               {renderRealChatModule()}
@@ -1959,6 +2045,51 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
                 </form>
               )}
 
+              {/* 16-Digit Refer ID & Card Display (Visible Inside User Account) */}
+              {isSignedIn && (
+                <div className="rounded-2xl bg-gradient-to-br from-slate-900 to-slate-800 text-white p-4 space-y-2.5 border border-slate-700 shadow-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11px] font-bold text-emerald-300 flex items-center gap-1.5">
+                      <IdCard className="w-4 h-4" /> আমার ১৬-ডিজিট রেফার ও কার্ড নম্বর
+                    </div>
+                    {userSubtitle && (
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/15 text-slate-200">
+                        {userSubtitle}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 bg-white/10 rounded-xl px-3 py-2.5">
+                    <span className="font-mono text-base sm:text-lg font-extrabold tracking-widest text-amber-300">
+                      {props.referralCard4x4 || 'লোড হচ্ছে...'}
+                    </span>
+                    {props.referralCard4x4 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(props.referralCard4x4 || '').catch(() => {});
+                          setCopiedRefCard(true);
+                          window.setTimeout(() => setCopiedRefCard(false), 1800);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-white text-slate-900 text-xs font-bold inline-flex items-center gap-1 shrink-0 hover:bg-amber-50"
+                      >
+                        {copiedRefCard ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-600" /> কপি হয়েছে
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" /> কপি করুন
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    নতুন কেউ অ্যাকাউন্ট খুললে রেফার আইডি ঘরে আপনার এই ১৬-ডিজিটের নম্বরটি ব্যবহার করতে পারবেন, অথবা নিচের বাটন থেকে আপনি নিজেও অ্যাকাউন্ট খুলে দিতে পারবেন।
+                  </p>
+                </div>
+              )}
+
               {/* Account Sign-in / Account Opening */}
               <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -2071,15 +2202,212 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
         </>
       )}
 
-      {/* ==================== STICKY MOBILE BOTTOM TAB BAR (4 TABS <= 64px) ==================== */}
+      {/* ==================== BUSINESS-ONLY BOOST ("বুস্ট") FEED ==================== */}
+      {subScreen === 'boost' && (
+        <>
+          {renderTopSubBar('বুস্ট')}
+          <main className="max-w-5xl mx-auto p-4 sm:p-6 space-y-5">
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 mb-1">
+                  <Flame className="w-3.5 h-3.5" /> BUSINESS_ONLY FEED
+                </div>
+                <h2 className="text-base font-extrabold text-slate-900">
+                  বাণিজ্যিক পণ্য ও ব্যবসা প্রমোশন বুস্ট
+                </h2>
+                <p className="text-xs text-slate-500">
+                  এখানে শুধুমাত্র অনুমোদিত B2B পণ্য, ব্যবসা বিজ্ঞাপন ও বাণিজ্যিক অফার প্রদর্শিত হয় (ব্যক্তিগত পোস্ট অনুমোদিত নয়)।
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenMarket('vendors')}
+                className="px-4 py-2 rounded-xl text-white text-xs font-bold"
+                style={{ background: themeColor }}
+              >
+                আপনার শপ ও পণ্য যুক্ত করুন
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {products
+                .filter((p) => p.active !== false)
+                .slice(0, 12)
+                .map((p) => {
+                  const thumb = p.imageUrls?.find((u) => u && u.trim());
+                  return (
+                    <div
+                      key={p.id}
+                      className="pcb-card-3d rounded-2xl bg-white border border-slate-200 overflow-hidden flex flex-col justify-between shadow-2xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onOpenProductDetail(p)}
+                        className="text-left"
+                      >
+                        <div className="aspect-[16/10] w-full bg-slate-100 overflow-hidden">
+                          {thumb ? (
+                            <img
+                              src={thumb}
+                              alt={p.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <ProductVisual
+                              name={p.name}
+                              accentTone={p.accentTone}
+                              giftNote={p.giftNote}
+                              discountPercent={p.discountPercent}
+                              className="w-full h-full"
+                            />
+                          )}
+                        </div>
+                        <div className="p-3.5 space-y-1">
+                          <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                            B2B / বাণিজ্যিক · {p.category}
+                          </span>
+                          <div className="text-sm font-bold text-slate-900 line-clamp-1">{p.name}</div>
+                          <p className="text-xs text-slate-500 line-clamp-2">{p.shortDesc}</p>
+                        </div>
+                      </button>
+                      <div className="px-3.5 pb-3.5 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-sm" style={{ color: accentHex }}>
+                          ৳{p.price}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onOrderProduct(p)}
+                          className="px-3 py-1.5 rounded-xl text-white text-xs font-bold inline-flex items-center gap-1"
+                          style={{ background: themeColor }}
+                        >
+                          <Flame className="w-3.5 h-3.5" /> বুস্ট / অর্ডার
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          </main>
+        </>
+      )}
+
+      {/* ==================== ATOMIC FUND-TO-FUND POINT TRANSFER MODAL ==================== */}
+      {showTransferModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-slate-200 max-w-md w-full p-5 sm:p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <span
+                  className="w-9 h-9 rounded-xl text-white flex items-center justify-center"
+                  style={{ background: themeColor }}
+                >
+                  <ArrowLeftRight className="w-4 h-4" />
+                </span>
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900">ফান্ড-টু-ফান্ড পয়েন্ট ট্রান্সফার</h3>
+                  <p className="text-[11px] text-slate-500">অ্যাটমিক সার্ভার-ভেরিফাইড লেজার ট্রান্সফার</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTransferModal(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                aria-label="বন্ধ করুন"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {fundsList.length > 0 && (
+              <div className="grid grid-cols-2 gap-2">
+                {fundsList.map((f) => (
+                  <div key={f.id} className="rounded-xl bg-slate-50 border border-slate-200 p-2.5">
+                    <div className="text-[10.5px] font-semibold text-slate-500 line-clamp-1">
+                      {f.labelBn}
+                    </div>
+                    <div className="text-sm font-extrabold font-mono text-slate-900 mt-0.5">
+                      {f.balance.toLocaleString('en-US')}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {transferErr && (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-800">
+                {transferErr}
+              </div>
+            )}
+            {transferMsg && (
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-800">
+                {transferMsg}
+              </div>
+            )}
+
+            <form onSubmit={submitPointTransfer} className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">উৎস ফান্ড (From)</label>
+                <select
+                  value={fromFundId}
+                  onChange={(e) => setFromFundId(e.target.value)}
+                  className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm bg-white"
+                >
+                  <option value="wallet_balance">মূল ওয়ালেট ফান্ড (BDT)</option>
+                  <option value="available_points">উপলব্ধ পয়েন্ট ফান্ড (Available Points)</option>
+                  <option value="earned_points">অর্জিত পয়েন্ট ফান্ড (Earned Points)</option>
+                  <option value="work_points">ওয়ার্ক পয়েন্ট ফান্ড (Work Points)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">গন্তব্য ফান্ড (To)</label>
+                <select
+                  value={toFundId}
+                  onChange={(e) => setToFundId(e.target.value)}
+                  className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm bg-white"
+                >
+                  <option value="available_points">উপলব্ধ পয়েন্ট ফান্ড (Available Points)</option>
+                  <option value="wallet_balance">মূল ওয়ালেট ফান্ড (BDT)</option>
+                  <option value="earned_points">অর্জিত পয়েন্ট ফান্ড (Earned Points)</option>
+                  <option value="work_points">ওয়ার্ক পয়েন্ট ফান্ড (Work Points)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">পয়েন্টের পরিমাণ</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={1000000}
+                  value={transferPoints}
+                  onChange={(e) => setTransferPoints(e.target.value)}
+                  placeholder="যেমন: 500"
+                  className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm font-mono"
+                  required
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={transferBusy}
+                className="w-full py-2.5 rounded-xl text-white text-sm font-bold shadow-xs disabled:opacity-60"
+                style={{ background: themeColor }}
+              >
+                {transferBusy ? 'ট্রান্সফার হচ্ছে...' : 'পয়েন্ট ট্রান্সফার নিশ্চিত করুন'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== STICKY MOBILE BOTTOM TAB BAR (5 TABS WITH প্রাচীন হোয়াটসঅ্যাপ & বুস্ট) ==================== */}
       <nav
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-4 items-center"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-5 items-center"
         aria-label="মোবাইল নেভিগেশন"
       >
         {[
           { id: 'home', label: trLabel('হোম', lang), icon: Home, onClick: () => setSubScreen('home') },
-          { id: 'chatbook', label: trLabel('চ্যাটবুক', lang), icon: MessageCircle, onClick: () => setSubScreen('chatbook') },
+          { id: 'chatbook', label: trLabel('প্রাচীন হোয়াটসঅ্যাপ', lang), icon: MessageCircle, onClick: () => setSubScreen('chatbook') },
           { id: 'qr', label: 'QR', icon: QrCode, onClick: () => onOpenQr() },
+          { id: 'boost', label: trLabel('বুস্ট', lang), icon: Flame, onClick: () => setSubScreen('boost') },
           { id: 'history', label: trLabel('ইনবক্স', lang), icon: Mail, onClick: () => setSubScreen('history') },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -2089,11 +2417,11 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
               key={tab.id}
               type="button"
               onClick={tab.onClick}
-              className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors"
+              className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors px-0.5"
               style={{ color: isActive ? accentHex : '#475569' }}
             >
-              <Icon className="w-5 h-5" />
-              <span>{tab.label}</span>
+              <Icon className="w-5 h-5 shrink-0" />
+              <span className="truncate max-w-full">{tab.label}</span>
             </button>
           );
         })}

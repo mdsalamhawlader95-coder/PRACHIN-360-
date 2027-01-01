@@ -79,15 +79,28 @@ export async function updateCurrentUserPassword(newPassword: string): Promise<bo
   return true;
 }
 
+function getSavedGateToken(): string {
+  try {
+    return typeof window !== 'undefined' ? localStorage.getItem('prachin_gate_session') || '' : '';
+  } catch {
+    return '';
+  }
+}
+
 export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
   await auth.authStateReady();
   const user = auth.currentUser;
-  if (!user) {
-    throw new Error('অনুগ্রহ করে আগে সাইন ইন করুন।');
-  }
-  const token = await user.getIdToken();
   const headers = new Headers(init.headers);
-  headers.set('Authorization', `Bearer ${token}`);
+  if (user) {
+    const token = await user.getIdToken();
+    headers.set('Authorization', `Bearer ${token}`);
+  } else {
+    const gateToken = getSavedGateToken();
+    if (!gateToken) {
+      throw new Error('অনুগ্রহ করে আগে সাইন ইন করুন।');
+    }
+    headers.set('x-gate-token', gateToken);
+  }
   if (typeof init.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
@@ -101,6 +114,11 @@ export async function optionalAuthFetch(input: string, init: RequestInit = {}): 
   if (user) {
     const token = await user.getIdToken();
     headers.set('Authorization', `Bearer ${token}`);
+  } else {
+    const gateToken = getSavedGateToken();
+    if (gateToken) {
+      headers.set('x-gate-token', gateToken);
+    }
   }
   if (typeof init.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');

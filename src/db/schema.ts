@@ -17,7 +17,7 @@ export const users = pgTable('users', {
   phone: text('phone').notNull().default(''),
   role: text('role').notNull().default('customer'), // customer | vendor | admin
   kycStatus: text('kyc_status').notNull().default('Unverified'), // Unverified | Pending | Verified
-  walletBalance: integer('wallet_balance').notNull().default(12500),
+  walletBalance: integer('wallet_balance').notNull().default(0),
   avatarColor: text('avatar_color').notNull().default('#0f766e'),
   bio: text('bio').notNull().default('PRACHIN 360 মেম্বার'),
   companyUserId: text('company_user_id').notNull().default(''),

@@ -5,6 +5,7 @@ import { generateNextUserIdentity } from './idGenerator.ts';
 import {
   computeLuhnCheckDigit,
   findGradePoolCard,
+  findGradePoolCardByUid,
   formatCard4x4,
   GRADE_CARD_BANDS,
   getGradeCardPool,
@@ -33,8 +34,8 @@ export interface AccountSignupPolicy {
 
 export const DEFAULT_SIGNUP_POLICY: AccountSignupPolicy = {
   assistedSignupEnabled: true,
-  signupBonusEnabled: true,
-  signupBonusPoints: 10,
+  signupBonusEnabled: false,
+  signupBonusPoints: 0,
   smsOtpEnabled: false,
   updatedAt: null,
   updatedByUid: 'system',
@@ -315,11 +316,11 @@ export async function createPrachinAccount(
         `INSERT INTO users (
           uid, email, display_name, phone, role, hierarchy_tier,
           company_user_id, digital_comm_number, qr_token, hide_personal_phone,
-          available_points, earned_points, wallet_balance
+          available_points, earned_points, work_points, frozen_points, redeemed_points, wallet_balance
         ) VALUES (
           $1, $2, $3, $4, 'customer', 'customer',
           $5, $6, $7, true,
-          0, 0, 0
+          0, 0, 0, 0, 0, 0
         )`,
         [
           uid,
@@ -493,3 +494,65 @@ export async function createPrachinAccount(
     client.release();
   }
 }
+
+/**
+ * Ensures any customer account (whether created via bKash login gate, Account Opening, or Google sign-in)
+ * has a permanent 16-digit 4x4 card (9600-XXXX-XXXX-XXXX) usable as their Refer ID.
+ */
+export async function ensureUserHas16DigitCardAndReferral(
+  uid: string,
+  companyUserIdHint?: string,
+): Promise<string> {
+  if (!uid || uid.startsWith('guest_')) return '';
+  const existing = await findGradePoolCardByUid(uid);
+  if (existing?.displayCard4x4) {
+    return existing.displayCard4x4;
+  }
+
+  const card16 = generateCustomer16DigitCard(uid);
+  const displayCard4x4 = formatCard4x4(card16);
+  const nowIso = new Date().toISOString();
+
+  const poolList = await getGradeCardPool();
+  const newPoolCard: GradePoolCard = {
+    cardNumber16: card16,
+    displayCard4x4,
+    grade: 'customer',
+    bandPrefix: GRADE_CARD_BANDS.customer.bandPrefix,
+    slotIndex: poolList.length + 1,
+    divisionLabel: 'Customer Account Opening Issuance',
+    status: 'assigned',
+    assignedUid: uid,
+    assignedByUid: uid,
+    assignedAt: nowIso,
+    minRequiredPoints: 0,
+    createdAt: nowIso,
+  };
+  await kvSet(
+    KV_KEYS.GRADE_CARD_POOL,
+    [...poolList, newPoolCard],
+    '16-Digit Grade Card Pool',
+    uid,
+  );
+
+  const flagsMap = await getUserSecurityFlagsMap();
+  if (flagsMap[uid] && !flagsMap[uid].assignedCard4x4) {
+    flagsMap[uid] = { ...flagsMap[uid], assignedCard4x4: displayCard4x4, updatedAt: nowIso };
+    await kvSet(KV_KEYS.USER_SECURITY_FLAGS, flagsMap, 'User Security Flags', uid);
+  }
+
+  const cleanRef = companyUserIdHint
+    ? `REF-${companyUserIdHint.replace(/[^A-Z0-9]/gi, '')}`
+    : `REF-${uid.slice(0, 12).toUpperCase()}`;
+  await pool
+    .query(
+      `INSERT INTO referral_profiles (tenant_id, user_uid, referral_code, referred_by_code)
+       VALUES (1, $1, $2, '')
+       ON CONFLICT (user_uid) DO NOTHING`,
+      [uid, cleanRef],
+    )
+    .catch(() => {});
+
+  return displayCard4x4;
+}
+
