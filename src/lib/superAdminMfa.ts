@@ -4,7 +4,7 @@ import { db } from '../db/index.ts';
 import { adminSecuritySettings } from '../db/platformSchema.ts';
 import { ensurePlatformSeed } from '../db/platformSeed.ts';
 import { kvGet, kvSet } from './kvStore.ts';
-import { encryptCredential } from './saas/crypto.ts';
+import { decryptCredential, encryptCredential } from './saas/crypto.ts';
 import { logPlatformAudit } from './saas/tenantContext.ts';
 
 const MFA_CREDENTIAL_KEY = 'sys.super_admin_mfa_credential';
@@ -26,14 +26,17 @@ const WEAK_DISALLOWED_PASSCODES = new Set([
 export interface SuperAdminMfaCredentialRecord {
   passcodeSalt: string;
   passcodeHash: string;
-  totpSecret: string;
+  totpSecret?: string;
+  totpSecretEncrypted?: string;
   recoveryCodesHash?: string[];
+  sessionRevokedBefore?: number;
   claimedByUid: string;
   claimedByEmail: string;
   claimedAt: string;
 }
 
 const mfaFailureTracker = new Map<string, { count: number; resetAt: number }>();
+const usedTotpTracker = new Map<string, number>();
 
 function checkMfaRateLimit(key: string): boolean {
   const now = Date.now();
@@ -56,6 +59,19 @@ function recordMfaFailure(key: string): void {
 
 function clearMfaFailures(key: string): void {
   mfaFailureTracker.delete(key);
+}
+
+export function checkAndMarkTotpReplay(actorUid: string, code: string): boolean {
+  const now = Date.now();
+  for (const [key, exp] of usedTotpTracker.entries()) {
+    if (now > exp) usedTotpTracker.delete(key);
+  }
+  const key = `${actorUid}:${code}`;
+  if (usedTotpTracker.has(key)) {
+    return false;
+  }
+  usedTotpTracker.set(key, now + 90 * 1000);
+  return true;
 }
 
 function timingSafeStrEq(aRaw: string, bRaw: string): boolean {
@@ -195,7 +211,14 @@ function verifyPasscodeScrypt(passcode: string, saltHex: string, expectedHex: st
 export async function getStoredMfaCredential(): Promise<SuperAdminMfaCredentialRecord | null> {
   const rec = await kvGet<SuperAdminMfaCredentialRecord | null>(MFA_CREDENTIAL_KEY, null);
   if (!rec || !rec.passcodeHash || !rec.passcodeSalt) return null;
-  return rec;
+  let decryptedTotp = rec.totpSecret || '';
+  if (!decryptedTotp && rec.totpSecretEncrypted) {
+    decryptedTotp = decryptCredential(rec.totpSecretEncrypted);
+  }
+  return {
+    ...rec,
+    totpSecret: decryptedTotp,
+  };
 }
 
 export async function getSuperAdminMfaStatus(): Promise<{
@@ -290,14 +313,16 @@ export async function claimSuperAdminMfa(input: {
   const passcodeSalt = crypto.randomBytes(16).toString('hex');
   const passcodeHash = hashPasscodeScrypt(passcode, passcodeSalt);
   const totpSecret = encodeBase32(crypto.randomBytes(20));
+  const totpSecretEncrypted = encryptCredential(totpSecret);
   const recoveryBatch = generateRecoveryCodeBatch(RECOVERY_CODES_COUNT);
   const nowIso = new Date().toISOString();
 
   const record: SuperAdminMfaCredentialRecord = {
     passcodeSalt,
     passcodeHash,
-    totpSecret,
+    totpSecretEncrypted,
     recoveryCodesHash: recoveryBatch.hashes,
+    sessionRevokedBefore: Date.now(),
     claimedByUid: input.actorUid,
     claimedByEmail: input.actorEmail,
     claimedAt: nowIso,
@@ -310,7 +335,7 @@ export async function claimSuperAdminMfa(input: {
     .update(adminSecuritySettings)
     .set({
       mfaEnabled: true,
-      totpSecretEncrypted: encryptCredential(totpSecret),
+      totpSecretEncrypted,
       recoveryCodesHash: recoveryBatch.hashes,
       updatedByUid: input.actorUid,
       updatedAt: new Date(),
@@ -394,6 +419,12 @@ export async function verifySuperAdminMfaToken(
     if (!parsed.uid || !parsed.email || Date.now() > Number(parsed.exp || 0)) return null;
     if (!expectedActor.uid || parsed.uid !== expectedActor.uid) return null;
     if (!expectedActor.email || parsed.email.toLowerCase() !== expectedActor.email.toLowerCase()) return null;
+
+    const stored = await getStoredMfaCredential();
+    if (stored?.sessionRevokedBefore && parsed.iat < stored.sessionRevokedBefore) {
+      return null;
+    }
+
     return parsed;
   } catch {
     return null;
@@ -448,6 +479,14 @@ export async function verifySuperAdminMfaChallenge(input: {
   } else if (totpCode) {
     const stored = await getStoredMfaCredential();
     if (stored?.totpSecret && verifyTotpCode(stored.totpSecret, totpCode)) {
+      if (!checkAndMarkTotpReplay(input.actorUid, totpCode)) {
+        return {
+          ok: false,
+          status: 403,
+          code: 'TOTP_ALREADY_USED',
+          error: 'এই TOTP কোডটি ইতিমধ্যে ব্যবহার করা হয়েছে। পরবর্তী ৩০ সেকেন্ড পর নতুন কোড দিন।',
+        };
+      }
       matchedMethod = 'totp';
     }
   } else if (recoveryCodeNorm) {
@@ -478,9 +517,10 @@ export async function verifySuperAdminMfaChallenge(input: {
       }
       if (inKv && stored) {
         const remainingKv = (stored.recoveryCodesHash || []).filter((h) => h !== codeHash);
+        const { totpSecret: _plaintext, ...safeRecord } = stored;
         await kvSet(
           MFA_CREDENTIAL_KEY,
-          { ...stored, recoveryCodesHash: remainingKv },
+          { ...safeRecord, recoveryCodesHash: remainingKv },
           'Super Admin MFA Credential',
           input.actorUid,
         );
@@ -582,9 +622,14 @@ export async function regenerateSuperAdminRecoveryCodes(input: {
   const batch = generateRecoveryCodeBatch(RECOVERY_CODES_COUNT);
 
   if (stored) {
+    const { totpSecret: _plaintext, ...safeRecord } = stored;
     await kvSet(
       MFA_CREDENTIAL_KEY,
-      { ...stored, recoveryCodesHash: batch.hashes },
+      {
+        ...safeRecord,
+        recoveryCodesHash: batch.hashes,
+        sessionRevokedBefore: Date.now(),
+      },
       'Super Admin MFA Credential',
       input.actorUid,
     );

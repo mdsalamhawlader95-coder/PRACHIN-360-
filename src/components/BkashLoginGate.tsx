@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   CheckCircle2,
   Eye,
@@ -63,6 +64,7 @@ export function BkashLoginGate({
   const [challengeId, setChallengeId] = useState('');
   const [maskedGmail, setMaskedGmail] = useState('');
   const [stagingHint, setStagingHint] = useState('');
+  const [smtpDelivered, setSmtpDelivered] = useState(false);
   const [otpCode, setOtpCode] = useState('');
 
   const [busy, setBusy] = useState(false);
@@ -109,6 +111,7 @@ export function BkashLoginGate({
       setChallengeId(data.challengeId);
       setMaskedGmail(data.maskedGmail || 'আপনার Gmail');
       setStagingHint(data.stagingOtpNotice ? String(data.stagingOtpNotice) : '');
+      setSmtpDelivered(Boolean(data.smtpDelivered));
       setInfo(
         data.smtpDelivered
           ? `আপনার ${data.maskedGmail} ঠিকানায় ৬-সংখ্যার OTP কোড পাঠানো হয়েছে।`
@@ -394,6 +397,30 @@ export function BkashLoginGate({
                   <span>{info}</span>
                 </div>
               )}
+
+              {!smtpDelivered && (
+                <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-950 space-y-1">
+                  <div className="font-bold flex items-center gap-1.5 text-amber-900">
+                    <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                    <span>সার্ভারে জিমেইল SMTP সেট করা নেই</span>
+                  </div>
+                  <p className="text-[11px] text-amber-800 leading-relaxed">
+                    সার্ভার পরিবেশে Gmail App Password (SMTP_USER ও SMTP_PASS) সক্রিয় না থাকায় সরাসরি আপনার Gmail ইনবক্সে ইমেইল পৌঁছায়নি।
+                  </p>
+                </div>
+              )}
+
+              <div className="rounded-xl bg-slate-100 p-2.5 text-center text-xs text-slate-700">
+                <span>সুপার অ্যাডমিনের জন্য জিমেইল OTP প্রয়োজন নেই — </span>
+                <button
+                  type="button"
+                  onClick={onAdminGoogleSignIn}
+                  className="font-bold underline"
+                  style={{ color: accentHex }}
+                >
+                  Google দিয়ে সরাসরি সাইন ইন করুন
+                </button>
+              </div>
 
               {stagingHint && (
                 <div className="rounded-xl bg-sky-50 border border-sky-200 px-3.5 py-2.5 text-xs text-sky-900">
