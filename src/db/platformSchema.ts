@@ -714,3 +714,25 @@ export const securityConfigChangeRequests = pgTable('security_config_change_requ
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
+
+// 33. Wallets Table (user_id PK, balance numeric/int default 0, updated_at)
+export const wallets = pgTable('wallets', {
+  id: serial('id').primaryKey(),
+  tenantId: integer('tenant_id').notNull().default(1),
+  userId: text('user_id').notNull().unique(),
+  balance: integer('balance').notNull().default(0),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 34. Point Transfers Table (id, from_admin_id, to_user_id, amount, status, created_at)
+export const pointTransfers = pgTable('point_transfers', {
+  id: serial('id').primaryKey(),
+  tenantId: integer('tenant_id').notNull().default(1),
+  fromAdminId: text('from_admin_id').notNull(),
+  toUserId: text('to_user_id').notNull(),
+  amount: integer('amount').notNull(),
+  note: text('note').notNull().default(''),
+  status: text('status').notNull().default('completed'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+

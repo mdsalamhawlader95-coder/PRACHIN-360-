@@ -29,6 +29,8 @@ import {
   doctorProfiles,
   dynamicContentItems,
   dynamicContentVersions,
+  wallets,
+  pointTransfers,
 } from '../db/platformSchema.ts';
 import { platformAuditLogs } from '../db/saasSchema.ts';
 import { DEFAULT_BRANDING_CONFIG, ensurePlatformSeed } from '../db/platformSeed.ts';
@@ -5311,3 +5313,176 @@ platformRouter.post('/admin/security-change-requests/:id/cancel', optionalAuth, 
     res.status(500).json({ ok: false, error: 'অনুরোধ বাতিল করা যায়নি।' });
   }
 });
+
+// ==================== ADMIN-TO-USER POINT TRANSFER SYSTEM ====================
+platformRouter.post('/admin/transfer-points', optionalAuth, requireTenantAdmin('admins.manage'), async (req: AuthRequest, res) => {
+  try {
+    if (!isSuperAdminUser(req.user)) {
+      res.status(403).json({ error: 'শুধুমাত্র সুপার অ্যাডমিন পয়েন্ট ট্রান্সফার করতে পারবেন।' });
+      return;
+    }
+    const fromAdminId = req.user!.uid;
+    const toUserId = String(req.body.toUserId || '').trim();
+    const amount = Number(req.body.amount || 0);
+    const note = String(req.body.note || '').trim().slice(0, 200);
+
+    if (!toUserId) {
+      res.status(400).json({ error: 'প্রাপক ইউজারের আইডি বা ইউজার নির্দিষ্ট করুন।' });
+      return;
+    }
+    if (!Number.isInteger(amount) || amount <= 0) {
+      res.status(400).json({ error: 'পয়েন্টের পরিমাণ অবশ্যই শূন্যের চেয়ে বেশি পূর্ণসংখ্যা হতে হবে।' });
+      return;
+    }
+
+    const [targetUser] = await db
+      .select()
+      .from(users)
+      .where(or(eq(users.uid, toUserId), eq(users.companyUserId, toUserId), eq(users.email, toUserId)))
+      .limit(1);
+
+    if (!targetUser) {
+      res.status(404).json({ error: 'পাপক ইউজার বা অ্যাকাউন্ট ডাটাবেজে পাওয়া যায়নি।' });
+      return;
+    }
+
+    const targetUid = targetUser.uid;
+
+    const transferResult = await db.transaction(async (tx) => {
+      const [transfer] = await tx
+        .insert(pointTransfers)
+        .values({
+          fromAdminId,
+          toUserId: targetUid,
+          amount,
+          note,
+          status: 'completed',
+        })
+        .returning();
+
+      const currentBalance = targetUser.availablePoints > 0 ? targetUser.availablePoints : targetUser.walletBalance;
+      const newBalance = currentBalance + amount;
+      const newEarned = targetUser.earnedPoints + amount;
+
+      await tx
+        .update(users)
+        .set({
+          walletBalance: newBalance,
+          availablePoints: newBalance,
+          earnedPoints: newEarned,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.uid, targetUid));
+
+      const [existingWallet] = await tx.select().from(wallets).where(eq(wallets.userId, targetUid)).limit(1);
+      if (existingWallet) {
+        await tx
+          .update(wallets)
+          .set({ balance: existingWallet.balance + amount, updatedAt: new Date() })
+          .where(eq(wallets.userId, targetUid));
+      } else {
+        await tx.insert(wallets).values({
+          userId: targetUid,
+          balance: amount,
+        });
+      }
+
+      const txRef = `PTX-${crypto.randomUUID()}`;
+      await tx.insert(walletTransactions).values({
+        txRef,
+        userUid: targetUid,
+        txType: 'fund_transfer',
+        serviceName: 'Admin Point Transfer',
+        direction: 'credit',
+        amount,
+        fee: 0,
+        counterparty: 'Super Admin Vault',
+        note: note || `Admin Transfer: +${amount} points`,
+        status: 'Completed',
+      });
+
+      const ledgerRef = `LEDGER-TRF-${crypto.randomUUID()}`;
+      await tx.insert(financialLedgers).values({
+        ledgerType: 'point_transfer',
+        entryRef: ledgerRef,
+        userUid: targetUid,
+        direction: 'credit',
+        amount,
+        previousBalance: currentBalance,
+        newBalance,
+        reason: note || `Admin point transfer of ${amount} points to ${targetUser.displayName}`,
+        adminUid: fromAdminId,
+        status: 'verified',
+        metaJson: { fromAdminId, toUserId: targetUid, amount },
+      });
+
+      return { transfer, newBalance };
+    });
+
+    await logPlatformAudit({
+      actorUid: fromAdminId,
+      actorRole: 'super_admin',
+      eventType: 'admin.point_transfer',
+      resourceType: 'user',
+      resourceId: targetUid,
+      summary: `অ্যাডমিন ${amount} পয়েন্ট ট্রান্সফার করেছেন ${targetUser.displayName} (${targetUser.companyUserId}) এর অ্যাকাউন্টে।`,
+      metadata: { targetUid, amount, note },
+    });
+
+    res.json({
+      ok: true,
+      message: `${amount} পয়েন্ট সফলভাবে ${targetUser.displayName}-এর অ্যাকাউন্টে ট্রান্সফার করা হয়েছে।`,
+      transfer: transferResult.transfer,
+      newBalance: transferResult.newBalance,
+    });
+  } catch (err) {
+    console.error('POST /admin/transfer-points error:', err);
+    res.status(500).json({ error: 'পয়েন্ট ট্রান্সফার করতে সমস্যা হয়েছে।' });
+  }
+});
+
+platformRouter.get('/admin/users-list', optionalAuth, requireTenantAdmin('admins.manage'), async (req: AuthRequest, res) => {
+  try {
+    if (!isSuperAdminUser(req.user)) {
+      res.status(403).json({ error: 'অনুমতি নেই।' });
+      return;
+    }
+    const allUsers = await db
+      .select({
+        id: users.id,
+        uid: users.uid,
+        displayName: users.displayName,
+        email: users.email,
+        phone: users.phone,
+        role: users.role,
+        companyUserId: users.companyUserId,
+        walletBalance: users.walletBalance,
+        availablePoints: users.availablePoints,
+      })
+      .from(users)
+      .orderBy(desc(users.createdAt))
+      .limit(200);
+
+    res.json({ users: allUsers });
+  } catch (err) {
+    console.error('GET /admin/users-list error:', err);
+    res.status(500).json({ error: 'ইউজার তালিকা লোড করা যায়নি।' });
+  }
+});
+
+platformRouter.get('/wallet/transfers', optionalAuth, requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const uid = req.user!.uid;
+    const transfers = await db
+      .select()
+      .from(pointTransfers)
+      .where(eq(pointTransfers.toUserId, uid))
+      .orderBy(desc(pointTransfers.createdAt))
+      .limit(50);
+    res.json({ transfers });
+  } catch (err) {
+    console.error('GET /wallet/transfers error:', err);
+    res.status(500).json({ error: 'পয়েন্ট ট্রান্সফার ইতিহাস লোড করা যায়নি।' });
+  }
+});
+

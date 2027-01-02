@@ -144,7 +144,7 @@ type MainTabId =
   | 'company_financial_security';
 
 type InventorySubTab = 'inventory' | 'media' | 'landing_pages' | 'sliders';
-type FinanceSubTab = 'ledgers' | 'points_treasury' | 'wallet' | 'referrals' | 'withdrawals' | 'payroll';
+type FinanceSubTab = 'ledgers' | 'points_treasury' | 'wallet' | 'referrals' | 'withdrawals' | 'payroll' | 'point_transfer';
 type RentalsSubTab = 'saas' | 'hierarchy' | 'unit_hub' | 'crm' | 'unified';
 type HealthSubTab = 'doctors' | 'health' | 'lifestyle';
 type SecuritySubTab = 'features' | 'branding' | 'security';
@@ -2280,6 +2280,7 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
                     ['referrals', 'রেফারেল ও কমিশন'],
                     ['withdrawals', 'উত্তোলন ও সেটেলমেন্ট'],
                     ['payroll', 'গোপনীয় বেতন (Payroll)'],
+                    ['point_transfer', 'পয়েন্ট ট্রান্সফার'],
                   ] as Array<[FinanceSubTab, string]>
                 ).map(([id, label]) => (
                   <button

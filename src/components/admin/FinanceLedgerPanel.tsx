@@ -96,8 +96,12 @@ interface StaffDirRow {
 export function FinanceLedgerPanel({
   mode,
 }: {
-  mode: 'ledgers' | 'wallet' | 'referrals' | 'withdrawals' | 'points_treasury' | 'payroll';
+  mode: 'ledgers' | 'wallet' | 'referrals' | 'withdrawals' | 'points_treasury' | 'payroll' | 'point_transfer';
 }) {
+  const [adminTransferUid, setAdminTransferUid] = useState('');
+  const [adminTransferAmount, setAdminTransferAmount] = useState('');
+  const [adminTransferNote, setAdminTransferNote] = useState('');
+  const [transferHistory, setTransferHistory] = useState<LedgerEntryDTO[]>([]);
   const [ledgerType, setLedgerType] = useState<string>('all');
   const [entries, setEntries] = useState<LedgerEntryDTO[]>([]);
   const [summary, setSummary] = useState<LedgerSummaryDTO[]>([]);
@@ -164,6 +168,34 @@ export function FinanceLedgerPanel({
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const handleAdminTransferPoints = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setErr('');
+    setMsg('');
+    try {
+      const res = await optionalAuthFetch('/api/platform/admin/transfer-points', {
+        method: 'POST',
+        body: JSON.stringify({
+          toUserId: adminTransferUid,
+          amount: Number(adminTransferAmount),
+          note: adminTransferNote || 'Admin Point Transfer',
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || 'পয়েন্ট ট্রান্সফার করা যায়নি।');
+      setMsg(d.message || 'পয়েন্ট সফলভাবে ট্রান্সফার করা হয়েছে।');
+      setAdminTransferAmount('');
+      setAdminTransferNote('');
+      await loadAll();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'ট্রান্সফার ব্যর্থ');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const loadAll = async () => {
     setErr('');
     try {
@@ -225,6 +257,22 @@ export function FinanceLedgerPanel({
         } else {
           const pd = await prRes.json().catch(() => ({}));
           setErr(pd.error || 'গোপনীয় পেরোল তথ্য দেখার অনুমতি নেই।');
+        }
+      }
+
+      if (mode === 'point_transfer') {
+        const [uRes, trRes] = await Promise.all([
+          optionalAuthFetch('/api/platform/admin/users-list'),
+          optionalAuthFetch('/api/platform/ledgers?type=point_transfer'),
+        ]);
+        if (uRes.ok) {
+          const ud = await uRes.json();
+          setUsers(ud.users || []);
+          if (!adminTransferUid && ud.users?.[0]?.uid) setAdminTransferUid(ud.users[0].uid);
+        }
+        if (trRes.ok) {
+          const trd = await trRes.json();
+          setTransferHistory(trd.entries || []);
         }
       }
     } catch (e) {
@@ -1232,6 +1280,112 @@ export function FinanceLedgerPanel({
               )}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {mode === 'point_transfer' && (
+        <div className="space-y-6">
+          <div className="bg-white rounded-3xl border border-slate-200 p-6 space-y-4 shadow-sm">
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                <Coins className="w-5 h-5 text-[#8E1B31]" /> অ্যাডমিন থেকে ইউজার পয়েন্ট ট্রান্সফার সিস্টেম
+              </h2>
+              <p className="text-xs text-slate-500 mt-1">
+                অনুমোদিত সুপার অ্যাডমিন হিসেবে যেকোনো ইউজারের অ্যাকাউন্টে সরাসরি পয়েন্ট ট্রান্সফার করুন। সকল ডিভাইসে ব্যালেন্স, লেজার ও হিস্ট্রি স্বয়ংক্রিয়ভাবে সিঙ্ক থাকে।
+              </p>
+            </div>
+
+            <form onSubmit={handleAdminTransferPoints} className="space-y-4 max-w-xl">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700">প্রাপক ইউজার / অ্যাকাউন্ট সিলেক্ট করুন</label>
+                <select
+                  value={adminTransferUid}
+                  onChange={(e) => setAdminTransferUid(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 bg-white text-xs font-medium"
+                  required
+                >
+                  <option value="">-- ইউজার বা অ্যাকাউন্ট সিলেক্ট করুন --</option>
+                  {users.map((u) => (
+                    <option key={u.uid} value={u.uid}>
+                      {u.displayName} ({u.email || u.uid}) — ব্যালেন্স: {u.walletBalance} Pts
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700">পয়েন্ট পরিমাণ (ন্যূনতম ১)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={1000000}
+                  value={adminTransferAmount}
+                  onChange={(e) => setAdminTransferAmount(e.target.value)}
+                  placeholder="যেমন: ৫০০"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs font-mono"
+                  required
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700">নোট বা কারণ (ঐচ্ছিক)</label>
+                <input
+                  type="text"
+                  value={adminTransferNote}
+                  onChange={(e) => setAdminTransferNote(e.target.value)}
+                  placeholder="যেমন: স্পেশাল রিওয়ার্ড বা প্রমোশনাল বোনাস পয়েন্ট"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={busy || !adminTransferUid || !adminTransferAmount}
+                className="w-full py-3 rounded-xl text-white text-xs font-bold shadow-md transition hover:opacity-90 disabled:opacity-50"
+                style={{ backgroundColor: '#8E1B31' }}
+              >
+                {busy ? 'ট্রান্সফার হচ্ছে...' : 'পয়েন্ট ট্রান্সফার নিশ্চিত করুন'}
+              </button>
+            </form>
+          </div>
+
+          <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="text-xs font-bold text-slate-900">সাম্প্রতিক পয়েন্ট ট্রান্সফার ইতিহাস ({transferHistory.length})</h3>
+            </div>
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                <tr>
+                  <th className="p-3">রেফারেন্স</th>
+                  <th className="p-3">প্রাপক UID</th>
+                  <th className="p-3">পরিমাণ</th>
+                  <th className="p-3">কারণ / নোট</th>
+                  <th className="p-3">তারিখ</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 font-mono">
+                {transferHistory.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="p-6 text-center text-slate-400 font-sans">
+                      কোনো পয়েন্ট ট্রান্সফার ইতিহাস নেই।
+                    </td>
+                  </tr>
+                ) : (
+                  transferHistory.map((th) => (
+                    <tr key={th.id}>
+                      <td className="p-3 font-bold text-slate-900">{th.entryRef}</td>
+                      <td className="p-3 text-[11px] truncate max-w-[160px]">{th.userUid}</td>
+                      <td className="p-3 font-bold text-emerald-700">+{th.amount} Pts</td>
+                      <td className="p-3 text-slate-700 font-sans">{th.reason}</td>
+                      <td className="p-3 text-[11px] text-slate-400">
+                        {new Date(th.createdAt).toLocaleString('bn-BD')}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>
