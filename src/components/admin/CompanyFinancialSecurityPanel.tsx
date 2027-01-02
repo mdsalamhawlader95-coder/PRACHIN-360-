@@ -977,7 +977,7 @@ export function CompanyFinancialSecurityPanel() {
                   type="text"
                   value={freezeTargetId}
                   onChange={(e) => setFreezeTargetId(e.target.value)}
-                  placeholder="e.g. 01700000000 or user_uid"
+                  placeholder="মোবাইল নম্বর বা user_uid"
                   className="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl text-xs outline-none focus:border-rose-600"
                 />
               </div>

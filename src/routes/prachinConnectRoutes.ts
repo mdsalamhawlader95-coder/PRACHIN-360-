@@ -6,6 +6,7 @@ import { and, desc, eq, ilike, ne, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { chatMessages, chatThreads, users } from '../db/schema.ts';
 import { KV_KEYS, kvGet, kvSet } from '../lib/kvStore.ts';
+import { getUserSecurityFlagsMap } from '../lib/accountOpeningService.ts';
 import {
   isSuperAdminUser,
   optionalAuth,
@@ -410,14 +411,25 @@ export function createPrachinConnectRouter(deps: ConnectRouterDeps): express.Rou
     }
     try {
       const settings = await getConnectAdminSettings();
-      if (canAccessPrachinChat(req.user, settings)) {
-        next();
+      if (!canAccessPrachinChat(req.user, settings)) {
+        res.status(403).json({
+          error: 'চ্যাট সিস্টেম বর্তমানে প্রাইভেট/বন্ধ আছে। কেবল সুপার অ্যাডমিন ও অনুমোদিত টেস্টার ব্যবহার করতে পারবেন।',
+          code: 'CHAT_DISABLED',
+        });
         return;
       }
-      res.status(403).json({
-        error: 'চ্যাট সিস্টেম বর্তমানে প্রাইভেট/বন্ধ আছে। কেবল সুপার অ্যাডমিন ও অনুমোদিত টেস্টার ব্যবহার করতে পারবেন।',
-        code: 'CHAT_DISABLED',
-      });
+      // Enforce card-number double verification for Prachin WhatsApp APIs
+      if (req.user?.uid && !isSuperAdminUser(req.user)) {
+        const flagsMap = await getUserSecurityFlagsMap();
+        if (!flagsMap[req.user.uid]?.whatsappUnlocked) {
+          res.status(403).json({
+            error: 'প্রাচীন হোয়াটসঅ্যাপ চালু করতে আগে আপনার ১৬-ডিজিট কার্ড নম্বর দিয়ে যাচাই করুন।',
+            code: 'WHATSAPP_CARD_LOCKED',
+          });
+          return;
+        }
+      }
+      next();
     } catch {
       res.status(503).json({ error: 'চ্যাট স্ট্যাটাস যাচাই করা যায়নি।', code: 'CHAT_DISABLED' });
     }

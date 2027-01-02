@@ -17,6 +17,7 @@ import {
   Search,
   Settings,
   Shield,
+  Sparkles,
   Stethoscope,
   BookOpen,
   Building2,
@@ -88,6 +89,7 @@ import {
 } from './components/CompanySignupQrModal.tsx';
 import { CustomerQrModal } from './components/CustomerQrModal.tsx';
 import { BalancePermissionModal } from './components/BalancePermissionModal.tsx';
+import { PrachinWhatsAppCardLock } from './components/PrachinWhatsAppCardLock.tsx';
 import { formatProfessionalName } from './lib/nameFormat.ts';
 import {
   DEFAULT_CHATBOOK_COLOR,
@@ -323,7 +325,7 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettingsDTO>({
     appName: 'প্রাচীন বাজার (Prachin Bazar)',
     companyName: 'মেসার্স প্রাচীন কেয়ার লিমিটেড',
-    hotline: '01719397864',
+    hotline: '',
     broadcastEnabled: true,
     broadcastTitle: 'মাল্টিভেন্ডর ও ১১২+ ডিজিটাল সেবা চালু রয়েছে',
     broadcastMessage:
@@ -1341,7 +1343,7 @@ export default function App() {
           isSignedIn={isUnlocked}
           isAdmin={isAdmin}
           userName={actorName}
-          userPhone={gateUser?.phone || fbUser?.phoneNumber || settings.hotline}
+          userPhone={gateUser?.phone || fbUser?.phoneNumber || ''}
           userSubtitle={gateUser?.companyUserId || fbUser?.email || `ID: ${guestId.slice(0, 6)}`}
           avatarPhoto={avatarPhoto}
           onUpdateProfileName={handleUpdateProfileName}
@@ -1665,7 +1667,7 @@ export default function App() {
                         “টাকা নয়, সেবাই আমাদের প্রধান লক্ষ্য” · প্রাচীন কেয়ার ৩৬০
                       </p>
                       <p className="text-xs text-[#625C66] line-clamp-1">
-                        ৬টি মেগা প্যাকেজ ও ১০০টি সার্ভিস · প্রশিক্ষণ, ডিলারশিপ, সার্টিফিকেট ও বিকাশ/নগদ/রকেট/উপায়/ব্যাংক: 01758401861
+                        ৬টি মেগা প্যাকেজ ও ১০০টি সার্ভিস · প্রশিক্ষণ, ডিলারশিপ ও সার্টিফিকেট
                       </p>
                     </div>
                   </button>
@@ -1682,12 +1684,6 @@ export default function App() {
                       <CreditCard className="w-3.5 h-3.5" /> কিট খুলুন ও পেমেন্ট করুন
                       <ChevronRight className="w-3.5 h-3.5" />
                     </button>
-                    <a
-                      href="tel:01758401861"
-                      className="px-3.5 py-2.5 rounded-full bg-[#F1ECFC] hover:bg-[#E5DDF5] text-[#4A1780] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-                    >
-                      <PhoneCall className="w-3.5 h-3.5" /> 01758401861
-                    </a>
                   </div>
                 </section>
 
@@ -1787,32 +1783,38 @@ export default function App() {
             {/* ==================== WHATSAPP-STYLE CHAT ("চ্যাট") ==================== */}
             {view === 'chat' &&
               (canAccessChat ? (
-                <ChatModule
-                  threads={threads}
-                  setThreads={setThreads}
-                  statuses={statuses}
-                  setStatuses={setStatuses}
-                  calls={calls}
-                  setCalls={setCalls}
-                  products={products}
-                  actorUid={actorUid}
-                  actorName={actorName}
-                  guestId={guestId}
-                  initialSubTab={chatSubTab}
-                  pendingAutoMessage={pendingChatMsg}
-                  preferredThreadTitle={preferredChatThread}
-                  onConsumeAutoMessage={() => setPendingChatMsg(null)}
-                  onOpenProductOrder={(p) => setOrderProduct(p)}
-                  onStartCallType={pendingCallType}
-                  onConsumeCallType={() => setPendingCallType(null)}
-                  chatConfig={chatConfig}
-                />
+                <PrachinWhatsAppCardLock
+                  themeColor={chatBookColor}
+                  accentHex={activeAccentHex}
+                  gateToken={gateToken}
+                >
+                  <ChatModule
+                    threads={threads}
+                    setThreads={setThreads}
+                    statuses={statuses}
+                    setStatuses={setStatuses}
+                    calls={calls}
+                    setCalls={setCalls}
+                    products={products}
+                    actorUid={actorUid}
+                    actorName={actorName}
+                    guestId={guestId}
+                    initialSubTab={chatSubTab}
+                    pendingAutoMessage={pendingChatMsg}
+                    preferredThreadTitle={preferredChatThread}
+                    onConsumeAutoMessage={() => setPendingChatMsg(null)}
+                    onOpenProductOrder={(p) => setOrderProduct(p)}
+                    onStartCallType={pendingCallType}
+                    onConsumeCallType={() => setPendingCallType(null)}
+                    chatConfig={chatConfig}
+                  />
+                </PrachinWhatsAppCardLock>
               ) : (
                 <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-6 sm:p-10 text-center space-y-3 my-4">
                   <MessageCircle className="w-10 h-10 text-amber-700 mx-auto" />
                   <h2 className="text-lg font-bold text-slate-900">চ্যাট সেবা বর্তমানে প্রাইভেট অবস্থায় রয়েছে</h2>
                   <p className="text-sm text-slate-600 max-w-md mx-auto">
-                    এই কমিউনিকেশন হাবটি বর্তমানে কেবল অনুমোদিত সুপার অ্যাডমিন ও টেস্টারদের জন্য উন্মুক্ত। জরুরি সহায়তায় আমাদের হটলাইনে কল করুন: <strong className="font-mono">{settings.hotline}</strong>
+                    এই কমিউনিকেশন হাবটি বর্তমানে কেবল অনুমোদিত সুপার অ্যাডমিন ও টেস্টারদের জন্য উন্মুক্ত।{settings.hotline ? <> জরুরি সহায়তায় যোগাযোগ করুন: <strong className="font-mono">{settings.hotline}</strong></> : ''}
                   </p>
                   <button
                     type="button"
@@ -2110,6 +2112,16 @@ export default function App() {
               </button>
             </div>
 
+            {/* AI Settings Section inside Settings Menu */}
+            <div className="rounded-2xl bg-sky-50 border border-sky-200 p-4 space-y-1.5 text-xs">
+              <div className="font-extrabold text-sky-950 flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-sky-700 shrink-0" /> AI সেটিংস (এআই)
+              </div>
+              <p className="text-sky-900 leading-relaxed font-medium">
+                ভবিষ্যতে এই AI সেটিংটি অন্য কোথাও সরানো হতে পারে—অ্যাপসের ভেতরেও থাকতে পারে, আবার অ্যাপসের বাইরেও নেওয়া হতে পারে; চূড়ান্ত অবস্থান এখনো নির্ধারিত হয়নি।
+              </p>
+            </div>
+
             {isAdmin && (
               <a
                 href="/admin/prachin-unified"
@@ -2262,11 +2274,11 @@ export default function App() {
               {infoModal.desc || 'প্রাচীন ৩৬০° ডিজিটাল ওয়েব ও সুপার অ্যাপ সেবা মডিউল।'}
             </p>
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs text-slate-600 space-y-1">
-              <p>হটলাইন: {settings.hotline}</p>
+              {settings.hotline && <p>যোগাযোগের নম্বর: {settings.hotline}</p>}
               <p>
                 {canAccessChat
                   ? 'সরাসরি সহায়তা ও অর্ডারের জন্য নিচের চ্যাট বাটনে ক্লিক করুন।'
-                  : 'লাইভ চ্যাট বর্তমানে প্রাইভেট অবস্থায় রয়েছে। সরাসরি সহায়তার জন্য হটলাইনে কল করুন।'}
+                  : 'লাইভ চ্যাট বর্তমানে প্রাইভেট অবস্থায় রয়েছে।'}
               </p>
             </div>
             <div className="flex gap-2">

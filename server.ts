@@ -71,6 +71,7 @@ import {
 } from './src/lib/accountOpeningService.ts';
 import { findGradePoolCard } from './src/lib/gradeCardPool.ts';
 import { startPeriodicAccountingScheduler } from './src/lib/treasuryService.ts';
+import { accrueSafeMoneyFee, SAFE_MONEY_FUND_UID } from './src/lib/dpsAndSafeMoneyService.ts';
 import { paymentRouter } from './src/routes/paymentRoutes.ts';
 import { masterCatalogRouter } from './src/routes/masterCatalogRoutes.ts';
 import { bkashAuthWalletRouter } from './src/routes/bkashAuthWalletRoutes.ts';
@@ -109,6 +110,21 @@ import {
 
 const app = express();
 app.set('trust proxy', 1);
+// Strict deployment guard: never expose internal archive/, exports/, or hidden files via HTTP
+app.use((req, res, next) => {
+  const reqPath = (req.path || '').toLowerCase();
+  if (
+    reqPath === '/archive' ||
+    reqPath.startsWith('/archive/') ||
+    reqPath === '/exports' ||
+    reqPath.startsWith('/exports/') ||
+    (reqPath.startsWith('/.') && !reqPath.startsWith('/.well-known/'))
+  ) {
+    res.status(404).type('text/plain').send('Not Found');
+    return;
+  }
+  next();
+});
 app.use(express.json({ limit: '15mb' }));
 app.use(
   '/uploads',
@@ -590,7 +606,7 @@ app.get('/api/bootstrap', optionalAuth, async (req: AuthRequest, res) => {
       settings: settingsRows[0] ?? {
         appName: 'PRACHIN 360 • প্রাচীন ৩৬০',
         companyName: 'মেসার্স প্রাচীন কেয়ার লিমিটেড',
-        hotline: '01719397864',
+        hotline: '',
         broadcastEnabled: true,
         broadcastTitle: 'PRACHIN 360',
         broadcastMessage: '',
@@ -1200,7 +1216,7 @@ app.post('/api/products', requireAuth, async (req: AuthRequest, res) => {
     const dosageMax = String(req.body.dosageMax || '').trim().slice(0, 240);
     const whyBuy = String(req.body.whyBuy || shortDesc).trim().slice(0, 300);
     const contactName = String(req.body.contactName || 'হাকিম কবিরাজ আব্দুস সালাম').trim().slice(0, 100);
-    const contactPhone = String(req.body.contactPhone || '01758401861').trim().slice(0, 30);
+    const contactPhone = String(req.body.contactPhone || '').trim().slice(0, 30);
     const imageUrls = sanitizeStringArray(req.body.imageUrls, 12, true);
     const imageDescriptions = sanitizeStringArray(req.body.imageDescriptions, 6, false);
     const videoUrl = sanitizeSafeUrl(req.body.videoUrl);
@@ -1212,7 +1228,7 @@ app.post('/api/products', requireAuth, async (req: AuthRequest, res) => {
     const extraLinks = sanitizeExtraLinks(req.body.extraLinks);
     const giftNote = String(req.body.giftNote || '').trim().slice(0, 120);
     const vendorId = req.body.vendorId ? Number(req.body.vendorId) : null;
-    const whatsappNumber = String(req.body.whatsappNumber || '8801758401861').replace(/\D/g, '').slice(0, 20);
+    const whatsappNumber = String(req.body.whatsappNumber || '').replace(/\D/g, '').slice(0, 20);
     const accentTone = ['emerald', 'amber', 'crimson', 'slate'].includes(req.body.accentTone)
       ? req.body.accentTone
       : 'emerald';
@@ -1295,7 +1311,7 @@ app.post('/api/products', requireAuth, async (req: AuthRequest, res) => {
         giftNote,
         badgeText: discountPercent > 0 ? `${discountPercent}% ছাড়` : 'নতুন',
         accentTone,
-        whatsappNumber: whatsappNumber || '8801758401861',
+        whatsappNumber: whatsappNumber || '',
         titleBn: String(req.body.titleBn ?? req.body.title_bn ?? name).trim().slice(0, 180),
         titleEn: String(req.body.titleEn ?? req.body.title_en ?? '').trim().slice(0, 180),
         formulaBn: String(req.body.formulaBn ?? req.body.formula_bn ?? '').trim().slice(0, 1000),
@@ -1438,7 +1454,7 @@ app.patch('/api/products/:id', requireAuth, async (req: AuthRequest, res) => {
     }
     if (b.contactName !== undefined) patch.contactName = String(b.contactName).trim().slice(0, 100);
     if (b.contactPhone !== undefined) patch.contactPhone = String(b.contactPhone).trim().slice(0, 30);
-    if (b.whatsappNumber !== undefined) patch.whatsappNumber = String(b.whatsappNumber).replace(/\D/g, '').slice(0, 20) || '8801758401861';
+    if (b.whatsappNumber !== undefined) patch.whatsappNumber = String(b.whatsappNumber).replace(/\D/g, '').slice(0, 20) || '';
     if (b.giftNote !== undefined) patch.giftNote = String(b.giftNote).trim().slice(0, 120);
     if (b.stock !== undefined) patch.stock = Math.max(0, Math.round(Number(b.stock) || 0));
     if (['emerald', 'amber', 'crimson', 'slate'].includes(b.accentTone)) patch.accentTone = b.accentTone;
@@ -1566,7 +1582,7 @@ app.post('/api/products/bulk', requireAuth, requireSuperAdmin, async (req: AuthR
         const dosageMax = String(item.dosageMax || '').trim().slice(0, 240);
         const whyBuy = String(item.whyBuy || item.shortDesc || '').trim().slice(0, 300);
         const contactName = String(item.contactName || 'হাকিম কবিরাজ আব্দুস সালাম').trim().slice(0, 100);
-        const contactPhone = String(item.contactPhone || '01758401861').trim().slice(0, 30);
+        const contactPhone = String(item.contactPhone || '').trim().slice(0, 30);
         const imageUrls = Array.isArray(item.imageUrls)
           ? sanitizeStringArray(item.imageUrls, 12, true)
           : String(item.imageUrls || '')
@@ -1617,7 +1633,7 @@ app.post('/api/products/bulk', requireAuth, requireSuperAdmin, async (req: AuthR
           accentTone: tones.includes(item.accentTone as (typeof tones)[number])
             ? (item.accentTone as string)
             : tones[idx % tones.length],
-          whatsappNumber: '8801758401861',
+          whatsappNumber: '',
           titleBn: String(item.titleBn ?? item.title_bn ?? name).trim().slice(0, 180),
           titleEn: String(item.titleEn ?? item.title_en ?? '').trim().slice(0, 180),
           formulaBn: String(item.formulaBn ?? item.formula_bn ?? '').trim().slice(0, 1000),
@@ -2542,6 +2558,13 @@ app.post('/api/wallet/tx', requireAuth, async (req: AuthRequest, res) => {
 
     if (!txOutcome.deduplicated) {
       await storeIdempotencyRecord('wallet_tx', actorUid, idempotencyKey, payloadHash, 201, responsePayload);
+
+      // Accrue 4 BDT per 1,000 BDT into Company Safe Money Fund for debit transactions
+      if (direction === 'debit' && actorUid !== SAFE_MONEY_FUND_UID && amount > 0) {
+        accrueSafeMoneyFee(amount, txRef, actorUid).catch((e) =>
+          console.error('Safe money fee accrual error:', e),
+        );
+      }
     }
 
     res.status(txOutcome.deduplicated ? 200 : 201).json(responsePayload);
@@ -2672,7 +2695,7 @@ app.put('/api/settings', requireAuth, async (req: AuthRequest, res) => {
     await ensureSeedData();
     const appName = String(req.body.appName || 'PRACHIN 360 • প্রাচীন ৩৬০').slice(0, 80);
     const companyName = String(req.body.companyName || 'মেসার্স প্রাচীন কেয়ার লিমিটেড').slice(0, 100);
-    const hotline = String(req.body.hotline || '01719397864').slice(0, 30);
+    const hotline = String(req.body.hotline || '').slice(0, 30);
     const broadcastEnabled = Boolean(req.body.broadcastEnabled);
     const broadcastTitle = String(req.body.broadcastTitle || '').slice(0, 120);
     const broadcastMessage = String(req.body.broadcastMessage || '').slice(0, 300);
@@ -3200,7 +3223,7 @@ app.post('/api/ai-agent/chat', async (req, res) => {
     const systemInstruction = `তুমি PRACHIN 360 (মেসার্স প্রাচীন কেয়ার লিমিটেড / প্রাচীন কেয়ার ৩৬০)-এর ভদ্র ও সহায়ক বাংলা ওয়েলকাম AI সহকারী।
 স্লোগান: "টাকা নয়, সেবাই আমাদের প্রধান লক্ষ্য"।
 কাস্টমারদের ১০০টি ফুড সাপ্লিমেন্ট এবং "প্রাচীন ৩৬০ উদ্যোক্তা কিট" (৬টি মেগা প্যাকেজ ৳১০০–৳১,২০,০০০ এবং ১০০টি সাব-সার্ভিস) থেকে সঠিক পণ্য/প্যাকেজ খুঁজে দিতে সাহায্য করো।
-একক যোগাযোগ ও পেমেন্ট নম্বর: 01758401861 (বিকাশ, নগদ, রকেট, উপায়, এবং ব্যাংক ট্রান্সফার — পরিচালনায়: হাকিম কবিরাজ আব্দুস সালাম)।
+একক যোগাযোগ ও পেমেন্ট নম্বর:  (বিকাশ, নগদ, রকেট, উপায়, এবং ব্যাংক ট্রান্সফার — পরিচালনায়: হাকিম কবিরাজ আব্দুস সালাম)।
 সতর্কতা: যেকোনো ফুড সাপ্লিমেন্টের প্রাথমিক ও সর্বোচ্চ ডোজ ব্যক্তিবিশেষে ভিন্ন হতে পারে—অবশ্যই রেজিস্টার্ড চিকিৎসকের পরামর্শ অনুযায়ী গ্রহণ করতে বলবে।
 কেবল নিচের তথ্য থেকে উত্তর দেবে; সংক্ষিপ্ত, স্পষ্ট ও প্রাকৃতিক বাংলায় উত্তর দাও।
 
@@ -3266,7 +3289,7 @@ app.post('/api/ai-agent/post', async (req, res) => {
       input: `নিচের পণ্যের জন্য একটি আকর্ষণীয়, বিশ্বাসযোগ্য এবং স্পষ্ট বাংলা ফেসবুক পোস্ট লিখে দাও।
 পণ্য: ${productName}
 অফার / তথ্য: ${offerNote || 'মানসম্মত পণ্য ও সারাদেশে ক্যাশ অন ডেলিভারি'}
-ব্র্যান্ড: PRACHIN 360 • মেসার্স প্রাচীন কেয়ার লিমিটেড (হটলাইন: 01719397864)`,
+ব্র্যান্ড: PRACHIN 360 • মেসার্স প্রাচীন কেয়ার লিমিটেড (হটলাইন: )`,
       system_instruction: 'তুমি বাংলা ডিজিটাল মার্কেটিং কপিরাইটার। সংক্ষিপ্ত, পরিচ্ছন্ন এবং অতিরিক্ত ইমোজি ছাড়া পোস্ট লিখবে।',
       generation_config: { thinking_level: 'low' },
       store: false,

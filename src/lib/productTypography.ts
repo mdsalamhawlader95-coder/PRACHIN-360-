@@ -5,8 +5,8 @@ export type LanguageMode = 'bn' | 'en' | 'bn_en_mix';
 export const BRAND_COMPANY_BN = 'মেসার্স প্রাচীন কেয়ার লিমিটেড';
 export const BRAND_COMPANY_SHORT_BN = 'প্রাচীন হেলথ কেয়ার';
 export const BRAND_SPECIALIST_BN = 'হাকিম আব্দুস সালাম স্যার';
-export const BRAND_HOTLINE = '01719397864';
-export const BRAND_WHATSAPP = '01758401861';
+export const BRAND_HOTLINE = '';
+export const BRAND_WHATSAPP = '';
 
 export const LANGUAGE_MODE_OPTIONS: Array<{
   id: LanguageMode;

@@ -82,6 +82,8 @@ import {
 import type { ContentSliderDTO } from './admin/adminTypes.ts';
 import { ProductVisual } from './ProductVisual.tsx';
 import { getClientDeviceId } from '../lib/firebase.ts';
+import { PrachinWhatsAppCardLock } from './PrachinWhatsAppCardLock.tsx';
+import { CustomerDpsDashboard } from './CustomerDpsDashboard.tsx';
 
 export type ChatBookSubScreen =
   | 'home'
@@ -90,11 +92,13 @@ export type ChatBookSubScreen =
   | 'boost'
   | 'history'
   | 'settings'
+  | 'ai_settings'
   | 'categories'
   | 'theme'
   | 'lang'
   | 'profile'
-  | 'item_note';
+  | 'item_note'
+  | 'dps';
 
 interface LocalNoteItem {
   id: string;
@@ -435,7 +439,7 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
     { id: 'subs', label: 'সাবস্ক্রিপশন', icon: Tv, color: '#2e7d5b', onClick: () => onOpenWallet('pay_bill', 'সাবস্ক্রিপশন') },
     { id: 'deen', label: 'দ্বীন', icon: Compass, color: '#0b7a4b', onClick: () => openNoteItem('others') },
     { id: 'forest', label: 'প্রাচীন বন', icon: Trees, color: '#166534', onClick: () => onOpenSupplements() },
-    { id: 'insurance', label: 'ইন্স্যুরেন্স', icon: ShieldCheck, color: '#b3261e', onClick: () => openNoteItem('nominee') },
+    { id: 'insurance', label: 'ডিপিএস ও মৃত্যু বীমা', icon: ShieldCheck, color: '#0b7a4b', onClick: () => setSubScreen('dps') },
     { id: 'shopping', label: 'শপিং', icon: ShoppingBag, color: '#e8710a', onClick: () => onOpenMarket('products') },
     { id: 'invest', label: 'বিনিয়োগ শিক্ষা', icon: TrendingUp, color: '#7b3fa0', onClick: () => onOpenEntrepreneurKit() },
     { id: 'games', label: 'গেমস', icon: Gamepad2, color: '#1565c0', onClick: () => openNoteItem('others') },
@@ -640,12 +644,14 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
             </div>
             {[
               { icon: Settings, label: trLabel('সেটিং', lang), onClick: () => setSubScreen('settings') },
+              { icon: Bot, label: 'AI সেটিংস (এআই)', onClick: () => setSubScreen('ai_settings') },
               { icon: Layers, label: trLabel('ক্যাটাগরি', lang), onClick: () => setSubScreen('categories') },
               { icon: User, label: trLabel('প্রোফাইল', lang), onClick: () => setSubScreen('profile') },
               { icon: Store, label: trLabel('আমার ব্যবসা', lang), onClick: () => onOpenMarket('vendors') },
               { icon: Receipt, label: trLabel('স্টেটমেন্ট', lang), onClick: () => setSubScreen('history') },
               { icon: Briefcase, label: 'উদ্যোক্তা কিট', onClick: () => onOpenEntrepreneurKit() },
               { icon: Wallet, label: 'ওয়ালেট ও রেফারেল', onClick: () => onOpenWalletReferral() },
+              { icon: ShieldCheck, label: 'ডিপিএস ও মৃত্যু বীমা', onClick: () => setSubScreen('dps') },
               { icon: Headphones, label: 'গ্রাহক সেবা', onClick: () => openNoteItem('care') },
               { icon: MapPin, label: 'ম্যাপ', onClick: () => openNoteItem('map') },
               { icon: Info, label: 'তথ্য হালনাগাদ', onClick: () => openNoteItem('update_info') },
@@ -1296,7 +1302,7 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
                   <div className="pcb-card-3d rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5">
                     <div className="text-xs font-bold text-slate-800">প্রাচীন হোয়াটসঅ্যাপ ও সহায়তা</div>
                     <p className="text-xs text-slate-500">
-                      গ্রাহক সেবা, ডাক্তার ও মাল্টিভেন্ডর সাপোর্টের জন্য সরাসরি প্রাচীন হোয়াটসঅ্যাপ খুলুন অথবা হটলাইনে কল করুন।
+                      গ্রাহক সেবা, ডাক্তার ও মাল্টিভেন্ডর সাপোর্টের জন্য সরাসরি প্রাচীন হোয়াটসঅ্যাপ খুলুন।
                     </p>
                     <div className="flex gap-2">
                       <button
@@ -1307,12 +1313,14 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
                       >
                         <MessageCircle className="w-3.5 h-3.5" /> প্রাচীন হোয়াটসঅ্যাপ
                       </button>
-                      <a
-                        href={`tel:${hotline}`}
-                        className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold font-mono text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
-                      >
-                        <Phone className="w-3.5 h-3.5" /> {hotline}
-                      </a>
+                      {hotline && (
+                        <a
+                          href={`tel:${hotline}`}
+                          className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold font-mono text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
+                        >
+                          <Phone className="w-3.5 h-3.5" /> {hotline}
+                        </a>
+                      )}
                     </div>
                   </div>
                 </aside>
@@ -1441,6 +1449,11 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
       {subScreen === 'chatbook' && (
         <>
           {renderTopSubBar('প্রাচীন হোয়াটসঅ্যাপ')}
+          <PrachinWhatsAppCardLock
+            themeColor={themeColor}
+            accentHex={accentHex}
+            gateToken={props.gateToken}
+          >
           {canAccessChat ? (
             <main className="max-w-6xl mx-auto p-3 sm:p-5">
               {renderRealChatModule()}
@@ -1660,6 +1673,7 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
               </main>
             </div>
           )}
+          </PrachinWhatsAppCardLock>
         </>
       )}
 
@@ -1752,6 +1766,7 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
             <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
               {[
                 { icon: Settings, label: trLabel('কালার থিম', lang), sub: '৭টি রঙ + ১২টি মাল্টি কালার + ডিফল্ট রিসেট', onClick: () => setSubScreen('theme') },
+                { icon: Bot, label: 'AI সেটিংস (এআই)', sub: 'ভবিষ্যৎ অবস্থান নির্ধারিত হয়নি', onClick: () => setSubScreen('ai_settings') },
                 { icon: Globe, label: trLabel('ভাষা / Language', lang), sub: 'বাংলা, English, हिन्दी, العربية', onClick: () => setSubScreen('lang') },
                 { icon: User, label: trLabel('প্রোফাইল', lang), sub: `${userName} · ছবি ও অ্যাকাউন্ট`, onClick: () => setSubScreen('profile') },
                 { icon: Wallet, label: 'ওয়ালেট ও রেফারেল', sub: 'ফান্ড ট্রান্সফার ও রেফারেল ব্যবস্থাপনা', onClick: () => onOpenWalletReferral() },
@@ -1794,6 +1809,48 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
                   <ChevronRight className="w-4 h-4 text-slate-400" />
                 </button>
               ))}
+            </div>
+          </main>
+        </>
+      )}
+
+      {/* ==================== AI SETTINGS SCREEN ==================== */}
+      {subScreen === 'ai_settings' && (
+        <>
+          {renderTopSubBar('AI সেটিংস')}
+          <main className="max-w-3xl mx-auto p-4 sm:p-6 space-y-4">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 shadow-xs">
+              <div className="flex items-center gap-3">
+                <div
+                  className="w-11 h-11 rounded-2xl flex items-center justify-center text-white shrink-0"
+                  style={{ background: themeColor }}
+                >
+                  <Bot className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="text-base font-extrabold text-slate-900">AI (এআই) সেটিংস</h2>
+                  <p className="text-xs text-slate-500">ডান পাশের উপরের সেটিং মেনুতে সংরক্ষিত</p>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-950 font-semibold leading-relaxed">
+                ভবিষ্যতে এই AI সেটিংটি অন্য কোথাও সরানো হতে পারে—অ্যাপসের ভেতরেও থাকতে পারে, আবার অ্যাপসের বাইরেও নেওয়া হতে পারে; চূড়ান্ত অবস্থান এখনো নির্ধারিত হয়নি।
+              </div>
+
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2 text-xs text-slate-700">
+                <div className="font-bold text-slate-900">বর্তমান নিরাপত্তা ও চ্যাট ব্যবস্থা</div>
+                <p>• <strong>OTP ও ভেরিফিকেশন:</strong> শূন্য খরচে (০ টাকা) Gmail OTP ও ডিভাইস লক সক্রিয় — পেইড SMS বন্ধ।</p>
+                <p>• <strong>প্রাচীন WhatsApp:</strong> আপাতত শুধু অ্যাপসের ভেতরেই থাকবে; ভবিষ্যতে আলাদা বা চ্যাটবোট করা হতে পারে।</p>
+                <p>• <strong>যোগাযোগের নম্বর:</strong> বর্তমানে খালি রাখা হয়েছে (কোম্পানির কোনো নম্বর সংযুক্ত নেই)।</p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSubScreen('settings')}
+                className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800"
+              >
+                ← সেটিং-এ ফিরুন
+              </button>
             </div>
           </main>
         </>
@@ -2331,6 +2388,17 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
             </div>
           </main>
         </>
+      )}
+
+      {/* ==================== MANDATORY DPS & DEATH INSURANCE DASHBOARD ==================== */}
+      {subScreen === 'dps' && (
+        <CustomerDpsDashboard
+          themeColor={themeColor}
+          gateToken={props.gateToken}
+          walletBalance={walletBalance}
+          onRefreshWallet={() => props.onFundsUpdated?.(walletBalance)}
+          onBack={() => setSubScreen('home')}
+        />
       )}
 
       {/* ==================== ATOMIC FUND-TO-FUND POINT TRANSFER MODAL ==================== */}

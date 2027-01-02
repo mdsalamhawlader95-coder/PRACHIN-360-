@@ -32,7 +32,7 @@ nav{display:flex;border-top:1px solid #eee;font-size:13px}nav .on{color:var(--c)
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,m=>'&#'+m.charCodeAt(0)+';');
-let D={name:'আব্দুস সালাম',ph:'01719397864',pin:'mdsalam',bal:10000,color:'#e0146e',tx:[],biz:[],chats:[{n:'গ্রাহক সেবা',m:[]}],status:[],groups:[],calls:[]};
+let D={name:'আব্দুস সালাম',ph:'',pin:'mdsalam',bal:10000,color:'#e0146e',tx:[],biz:[],chats:[{n:'গ্রাহক সেবা',m:[]}],status:[],groups:[],calls:[]};
 try{D=Object.assign(D,JSON.parse(localStorage.getItem('pcb2')||'{}'))}catch(e){}
 let V='login',A=0,back=[],menu=false,tab=0,show=false,more=false,err='';
 const save=()=>{try{localStorage.setItem('pcb2',JSON.stringify(D))}catch(e){}};
@@ -69,7 +69,7 @@ const swatch=l=>`<div class="colors">${l.map(x=>`<button onclick="color('${x[1]}
 const dots=btn('🔍',"go('search')",'ic')+btn('⋮','menu=!menu;render()','ic');
 const pop=()=>menu?`<div class="pop">${[['⚙️ সেটিং','settings'],['👤 প্রোফাইল','profile'],['🏪 আমার ব্যবসা','biz'],['📊 স্টেটমেন্ট','history']].map(x=>btn(x[0],`go('${x[1]}')`)).join('')}${links([0,1,2,3,4,5,6,7])}${btn('🚪 লগ আউট',"back=[];go('login')")}</div>`:'';
 const screens={
-login:()=>`<div class="top"><b style="font-size:26px">প্রাচীন চ্যাট বুক</b></div><main>${form(inp('ph','মোবাইল নম্বর','tel')+inp('pin','পাসওয়ার্ড','password'),'login()','লগইন করুন')}${btn('নতুন অ্যাকাউন্ট খুলুন',"go('reg')",'big')}<small>ডেমো লগইন: 01719397864 / mdsalam</small></main>`,
+login:()=>`<div class="top"><b style="font-size:26px">প্রাচীন চ্যাট বুক</b></div><main>${form(inp('ph','মোবাইল নম্বর','tel')+inp('pin','পাসওয়ার্ড','password'),'login()','লগইন করুন')}${btn('নতুন অ্যাকাউন্ট খুলুন',"go('reg')",'big')}<small>ডেমো লগইন:  / mdsalam</small></main>`,
 reg:()=>bar('নতুন অ্যাকাউন্ট')+`<main>${form(inp('nm','নাম')+inp('ph','মোবাইল নম্বর','tel')+inp('pin','পাসওয়ার্ড','password'),'register()','অ্যাকাউন্ট খুলুন')}</main>`,
 home:()=>`<div class="top">${btn('💬',"go('chat')",'ic')}<b>${esc(D.name)}<br>${btn(show?'৳ '+D.bal:'৳ ব্যালেন্স দেখুন','show=!show;render()','')}</b>${dots}</div><main>${icons([0,1,2,3,4,5,6,7])}${btn('🏪 মাল্টিভেন্ডর ব্যবসা — সব ধরনের ব্যবসা',"go('biz')",'big')}<h3>অন্যান্য সেবাসমূহ</h3>${icons([8,9,10,11,12,13,14,15,16,17])}<h3>অফার ও কুইক ফিচার</h3>${links([16,17,18,19,20])}</main>`,
 service:()=>bar(S[A])+`<main>${form(inp('to','নম্বর / অ্যাকাউন্ট / বিবরণ')+inp('amt','টাকার পরিমাণ','number'),'pay()','নিশ্চিত করুন')}</main>`,

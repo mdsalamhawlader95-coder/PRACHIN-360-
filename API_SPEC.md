@@ -27,7 +27,7 @@ Base URL: `https://ais-dev-sqxhv5vg6z57tbj5r3cie3-267871022817.asia-east1.run.ap
   {
     "settings": {
       "companyName": "মেসার্স প্রাচীন কেয়ার লিমিটেড",
-      "hotline": "01719397864"
+      "hotline": ""
     },
     "vendors": [{ "id": 1, "shopNameBn": "প্রাচীন সুপার শপ" }],
     "products": [{ "id": 1, "name": "কালিজিরা মধু", "price": 850 }],

@@ -1,16 +1,27 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
+  Building2,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Coins,
+  CreditCard,
   Eye,
   EyeOff,
+  FileCheck2,
+  HeartHandshake,
   IdCard,
+  Landmark,
   Mail,
   Phone,
+  PiggyBank,
   RefreshCw,
   Search,
+  Shield,
+  ShieldAlert,
   ShieldCheck,
+  TrendingUp,
   User,
   Users,
   Wallet,
@@ -42,6 +53,87 @@ interface AccountVisibilityRow {
   createdAt?: string;
 }
 
+interface DpsAdminRow {
+  id: string;
+  userUid: string;
+  companyUserId: string;
+  dpsNumber: string;
+  holderName: string;
+  holderRole: string;
+  status: 'active' | 'matured' | 'waived_death_claim';
+  monthlyInstallment: number;
+  totalDeposited: number;
+  installmentsPaid: number;
+  deathInsuranceCoverage: number;
+  deathClaimStatus: 'active_insured' | 'pending_review' | 'waived_and_settled';
+  debtWaivedAmount: number;
+  deathClaimNote?: string;
+  nomineeName: string;
+  nomineeRelation: string;
+  isOwnerDps: boolean;
+  createdAt: string;
+}
+
+interface LegalEntityInfo {
+  legalName: string;
+  legalNameEn: string;
+  incorporationNumber: string;
+  regulator: string;
+  authorizedCapitalBdt: number;
+  paidUpCapitalBdt: number;
+  totalShares: number;
+  nominalValuePerShareBdt: number;
+  registeredOffice: string;
+}
+
+interface OwnerPartnerData {
+  uid: string;
+  companyUserId: string;
+  displayName: string;
+  roleTitle: string;
+  equitySharePercent: number;
+  paidUpCapitalBdt: number;
+  kycStatus: string;
+  nidNumberMasked: string;
+  settlementBankAccount: {
+    bankName: string;
+    accountName: string;
+    accountNumberMasked: string;
+    routingNumber: string;
+    branchName: string;
+  };
+  cardToken: string;
+  cardMasked: string;
+  status: string;
+}
+
+interface TrialBalanceData {
+  generatedAt: string;
+  totalDebitsBdt: number;
+  totalCreditsBdt: number;
+  varianceBdt: number;
+  isBalanced: boolean;
+  bankSettledBalanceBdt: number;
+  customerWalletsTotalBdt: number;
+  safeMoneyFundBalanceBdt: number;
+  dealerCreditLimitsTotalBdt: number;
+  pendingSettlementsTotalBdt: number;
+}
+
+interface ReconciliationLedger {
+  id: number;
+  ledgerType: string;
+  entryRef: string;
+  userUid: string;
+  direction: string;
+  amount: number;
+  previousBalance: number;
+  newBalance: number;
+  reason: string;
+  status: string;
+  createdAt: string;
+}
+
 export function BalancePermissionModal({
   gateToken = '',
   themeColor = '#0b4da2',
@@ -51,6 +143,7 @@ export function BalancePermissionModal({
   themeColor?: string;
   onClose: () => void;
 }) {
+  const [activeTab, setActiveTab] = useState<'customers' | 'dps' | 'owners'>('customers');
   const [rows, setRows] = useState<AccountVisibilityRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyUid, setBusyUid] = useState('');
@@ -59,16 +152,39 @@ export function BalancePermissionModal({
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
+  // DPS state
+  const [dpsAccounts, setDpsAccounts] = useState<DpsAdminRow[]>([]);
+  const [totalDeposits, setTotalDeposits] = useState(0);
+  const [totalInsured, setTotalInsured] = useState(0);
+  const [totalWaived, setTotalWaived] = useState(0);
+  const [safeFundBalance, setSafeFundBalance] = useState(0);
+  const [waiverTarget, setWaiverTarget] = useState<DpsAdminRow | null>(null);
+  const [waiverAmount, setWaiverAmount] = useState<string>('50000');
+  const [waiverNote, setWaiverNote] = useState<string>('');
+  const [waiverSubmitting, setWaiverSubmitting] = useState(false);
+
+  // Bank-Grade Treasury & Reconciliation state (C-200165/2025)
+  const [legalEntity, setLegalEntity] = useState<LegalEntityInfo | null>(null);
+  const [ownersList, setOwnersList] = useState<OwnerPartnerData[]>([]);
+  const [trialBalance, setTrialBalance] = useState<TrialBalanceData | null>(null);
+  const [reconciliationLedgers, setReconciliationLedgers] = useState<ReconciliationLedger[]>([]);
+  const [revealedCards, setRevealedCards] = useState<Record<string, boolean>>({});
+  const [reconciling, setReconciling] = useState(false);
+
+  const getHeaders = () => {
+    const headers: Record<string, string> = {};
+    if (gateToken) {
+      headers['x-gate-token'] = gateToken;
+      headers['x-device-id'] = getClientDeviceId();
+    }
+    return headers;
+  };
+
   const loadList = async () => {
     setLoading(true);
     setError('');
     try {
-      const headers: Record<string, string> = {};
-      if (gateToken) {
-        headers['x-gate-token'] = gateToken;
-        headers['x-device-id'] = getClientDeviceId();
-      }
-      const res = await optionalAuthFetch('/api/admin/users/balance-visibility', { headers });
+      const res = await optionalAuthFetch('/api/admin/users/balance-visibility', { headers: getHeaders() });
       const data = await res.json();
       if (!res.ok || !Array.isArray(data?.accounts)) {
         setError(data?.error || 'কাস্টমার অ্যাকাউন্ট তালিকা লোড করা যায়নি।');
@@ -82,9 +198,119 @@ export function BalancePermissionModal({
     }
   };
 
+  const loadDpsList = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await optionalAuthFetch('/api/admin/dps/all', { headers: getHeaders() });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setError(data?.error || 'ডিপিএস তালিকা লোড করা যায়নি।');
+        return;
+      }
+      setDpsAccounts(data.accounts || []);
+      setTotalDeposits(data.totalDeposits || 0);
+      setTotalInsured(data.totalActiveInsured || 0);
+      setTotalWaived(data.totalDeathClaimsWaived || 0);
+      setSafeFundBalance(data.safeMoneyFundBalance || 0);
+    } catch {
+      setError('ডিপিএস তথ্য লোড করতে ব্যর্থ হয়েছে।');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadReconciliation = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await optionalAuthFetch('/api/admin/owners/reconciliation', { headers: getHeaders() });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setError(data?.error || 'রিকনসিলিয়েশন রিপোর্ট লোড করা যায়নি।');
+        return;
+      }
+      if (data.legalEntity) setLegalEntity(data.legalEntity);
+      if (Array.isArray(data.owners)) setOwnersList(data.owners);
+      if (data.trialBalance) {
+        setTrialBalance(data.trialBalance);
+        setSafeFundBalance(data.trialBalance.safeMoneyFundBalanceBdt || 0);
+      }
+      if (Array.isArray(data.recentLedgers)) setReconciliationLedgers(data.recentLedgers);
+    } catch {
+      setError('ট্রেজারি ও অডিট রিপোর্ট লোড করতে ব্যর্থ হয়েছে।');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    void loadList();
-  }, []);
+    if (activeTab === 'customers') {
+      void loadList();
+    } else if (activeTab === 'dps') {
+      void loadDpsList();
+    } else if (activeTab === 'owners') {
+      void loadReconciliation();
+    }
+  }, [activeTab]);
+
+  const handleRunReconciliation = async () => {
+    setReconciling(true);
+    setError('');
+    setMessage('');
+    try {
+      const res = await optionalAuthFetch('/api/admin/owners/reconcile-circulation', {
+        method: 'POST',
+        headers: getHeaders(),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setError(data?.error || 'অডিট ভেরিফিকেশন ব্যর্থ হয়েছে।');
+        return;
+      }
+      setMessage('বাস্তব হিসাব ও কর্পোরেট অডিট সফলভাবে যাচাই ও সিঙ্ক করা হয়েছে।');
+      await loadReconciliation();
+    } catch {
+      setError('সার্ভারে সংযোগ ব্যর্থ হয়েছে।');
+    } finally {
+      setReconciling(false);
+    }
+  };
+
+  const toggleRevealCard = (uid: string) => {
+    setRevealedCards((prev) => ({ ...prev, [uid]: !prev[uid] }));
+  };
+
+  const handleProcessWaiver = async () => {
+    if (!waiverTarget) return;
+    setWaiverSubmitting(true);
+    setError('');
+    setMessage('');
+    try {
+      const headers = { ...getHeaders(), 'Content-Type': 'application/json' };
+      const res = await optionalAuthFetch('/api/admin/dps/waive-death-claim', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          targetUid: waiverTarget.userUid,
+          waivedAmount: Number(waiverAmount) || 0,
+          note: waiverNote || 'সদস্যের অকাল মৃত্যুতে পরিবারের সমস্ত বকেয়া ঋণ ও দেনা ১০০% মওকুফ করা হয়েছে।',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setError(data?.error || 'ঋণ মওকুফ প্রক্রিয়া সম্পন্ন হয়নি।');
+        return;
+      }
+      setMessage(`মৃত্যু দাবি সফলভাবে নিষ্পত্তি করা হয়েছে। ৳${Number(waiverAmount).toLocaleString('en-US')} ঋণ মওকুফ সম্পন্ন।`);
+      setWaiverTarget(null);
+      await loadDpsList();
+    } catch {
+      setError('সার্ভারে সংযোগ ব্যর্থ হয়েছে।');
+    } finally {
+      setWaiverSubmitting(false);
+    }
+  };
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -99,6 +325,17 @@ export function BalancePermissionModal({
     );
   }, [rows, search]);
 
+  const filteredDps = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return dpsAccounts;
+    return dpsAccounts.filter(
+      (d) =>
+        (d.holderName || '').toLowerCase().includes(q) ||
+        (d.companyUserId || '').toLowerCase().includes(q) ||
+        (d.dpsNumber || '').toLowerCase().includes(q),
+    );
+  }, [dpsAccounts, search]);
+
   const stats = useMemo(() => {
     const total = rows.length;
     const allowed = rows.filter((r) => r.balanceDisplayAllowed).length;
@@ -112,41 +349,47 @@ export function BalancePermissionModal({
     setError('');
     setMessage('');
     try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (gateToken) {
-        headers['x-gate-token'] = gateToken;
-        headers['x-device-id'] = getClientDeviceId();
-      }
-      const res = await optionalAuthFetch(
-        `/api/admin/users/${encodeURIComponent(row.uid)}/balance-visibility`,
-        {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ approved: nextApproved }),
-        },
-      );
+      const headers = { ...getHeaders(), 'Content-Type': 'application/json' };
+      const res = await optionalAuthFetch('/api/admin/users/balance-permission', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ targetUid: row.uid, approved: nextApproved }),
+      });
       const data = await res.json();
-      if (!res.ok) {
-        setError(data?.error || 'অনুমতি আপডেট ব্যর্থ হয়েছে।');
+      if (!res.ok || !data?.ok) {
+        setError(data?.error || 'অনুমতি পরিবর্তন ব্যর্থ হয়েছে।');
         return;
       }
-      setMessage(
-        `${formatProfessionalName(row.displayName)}-এর ব্যালেন্স দেখার অনুমতি ${nextApproved ? 'অনুমোদিত' : 'বন্ধ'} করা হয়েছে।`,
+      setRows((prev) =>
+        prev.map((r) =>
+          r.uid === row.uid
+            ? {
+                ...r,
+                balanceDisplayApproved: nextApproved,
+                balanceDisplayAllowed:
+                  nextApproved || r.reason === 'super_admin' || r.hasIncomingCredit,
+              }
+            : r,
+        ),
       );
-      await loadList();
+      setMessage(
+        nextApproved
+          ? `${formatProfessionalName(row.displayName)}-কে ব্যালেন্স দেখার অনুমতি দেওয়া হয়েছে।`
+          : `${formatProfessionalName(row.displayName)}-এর ব্যালেন্স দেখার অনুমতি বন্ধ করা হয়েছে (০-০-০)।`,
+      );
     } catch {
-      setError('অনুমতি পরিবর্তনে সমস্যা হয়েছে।');
+      setError('সার্ভারে সংযোগ ব্যর্থ হয়েছে।');
     } finally {
       setBusyUid('');
     }
   };
 
-  const reasonLabel = (r: AccountVisibilityRow['reason']) => {
-    switch (r) {
+  const getReasonBadge = (reason: AccountVisibilityRow['reason']) => {
+    switch (reason) {
       case 'super_admin':
-        return 'সুপার অ্যাডমিন / মালিক';
+        return 'সুপার অ্যাডমিন (স্থায়ী)';
       case 'admin_approved':
-        return 'সুপার অ্যাডমিন অনুমোদিত';
+        return 'অ্যাডমিন অনুমোদিত';
       case 'transfer_received':
         return 'টাকা প্রাপ্তির পর চালু';
       default:
@@ -173,28 +416,33 @@ export function BalancePermissionModal({
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-3xl max-w-3xl w-full overflow-hidden shadow-2xl border border-slate-200 max-h-[90vh] flex flex-col"
+        className="bg-white rounded-3xl max-w-4xl w-full overflow-hidden shadow-2xl border border-slate-200 max-h-[92vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
+        {/* Top Header */}
         <div
           className="px-5 py-4 text-white flex items-center justify-between gap-3 shrink-0"
           style={{ background: themeColor }}
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <Users className="w-5 h-5 shrink-0" />
+            <ShieldCheck className="w-5 h-5 shrink-0 text-emerald-300" />
             <div className="min-w-0">
               <h3 className="text-sm sm:text-base font-extrabold truncate">
-                কাস্টমার অ্যাকাউন্ট কন্ট্রোল (Super Admin)
+                ট্রেজারি ও অডিট পোর্টাল (সুপার অ্যাডমিন)
               </h3>
               <p className="text-[11px] text-white/85 truncate">
-                সকল কাস্টমারের নাম, আইডি, ব্যালেন্স, সম্পূর্ণ তথ্য ও ব্যালেন্স দেখার অনুমতি নিয়ন্ত্রণ
+                প্রাচীন কেয়ার লিমিটেড (ইনকর্পোরেশন নং C-200165/2025) • বাস্তব ডাবল-এন্ট্রি লেজার ও ব্যাংক রিকনসিলিয়েশন
               </p>
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => void loadList()}
+              onClick={() => {
+                if (activeTab === 'customers') void loadList();
+                else if (activeTab === 'dps') void loadDpsList();
+                else void loadReconciliation();
+              }}
               className="p-1.5 rounded-full bg-white/15 hover:bg-white/25"
               aria-label="রিফ্রেশ"
             >
@@ -211,196 +459,641 @@ export function BalancePermissionModal({
           </div>
         </div>
 
-        {/* Summary & Search */}
-        <div className="px-4 pt-3 pb-3 bg-slate-50 border-b border-slate-200 space-y-3 shrink-0">
-          <div className="grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-xl bg-white border border-slate-200 p-2">
-              <div className="text-[10px] font-semibold text-slate-500">মোট কাস্টমার</div>
-              <div className="text-base font-extrabold font-mono text-slate-900">{stats.total}</div>
-            </div>
-            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-2">
-              <div className="text-[10px] font-semibold text-emerald-700">ব্যালেন্স চালু</div>
-              <div className="text-base font-extrabold font-mono text-emerald-800">{stats.allowed}</div>
-            </div>
-            <div className="rounded-xl bg-amber-50 border border-amber-200 p-2">
-              <div className="text-[10px] font-semibold text-amber-700">০-০-০ অপেক্ষমাণ</div>
-              <div className="text-base font-extrabold font-mono text-amber-800">{stats.pending}</div>
-            </div>
-          </div>
+        {/* 3-Tab Navigation Bar */}
+        <div className="flex border-b border-slate-200 bg-slate-100/70 p-1.5 gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveTab('customers')}
+            className={`flex-1 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors ${
+              activeTab === 'customers'
+                ? 'bg-white text-slate-900 shadow-xs border border-slate-200/80'
+                : 'text-slate-600 hover:bg-white/50'
+            }`}
+          >
+            <Users className="w-4 h-4 text-blue-600" />
+            <span>কাস্টমার অ্যাকাউন্ট</span>
+          </button>
 
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="নাম, ১৬-ডিজিট কার্ড, PC আইডি বা মোবাইল দিয়ে খুঁজুন..."
-              className="w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-sky-500/30"
-            />
-          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('dps')}
+            className={`flex-1 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors ${
+              activeTab === 'dps'
+                ? 'bg-white text-slate-900 shadow-xs border border-slate-200/80'
+                : 'text-slate-600 hover:bg-white/50'
+            }`}
+          >
+            <Shield className="w-4 h-4 text-emerald-600" />
+            <span>ডিপিএস ও মৃত্যু বীমা</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('owners')}
+            className={`flex-1 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors ${
+              activeTab === 'owners'
+                ? 'bg-white text-slate-900 shadow-xs border border-slate-200/80'
+                : 'text-slate-600 hover:bg-white/50'
+            }`}
+          >
+            <Building2 className="w-4 h-4 text-purple-600" />
+            <span>ট্রেজারি ও ব্যাংক রিকনসিলিয়েশন</span>
+          </button>
         </div>
 
-        <div className="p-4 overflow-y-auto space-y-2.5">
-          {error && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
-              {error}
-            </div>
-          )}
-          {message && (
-            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{message}</span>
-            </div>
-          )}
+        {/* Feedback Messages */}
+        {error && (
+          <div className="mx-4 mt-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl p-3 text-xs flex items-center gap-2 shrink-0">
+            <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+            <span>{error}</span>
+          </div>
+        )}
+        {message && (
+          <div className="mx-4 mt-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl p-3 text-xs flex items-center gap-2 shrink-0">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+            <span>{message}</span>
+          </div>
+        )}
 
-          {loading ? (
-            <p className="py-10 text-center text-xs text-slate-500">কাস্টমার অ্যাকাউন্ট লোড হচ্ছে...</p>
-          ) : filteredRows.length === 0 ? (
-            <p className="py-10 text-center text-xs text-slate-500">কোনো কাস্টমার অ্যাকাউন্ট পাওয়া যায়নি।</p>
-          ) : (
-            filteredRows.map((row) => {
-              const formattedName = formatProfessionalName(row.displayName);
-              const isExpanded = expandedUid === row.uid;
-              return (
-                <div
-                  key={row.uid}
-                  className="rounded-2xl border border-slate-200 bg-slate-50 overflow-hidden"
-                >
-                  <div className="p-3.5 flex flex-wrap items-center justify-between gap-3">
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white text-[10px] font-bold">
-                          কাস্টমার অ্যাকাউন্ট
-                        </span>
-                        <span className="text-sm font-extrabold text-slate-900 truncate">
-                          {formattedName}
-                        </span>
+        {/* Search Bar (Tabs 1 & 2) */}
+        {activeTab !== 'owners' && (
+          <div className="px-4 pt-3 pb-2 bg-white border-b border-slate-100 shrink-0">
+            <div className="relative">
+              <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+              <input
+                type="text"
+                placeholder={activeTab === 'customers' ? 'নাম, আইডি, কার্ড, মোবাইল বা ইমেইল দিয়ে সার্চ করুন...' : 'ডিপিএস গ্রাহকের নাম বা অ্যাকাউন্ট নং দিয়ে সার্চ...'}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full pl-9 pr-3 py-1.5 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-slate-50"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* TAB 1: CUSTOMERS */}
+        {activeTab === 'customers' && (
+          <div className="flex-1 overflow-y-auto thin-scroll p-4 space-y-3">
+            <div className="grid grid-cols-3 gap-2 text-center mb-2">
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-2">
+                <div className="text-[10px] font-semibold text-slate-500">মোট কাস্টমার</div>
+                <div className="text-base font-extrabold font-mono text-slate-900">{stats.total}</div>
+              </div>
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-2">
+                <div className="text-[10px] font-semibold text-emerald-800">ব্যালেন্স অনুমতি চালু</div>
+                <div className="text-base font-extrabold font-mono text-emerald-700">{stats.allowed}</div>
+              </div>
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-2">
+                <div className="text-[10px] font-semibold text-amber-800">লক (০-০-০)</div>
+                <div className="text-base font-extrabold font-mono text-amber-900">{stats.pending}</div>
+              </div>
+            </div>
+
+            {loading ? (
+              <div className="p-8 text-center text-xs text-slate-500">
+                <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-slate-400" />
+                কাস্টমার তথ্য লোড হচ্ছে...
+              </div>
+            ) : filteredRows.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">কোনো কাস্টমার অ্যাকাউন্ট পাওয়া যায়নি।</div>
+            ) : (
+              filteredRows.map((row) => {
+                const formattedName = formatProfessionalName(row.displayName);
+                const isExpanded = expandedUid === row.uid;
+                return (
+                  <div key={row.uid} className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-2xs">
+                    <div className="p-3.5 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center font-bold text-slate-700 shrink-0">
+                          {formattedName.charAt(0) || 'U'}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-slate-900 truncate">{formattedName}</div>
+                          <div className="text-[11px] text-slate-500 font-mono flex items-center gap-2">
+                            <span>ID: {row.companyUserId}</span>
+                            <span>•</span>
+                            <span>কার্ড: {row.cardNumber4x4 || 'নেই'}</span>
+                          </div>
+                        </div>
                       </div>
-                      <div className="text-[11px] font-mono text-slate-600 flex flex-wrap gap-x-2.5 gap-y-0.5">
-                        {row.companyUserId && <span>ID: {row.companyUserId}</span>}
-                        {row.cardNumber4x4 && <span>{row.cardNumber4x4}</span>}
-                        <span className="font-sans font-bold text-slate-800">
-                          ব্যালেন্স: ৳{Number(row.walletBalance || 0).toLocaleString('en-US')}
-                        </span>
-                      </div>
-                      <div
-                        className={`text-[11px] font-bold ${
-                          row.balanceDisplayAllowed ? 'text-emerald-700' : 'text-amber-700'
-                        }`}
-                      >
-                        {reasonLabel(row.reason)}
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedUid(isExpanded ? null : row.uid)}
+                          className="px-2.5 py-1 rounded-xl text-xs text-slate-600 hover:bg-slate-100 inline-flex items-center gap-1 border border-slate-200"
+                        >
+                          <User className="w-3.5 h-3.5" /> বিবরণ
+                          {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                        </button>
+
+                        {row.reason === 'super_admin' ? (
+                          <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1">
+                            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> স্থায়ী চালু
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busyUid === row.uid}
+                            onClick={() => void togglePermission(row)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 ${
+                              row.balanceDisplayApproved
+                                ? 'bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100'
+                                : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                            }`}
+                          >
+                            {row.balanceDisplayApproved ? (
+                              <>
+                                <EyeOff className="w-3.5 h-3.5" /> অনুমতি বন্ধ
+                              </>
+                            ) : (
+                              <>
+                                <Eye className="w-3.5 h-3.5" /> অনুমতি দিন
+                              </>
+                            )}
+                          </button>
+                        )}
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setExpandedUid(isExpanded ? null : row.uid)}
-                        className="px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-slate-800 text-xs font-bold inline-flex items-center gap-1 hover:bg-slate-100"
-                      >
-                        <User className="w-3.5 h-3.5" /> কাস্টমারের নাম ও তথ্য
-                        {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                      </button>
+                    {isExpanded && (
+                      <div className="px-4 pb-4 pt-2 bg-slate-50 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <div className="space-y-1.5">
+                          <div>
+                            <span className="text-slate-500">মোবাইল:</span>{' '}
+                            <strong className="font-mono text-slate-900">{row.phone || row.maskedPhone}</strong>
+                          </div>
+                          <div>
+                            <span className="text-slate-500">ইমেইল:</span>{' '}
+                            <span className="font-mono text-slate-800 truncate">{row.email || '—'}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500">অনুমতি স্ট্যাটাস:</span>{' '}
+                            <strong className="text-emerald-700">{getReasonBadge(row.reason)}</strong>
+                          </div>
+                        </div>
+                        <div className="space-y-1.5">
+                          <div>
+                            <span className="text-slate-500">ওয়ালেট ব্যালেন্স:</span>{' '}
+                            <strong className="font-mono text-slate-900">৳{Number(row.walletBalance || 0).toLocaleString('en-US')}.00</strong>
+                          </div>
+                          <div>
+                            <span className="text-slate-500">উপলব্ধ পয়েন্ট:</span>{' '}
+                            <strong className="font-mono text-slate-800">{Number(row.availablePoints || 0).toLocaleString('en-US')}</strong>
+                          </div>
+                          <div>
+                            <span className="text-slate-500">তৈরি:</span>{' '}
+                            <span className="text-slate-700">{formatDate(row.createdAt)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
 
-                      {row.reason === 'super_admin' ? (
-                        <span className="px-3 py-1.5 rounded-xl bg-slate-200 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1">
-                          <ShieldCheck className="w-3.5 h-3.5" /> স্থায়ী চালু
+        {/* TAB 2: DPS & DEATH INSURANCE */}
+        {activeTab === 'dps' && (
+          <div className="flex-1 overflow-y-auto thin-scroll p-4 space-y-4">
+            {/* Top Stat Cards */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200">
+                <div className="text-[10px] font-bold text-slate-500 uppercase">মোট ডিপিএস সঞ্চয়</div>
+                <div className="text-lg font-black text-slate-900 mt-0.5">৳{totalDeposits.toLocaleString('en-US')}</div>
+              </div>
+              <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200">
+                <div className="text-[10px] font-bold text-emerald-800 uppercase">মৃত্যু বীমা কভারেজ</div>
+                <div className="text-lg font-black text-emerald-700 mt-0.5">{totalInsured} জন সক্রিয়</div>
+              </div>
+              <div className="p-3 rounded-2xl bg-purple-50 border border-purple-200">
+                <div className="text-[10px] font-bold text-purple-800 uppercase">সেফ মানি ফান্ড (প্রকৃত সঞ্চিত)</div>
+                <div className="text-lg font-black text-purple-900 mt-0.5">৳{safeFundBalance.toLocaleString('en-US')}</div>
+              </div>
+              <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200">
+                <div className="text-[10px] font-bold text-amber-800 uppercase">মোট ঋণ মওকুফ</div>
+                <div className="text-lg font-black text-amber-900 mt-0.5">৳{totalWaived.toLocaleString('en-US')}</div>
+              </div>
+            </div>
+
+            {/* Safe Money Fund Info Banner */}
+            <div className="bg-emerald-950 text-white rounded-2xl p-4 text-xs space-y-1">
+              <div className="font-bold flex items-center gap-1.5 text-emerald-300">
+                <ShieldCheck className="w-4 h-4" />
+                কোম্পানি সেফ মানি ফান্ড নীতি (৪ টাকা/হাজার):
+              </div>
+              <p className="text-emerald-100/90 leading-relaxed">
+                শুধুমাত্র গ্রাহক ও ডিলারের প্রকৃত সেটেল্ড পেমেন্ট ও লেনদেন থেকে প্রতি হাজারে ৪ টাকা সরাসরি সেফ মানি ফান্ডে জমা হয়। কোনো সদস্যের অকাল মৃত্যু ঘটলে সুপার অ্যাডমিন এই প্যানেল থেকে ১-ক্লিকে বকেয়া ঋণ ও দায় সম্পূর্ণ মওকুফ অনুমোদন করতে পারবেন।
+              </p>
+            </div>
+
+            {/* DPS Accounts List */}
+            {loading ? (
+              <div className="p-8 text-center text-xs text-slate-500">
+                <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-slate-400" />
+                ডিপিএস তালিকা লোড হচ্ছে...
+              </div>
+            ) : filteredDps.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">কোনো ডিপিএস রেকর্ড পাওয়া যায়নি।</div>
+            ) : (
+              <div className="space-y-3">
+                {filteredDps.map((dps) => (
+                  <div key={dps.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h4 className="text-sm font-bold text-slate-900">{dps.holderName}</h4>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                            {dps.dpsNumber}
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-500 mt-0.5">
+                          আইডি: {dps.companyUserId} • নমিনী: {dps.nomineeName} ({dps.nomineeRelation})
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          কভারেজ: ৳{dps.deathInsuranceCoverage.toLocaleString('en-US')}
                         </span>
-                      ) : (
+                        {dps.deathClaimStatus === 'waived_and_settled' ? (
+                          <span className="px-3 py-1 rounded-xl text-xs font-bold bg-amber-100 text-amber-900">
+                            দেনা মওকুফ সম্পন্ন (৳{dps.debtWaivedAmount.toLocaleString('en-US')})
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setWaiverTarget(dps);
+                              setWaiverAmount(String(dps.deathInsuranceCoverage || 50000));
+                              setWaiverNote(`সদস্যের অকাল মৃত্যুতে পরিবারের সমস্ত বকেয়া ঋণ ও দেনা ১০০% মওকুফ করা হয়েছে।`);
+                            }}
+                            className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white flex items-center gap-1.5 transition-colors"
+                          >
+                            <HeartHandshake className="w-3.5 h-3.5" /> মৃত্যু দাবি অনুমোদন
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 bg-slate-50 rounded-xl p-2.5 text-xs text-slate-700">
+                      <div>
+                        <span className="text-slate-500">মোট সঞ্চয়:</span>{' '}
+                        <strong className="text-slate-900">৳{dps.totalDeposited.toLocaleString('en-US')}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">কিস্তি জমা:</span>{' '}
+                        <strong className="text-slate-900">{dps.installmentsPaid} টি</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">মাসিক কিস্তি:</span>{' '}
+                        <strong className="text-slate-900">৳{dps.monthlyInstallment.toLocaleString('en-US')}</strong>
+                      </div>
+                    </div>
+
+                    {dps.debtWaivedAmount > 0 && dps.deathClaimNote && (
+                      <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+                        <strong>মওকুফ নোট:</strong> {dps.deathClaimNote}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: BANK-GRADE TREASURY & RECONCILIATION (C-200165/2025) */}
+        {activeTab === 'owners' && (
+          <div className="flex-1 overflow-y-auto thin-scroll p-4 space-y-4">
+            {/* Corporate Entity Header Banner */}
+            <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-purple-950 text-white rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-md">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-300">
+                  <FileCheck2 className="w-4 h-4" />
+                  RJSC সার্টিফিকেট নং: {legalEntity?.incorporationNumber || 'C-200165/2025'}
+                </div>
+                <h3 className="text-base sm:text-lg font-black text-white">
+                  {legalEntity?.legalName || 'প্রাচীন কেয়ার লিমিটেড'} ({legalEntity?.legalNameEn || 'Prachin Care Ltd.'})
+                </h3>
+                <p className="text-xs text-slate-300">
+                  অনুমোদিত মূলধন: ৳১০,০০,০০,০০০ (১০ কোটি টাকা) • পরিশোধিত মূলধন: ৳১,০০,০০,০০০ (১ কোটি টাকা)
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleRunReconciliation}
+                disabled={reconciling}
+                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-2 transition-all disabled:opacity-50"
+              >
+                <RefreshCw className={`w-4 h-4 ${reconciling ? 'animate-spin' : ''}`} />
+                {reconciling ? 'ভেরিফাই হচ্ছে...' : 'হিসাব ভেরিফিকেশন ও অডিট রান'}
+              </button>
+            </div>
+
+            {/* Trial Balance & Variance Check (রেওয়ামিল সমতা) */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-700 uppercase">
+                <span className="flex items-center gap-1.5">
+                  <Landmark className="w-4 h-4 text-blue-600" />
+                  বাস্তব রেওয়ামিল সমতা ও ভেরিয়েন্স অডিট (Double-Entry Trial Balance):
+                </span>
+                <span className="font-mono text-slate-500">মুদ্রা: BDT</span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                  <div className="text-[10px] font-bold text-slate-500 uppercase">মোট ডেবিট (Debits)</div>
+                  <div className="text-base sm:text-lg font-black text-slate-900 mt-0.5">
+                    ৳{Number(trialBalance?.totalDebitsBdt || 0).toLocaleString('en-US')}
+                  </div>
+                  <div className="text-[10px] text-slate-500">প্রকৃত লেজার ডেবিট</div>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                  <div className="text-[10px] font-bold text-slate-500 uppercase">মোট ক্রেডিট (Credits)</div>
+                  <div className="text-base sm:text-lg font-black text-slate-900 mt-0.5">
+                    ৳{Number(trialBalance?.totalCreditsBdt || 0).toLocaleString('en-US')}
+                  </div>
+                  <div className="text-[10px] text-slate-500">প্রকৃত লেজার ক্রেডিট</div>
+                </div>
+
+                <div
+                  className={`p-3.5 rounded-2xl border ${
+                    trialBalance?.isBalanced
+                      ? 'bg-emerald-50 border-emerald-200'
+                      : 'bg-rose-50 border-rose-300'
+                  }`}
+                >
+                  <div
+                    className={`text-[10px] font-bold uppercase ${
+                      trialBalance?.isBalanced ? 'text-emerald-800' : 'text-rose-800'
+                    }`}
+                  >
+                    হিসাব ভেরিয়েন্স (Variance)
+                  </div>
+                  <div
+                    className={`text-base sm:text-lg font-black mt-0.5 ${
+                      trialBalance?.isBalanced ? 'text-emerald-700' : 'text-rose-700'
+                    }`}
+                  >
+                    ৳{Number(trialBalance?.varianceBdt || 0).toFixed(2)}
+                  </div>
+                  <div
+                    className={`text-[10px] font-bold ${
+                      trialBalance?.isBalanced ? 'text-emerald-700' : 'text-rose-700'
+                    }`}
+                  >
+                    {trialBalance?.isBalanced ? 'নিখুঁত সমতা (Balanced)' : 'গরমিল সনাক্ত (Variance Alert)'}
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-purple-50 border border-purple-200">
+                  <div className="text-[10px] font-bold text-purple-800 uppercase">সেফ মানি ফান্ড (প্রকৃত)</div>
+                  <div className="text-base sm:text-lg font-black text-purple-900 mt-0.5">
+                    ৳{Number(trialBalance?.safeMoneyFundBalanceBdt || 0).toLocaleString('en-US')}
+                  </div>
+                  <div className="text-[10px] text-purple-700">হাজারে ৪ টাকা আসল জমা</div>
+                </div>
+              </div>
+            </div>
+
+            {/* Settlement & Liquidity Segregation */}
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-2">
+              <h4 className="font-bold text-slate-800 flex items-center gap-1.5">
+                <Coins className="w-4 h-4 text-amber-600" />
+                সেটেলমেন্ট ও লিকুইডিটি পৃথকীকরণ (Settlement Separation):
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="p-2.5 rounded-xl bg-white border border-slate-200">
+                  <span className="text-slate-500 block text-[11px]">প্রকৃত ব্যাংক/MFS জমা (Settled Balance):</span>
+                  <span className="text-sm font-bold text-slate-900">
+                    ৳{Number(trialBalance?.bankSettledBalanceBdt || 0).toLocaleString('en-US')}.00 BDT
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border border-slate-200">
+                  <span className="text-slate-500 block text-[11px]">অনিষ্পন্ন লেনদেন (Pending Settlements):</span>
+                  <span className="text-sm font-bold text-amber-700">
+                    ৳{Number(trialBalance?.pendingSettlementsTotalBdt || 0).toLocaleString('en-US')}.00 BDT
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border border-slate-200">
+                  <span className="text-slate-500 block text-[11px]">ডিলার/পার্টনার ক্রেডিট লিমিট বরাদ্দ:</span>
+                  <span className="text-sm font-bold text-blue-700">
+                    ৳{Number(trialBalance?.dealerCreditLimitsTotalBdt || 0).toLocaleString('en-US')}.00 BDT
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* 10 Owners/Partners Corporate Registry */}
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold text-slate-700 uppercase flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <CreditCard className="w-4 h-4 text-purple-600" />
+                  ১০ জন অংশীদার, ইকুইটি শেয়ার (%) ও স্মার্ট কার্ড রেজিস্ট্রি:
+                </span>
+                <span className="font-mono text-purple-700 text-[11px]">মোট ইকুইটি: ১০০.০%</span>
+              </h4>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {ownersList.map((o, idx) => {
+                  const isCardRevealed = Boolean(revealedCards[o.uid]);
+                  const displayedCard = isCardRevealed ? o.cardToken : o.cardMasked;
+                  return (
+                    <div
+                      key={o.uid}
+                      className="p-3.5 rounded-2xl border border-slate-200 bg-white hover:border-purple-300 transition-colors shadow-2xs space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-bold text-slate-900 text-xs">
+                            {idx + 1}. {o.displayName}
+                          </div>
+                          <div className="text-[11px] text-purple-800 font-medium">
+                            {o.roleTitle}
+                          </div>
+                          <div className="text-[10px] text-slate-500 font-mono mt-0.5">
+                            আইডি: {o.companyUserId}
+                          </div>
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-purple-100 text-purple-900 font-mono">
+                            {o.equitySharePercent.toFixed(1)}% শেয়ার
+                          </span>
+                          <div className="text-[10px] text-emerald-700 font-bold mt-1">
+                            মূলধন: ৳{o.paidUpCapitalBdt.toLocaleString('en-US')}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Bank & KYC Information */}
+                      <div className="p-2 rounded-xl bg-slate-50 border border-slate-100 text-[11px] text-slate-600 space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span>সেটেলমেন্ট ব্যাংক:</span>
+                          <strong className="text-slate-800">{o.settlementBankAccount.bankName}</strong>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span>হিসাব নং:</span>
+                          <span className="font-mono font-medium text-slate-800">{o.settlementBankAccount.accountNumberMasked}</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span>KYC / NID:</span>
+                          <span className="inline-flex items-center gap-1 font-bold text-emerald-700">
+                            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                            {o.nidNumberMasked}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Masked/Tokenized 16-Digit Card with Reveal Toggle */}
+                      <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between text-xs">
+                        <div className="flex items-center gap-1.5 font-mono font-bold text-slate-900">
+                          <CreditCard className="w-3.5 h-3.5 text-purple-600" />
+                          <span>{displayedCard}</span>
+                        </div>
                         <button
                           type="button"
-                          disabled={busyUid === row.uid}
-                          onClick={() => void togglePermission(row)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 ${
-                            row.balanceDisplayApproved
-                              ? 'bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100'
-                              : 'bg-emerald-700 text-white hover:bg-emerald-800'
-                          }`}
+                          onClick={() => toggleRevealCard(o.uid)}
+                          className="px-2 py-1 rounded-lg text-[10px] font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-100 flex items-center gap-1 transition-colors"
+                          title={isCardRevealed ? 'কার্ড গোপন করুন' : 'কার্ড নম্বর প্রদর্শন করুন'}
                         >
-                          {row.balanceDisplayApproved ? (
+                          {isCardRevealed ? (
                             <>
-                              <EyeOff className="w-3.5 h-3.5" /> অনুমতি বন্ধ
+                              <EyeOff className="w-3 h-3" /> গোপন
                             </>
                           ) : (
                             <>
-                              <Eye className="w-3.5 h-3.5" /> অনুমতি দিন
+                              <Eye className="w-3 h-3" /> দেখুন
                             </>
                           )}
                         </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {isExpanded && (
-                    <div className="px-3.5 pb-3.5 pt-2 bg-white border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                      <div className="space-y-1.5">
-                        <div className="flex items-center gap-1.5 text-slate-700">
-                          <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          <span className="text-slate-500">পূর্ণ নাম:</span>
-                          <strong className="text-slate-900">{formattedName}</strong>
-                        </div>
-                        <div className="flex items-center gap-1.5 text-slate-700">
-                          <IdCard className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          <span className="text-slate-500">১৬-ডিজিট কার্ড:</span>
-                          <strong className="font-mono text-slate-900">
-                            {row.cardNumber4x4 || 'নেই'}
-                          </strong>
-                        </div>
-                        <div className="flex items-center gap-1.5 text-slate-700">
-                          <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          <span className="text-slate-500">মোবাইল:</span>
-                          <strong className="font-mono text-slate-900">
-                            {row.phone || row.maskedPhone}
-                          </strong>
-                        </div>
-                        <div className="flex items-center gap-1.5 text-slate-700">
-                          <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          <span className="text-slate-500">ইমেইল:</span>
-                          <span className="font-mono text-slate-800 truncate">
-                            {row.email || '—'}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="space-y-1.5 bg-slate-50 rounded-xl p-2.5 border border-slate-200">
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-500 inline-flex items-center gap-1">
-                            <Wallet className="w-3.5 h-3.5" /> ওয়ালেট ব্যালেন্স
-                          </span>
-                          <strong className="font-mono text-slate-900">
-                            ৳{Number(row.walletBalance || 0).toLocaleString('en-US')}.00
-                          </strong>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-500">উপলব্ধ পয়েন্ট</span>
-                          <span className="font-mono font-bold text-slate-800">
-                            {Number(row.availablePoints || 0).toLocaleString('en-US')}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-500">অর্জিত / ওয়ার্ক</span>
-                          <span className="font-mono text-slate-700">
-                            {Number(row.earnedPoints || 0)} / {Number(row.workPoints || 0)}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-500">রেফারার</span>
-                          <span className="font-mono text-slate-700">
-                            {row.referredByCode || '—'}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-500">তৈরির তারিখ</span>
-                          <span className="text-slate-700">{formatDate(row.createdAt)}</span>
-                        </div>
                       </div>
                     </div>
-                  )}
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Real Double-Entry Ledger Audit Trail */}
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold text-slate-700 uppercase flex items-center gap-1.5">
+                <TrendingUp className="w-4 h-4 text-blue-600" />
+                বাস্তব অডিট লেজার ট্রেইল (Database Settled Ledgers):
+              </h4>
+
+              {loading ? (
+                <div className="p-6 text-center text-xs text-slate-500">
+                  <RefreshCw className="w-4 h-4 animate-spin mx-auto mb-2 text-slate-400" />
+                  লেজার লোড হচ্ছে...
                 </div>
-              );
-            })
-          )}
-        </div>
+              ) : reconciliationLedgers.length === 0 ? (
+                <div className="p-6 bg-slate-50 rounded-2xl text-center text-xs text-slate-500">
+                  বর্তমানে কোনো লেজার এন্ট্রি খালি আছে।
+                </div>
+              ) : (
+                <div className="max-h-72 overflow-y-auto thin-scroll space-y-2">
+                  {reconciliationLedgers.map((l) => (
+                    <div
+                      key={l.id}
+                      className="p-3 rounded-xl border border-slate-200 bg-white text-xs flex flex-wrap items-center justify-between gap-2 shadow-2xs"
+                    >
+                      <div>
+                        <div className="font-bold text-slate-900">{l.reason}</div>
+                        <div className="text-[11px] text-slate-500 font-mono">
+                          রেফারেন্স: {l.entryRef} • {formatDate(l.createdAt)}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <span
+                          className={`font-mono font-bold text-sm ${
+                            l.direction === 'credit' ? 'text-emerald-700' : 'text-slate-900'
+                          }`}
+                        >
+                          {l.direction === 'credit' ? '+' : '-'}৳{Number(l.amount).toLocaleString('en-US')}
+                        </span>
+                        <div className="text-[10px] text-slate-500 font-mono">
+                          পূর্ব: ৳{Number(l.previousBalance).toLocaleString('en-US')} → বর্তমান: ৳{Number(l.newBalance).toLocaleString('en-US')}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Modal footer / death claim dialog */}
+        {waiverTarget && (
+          <div className="fixed inset-0 z-60 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200">
+              <div className="flex items-center justify-between">
+                <h4 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <HeartHandshake className="w-5 h-5 text-amber-600" />
+                  মৃত্যু বীমা ও দেনা মওকুফ অনুমোদন
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => setWaiverTarget(null)}
+                  className="p-1 rounded-full text-slate-400 hover:text-slate-700"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-1">
+                <div><strong>গ্রাহকের নাম:</strong> {waiverTarget.holderName}</div>
+                <div><strong>অ্যাকাউন্ট নং:</strong> {waiverTarget.dpsNumber}</div>
+                <div><strong>নমিনী:</strong> {waiverTarget.nomineeName} ({waiverTarget.nomineeRelation})</div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  মওকুফকৃত দেনা ও বীমা সুবিধা (টাকা):
+                </label>
+                <input
+                  type="number"
+                  value={waiverAmount}
+                  onChange={(e) => setWaiverAmount(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold text-slate-900"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">অফিশিয়াল মওকুফ নোট:</label>
+                <textarea
+                  rows={2}
+                  value={waiverNote}
+                  onChange={(e) => setWaiverNote(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900"
+                />
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setWaiverTarget(null)}
+                  className="flex-1 py-2.5 rounded-xl border border-slate-200 font-bold text-xs text-slate-700"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="button"
+                  disabled={waiverSubmitting}
+                  onClick={handleProcessWaiver}
+                  className="flex-1 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs flex items-center justify-center gap-1.5"
+                >
+                  {waiverSubmitting ? 'প্রক্রিয়াধীন...' : 'মওকুফ অনুমোদন করুন'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

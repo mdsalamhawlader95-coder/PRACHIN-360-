@@ -36,12 +36,12 @@ export function getNotificationStatus(): NotificationChannelStatus {
       isSet('WHATSAPP_TOKEN') &&
       isSet('WHATSAPP_PHONE_NUMBER_ID') &&
       isSet('ADMIN_WHATSAPP_NUMBER'),
-    adminWhatsappNumber: (process.env.ADMIN_WHATSAPP_NUMBER || '8801758401861').replace(/\D/g, ''),
+    adminWhatsappNumber: (process.env.ADMIN_WHATSAPP_NUMBER || '').replace(/\D/g, ''),
   };
 }
 
 export function buildWhatsAppOrderUrl(order: OrderNotificationPayload, targetPhone?: string): string {
-  const digits = (targetPhone || process.env.ADMIN_WHATSAPP_NUMBER || '8801758401861').replace(/\D/g, '');
+  const digits = (targetPhone || process.env.ADMIN_WHATSAPP_NUMBER || '').replace(/\D/g, '');
   const phone = digits.startsWith('01') ? `88${digits}` : digits;
   const text = [
     `নতুন অর্ডার — প্রাচীন বাজার`,

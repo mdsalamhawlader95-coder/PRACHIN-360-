@@ -40,7 +40,7 @@
 ---
 
 ## PART 4: COMPLETE UI/UX & SCREEN-BY-SCREEN DOCUMENTATION
-- **Login Screen:** Mobile number (`01719397864`) and password (`mdsalam`) authentication with demo fallback and instant language/theme adaptation.
+- **Login Screen:** Mobile number (``) and password (`mdsalam`) authentication with demo fallback and instant language/theme adaptation.
 - **Home Screen:** Profile avatar, balance view with eye toggle (`👁`), quick utility tiles, promotional sliders, and footer navigation (`Home`, `Chat Book`, `QR`, `Inbox`).
 - **Settings Screen:** Color theme selector (12 professional themes), language selection, profile editing, and device/session info.
 - **Chat Book Screen:** Multi-tab interface (`Chats`, `Updates`, `Community`, `Calls`), voice/video call simulator, and rich message threading.

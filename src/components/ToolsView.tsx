@@ -62,7 +62,7 @@ export function ToolsView({
   const [bProdId, setBProdId] = useState<number>(products[0]?.id ?? 0);
   const [bTpl, setBTpl] = useState<'clean' | 'bold' | 'soft'>('clean');
   const [bHead, setBHead] = useState('স্বাস্থ্যের জন্য সেরা ও প্রাকৃতিক সমাধান');
-  const [bWa, setBWa] = useState('8801758401861');
+  const [bWa, setBWa] = useState('');
   const [copied, setCopied] = useState(false);
 
   // AI Agent state
@@ -110,7 +110,7 @@ export function ToolsView({
 
   const downloadLandingHtml = () => {
     if (!selectedProduct) return;
-    const waClean = bWa.replace(/\D/g, '') || '8801719397864';
+    const waClean = bWa.replace(/\D/g, '') || '';
     const html = `<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${selectedProduct.name}</title><link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap" rel="stylesheet"></head><body style="margin:0;background:${tplStyle.bg};color:${tplStyle.fg};font-family:'Hind Siliguri',sans-serif;padding:32px 16px"><div style="max-width:560px;margin:auto;background:rgba(255,255,255,0.06);border:1px solid rgba(0,0,0,0.1);border-radius:20px;padding:28px"><p style="font-size:13px;opacity:.8">${settings.companyName}</p><h1 style="margin:8px 0;font-size:28px">${bHead}</h1><h2 style="color:${tplStyle.ac};margin:12px 0 4px">${selectedProduct.name}</h2><p style="font-size:26px;font-weight:700;margin:0 0 12px">৳${selectedProduct.price}</p><p style="opacity:.9;line-height:1.6">${selectedProduct.details || selectedProduct.shortDesc}</p><form onsubmit="event.preventDefault();var f=this;var m='অর্ডার: ${selectedProduct.name}%0Aনাম: '+encodeURIComponent(f.n.value)+'%0Aফোন: '+encodeURIComponent(f.ph.value)+'%0Aঠিকানা: '+encodeURIComponent(f.a.value);window.open('https://wa.me/${waClean}?text='+m)" style="display:grid;gap:10px;margin-top:20px"><input name="n" required placeholder="আপনার নাম" style="padding:12px;border-radius:10px;border:1px solid #cbd5e1"><input name="ph" required placeholder="মোবাইল নম্বর" style="padding:12px;border-radius:10px;border:1px solid #cbd5e1"><input name="a" required placeholder="সম্পূর্ণ ঠিকানা" style="padding:12px;border-radius:10px;border:1px solid #cbd5e1"><button style="padding:14px;border:0;border-radius:12px;background:${tplStyle.ac};color:#fff;font-weight:700;font-size:16px;cursor:pointer">অর্ডার কনফার্ম করুন</button></form></div></body></html>`;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));

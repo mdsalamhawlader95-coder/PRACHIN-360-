@@ -53,6 +53,10 @@ export interface UserSecurityFlag {
   balanceDisplayApproved?: boolean; // Super Admin permission to view balance before first incoming transfer
   balanceDisplayApprovedAt?: string | null;
   balanceDisplayApprovedByUid?: string;
+  whatsappUnlocked?: boolean; // Must verify auto-generated 16-digit card number to unlock Prachin WhatsApp
+  whatsappUnlockedAt?: string | null;
+  whatsappUnlockedByUid?: string;
+  whatsappUnlockDeviceHash?: string;
   passwordChangedAt: string | null;
   createdAt: string;
   updatedAt: string;

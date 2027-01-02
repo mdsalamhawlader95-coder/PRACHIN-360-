@@ -113,7 +113,7 @@ export function ProductDetailModal({
   const [createdOrder, setCreatedOrder] = useState<OrderDTO | null>(null);
 
   const activeImg = activeSlot >= 0 && activeSlot < 4 ? photoSlots[activeSlot] : null;
-  const contactPhone = activeProduct.contactPhone || '01758401861';
+  const contactPhone = activeProduct.contactPhone || '';
   const whatsappClean = (activeProduct.whatsappNumber || contactPhone).replace(/\D/g, '');
   const waNumber = whatsappClean.startsWith('88') ? whatsappClean : `88${whatsappClean}`;
   const savings = Math.max(0, (activeProduct.oldPrice || 0) - activeProduct.price);

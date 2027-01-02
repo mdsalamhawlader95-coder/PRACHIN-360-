@@ -25,7 +25,7 @@ export const DEFAULT_BRAND_CONFIG: DynamicBrandConfig = {
   chatTitle: 'Prachin Connect',
   logoUrl: '',
   address: 'মেসার্স প্রাচীন কেয়ার লিমিটেড, ঢাকা, বাংলাদেশ',
-  supportHotline: '01719397864',
+  supportHotline: '',
   promptBrandName: 'প্রাচীন কেয়ার (PRACHIN 360)',
   isWhiteLabeled: false,
   source: 'default_fallback',

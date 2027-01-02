@@ -54,7 +54,7 @@ export function BkashLoginGate({
   const [authTab, setAuthTab] = useState<'login' | 'register'>(initialTab);
   const [step, setStep] = useState<'credentials' | 'otp'>('credentials');
 
-  const [name, setName] = useState('হাকিম কবিরাজ আব্দুস সালাম');
+  const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [gmail, setGmail] = useState('');
   const [password, setPassword] = useState('');
@@ -184,7 +184,11 @@ export function BkashLoginGate({
               {appName || 'Prachin Chat Book'}
             </h1>
             <p className="text-xs sm:text-sm text-white/90 mt-0.5">
-              প্রাচীন চ্যাট বুক — নিরাপদ লেনদেন ও প্রাচীন হোয়াটসঅ্যাপ
+              {qrGuardMode === 'company_signup'
+                ? 'নতুন অ্যাকাউন্ট খুলুন'
+                : qrGuardMode === 'customer_qr'
+                  ? 'লগইন করুন অথবা নতুন অ্যাকাউন্ট খুলুন'
+                  : 'নিরাপদ প্রবেশ'}
             </p>
           </div>
         </div>
@@ -196,22 +200,18 @@ export function BkashLoginGate({
           {step === 'credentials' ? (
             <div className="p-5 sm:p-6 space-y-5">
               {qrGuardMode === 'company_signup' && (
-                <div className="rounded-2xl bg-sky-50 border border-sky-200 p-3 text-xs text-sky-950 font-semibold flex items-start gap-2">
-                  <ShieldCheck className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" />
-                  <span>
-                    নিরাপদ প্রবেশ: কোম্পানি QR কোড শুধু <strong>নতুন অ্যাকাউন্ট খোলার</strong> জন্য। এখানে কোনো পুরোনো অ্যাকাউন্ট বা ব্যালেন্স দেখা যাবে না।
-                  </span>
+                <div className="rounded-xl bg-sky-50 border border-sky-200 px-3 py-2 text-xs text-sky-950 font-semibold flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-sky-700 shrink-0" />
+                  <span>শুধু নতুন অ্যাকাউন্ট খুলুন।</span>
                 </div>
               )}
               {qrGuardMode === 'customer_qr' && (
-                <div className="rounded-2xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-950 font-semibold flex items-start gap-2">
-                  <Lock className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
-                  <span>
-                    নিরাপত্তা লক: এই QR কোড ব্যবহার করতে আপনার নিজের অ্যাকাউন্টের <strong>মোবাইল নম্বর, পাসওয়ার্ড ও ৬-সংখ্যার Gmail OTP</strong> দিয়ে লগইন করুন। অ্যাকাউন্ট না থাকলে আগে <strong>নতুন অ্যাকাউন্ট</strong> খুলুন। এখানে কারও ব্যালেন্স দেখা যাবে না।
-                  </span>
+                <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-950 font-semibold flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-rose-700 shrink-0" />
+                  <span>লগইন করুন অথবা নতুন অ্যাকাউন্ট খুলুন।</span>
                 </div>
               )}
-              {/* Mode Toggle */}
+              {/* Only Two Clear Options */}
               <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-2xl">
                 <button
                   type="button"
@@ -243,13 +243,15 @@ export function BkashLoginGate({
                   style={authTab === 'register' ? { color: accentHex } : undefined}
                 >
                   <UserPlus className="w-4 h-4" />
-                  নতুন অ্যাকাউন্ট
+                  নতুন অ্যাকাউন্ট খুলুন
                 </button>
               </div>
 
-              <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11.5px] text-amber-950 font-medium leading-relaxed">
-                নিরাপদ প্রবেশ: আপনার <strong>মোবাইল নম্বর (বা Account ID)</strong> ও <strong>পাসওয়ার্ড</strong> দিয়ে লগইন করুন। এরপর আপনার <strong>Gmail-এ পাঠানো ৬-সংখ্যার OTP</strong> যাচাই না হওয়া পর্যন্ত অ্যাপ খুলবে না।
-              </div>
+              {!qrGuardMode && (
+                <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-[11.5px] text-slate-700 font-medium">
+                  মোবাইল নম্বর, পাসওয়ার্ড ও ৬-সংখ্যার Gmail OTP দিয়ে প্রবেশ করুন।
+                </div>
+              )}
 
               {error && (
                 <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
@@ -269,7 +271,7 @@ export function BkashLoginGate({
                         type="text"
                         value={name}
                         onChange={(e) => setName(e.target.value)}
-                        placeholder="যেমন: হাকিম কবিরাজ আব্দুস সালাম"
+                        placeholder="আপনার পূর্ণ নাম"
                         className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2"
                         required
                       />
@@ -279,7 +281,7 @@ export function BkashLoginGate({
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    মোবাইল নম্বর বা অ্যাকাউন্ট আইডি
+                    যোগাযোগের নম্বর / মোবাইল নম্বর
                   </label>
                   <div className="relative flex items-center">
                     <Phone className="w-4 h-4 text-slate-400 absolute left-3.5" />
@@ -287,7 +289,7 @@ export function BkashLoginGate({
                       type="text"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      placeholder="01XXXXXXXXX বা PC-CUS-..."
+                      placeholder="আপনার নম্বর লিখুন"
                       className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2"
                       required
                     />
@@ -356,14 +358,14 @@ export function BkashLoginGate({
               </form>
 
               <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
-                <span className="text-slate-500">অ্যাডমিন বা গুগল সেশন?</span>
+                <span className="text-slate-500">যোগাযোগের নম্বর: খালি</span>
                 <button
                   type="button"
                   onClick={onAdminGoogleSignIn}
                   className="font-bold hover:underline"
                   style={{ color: accentHex }}
                 >
-                  Google দিয়ে সাইন-ইন
+                  Google সাইন-ইন
                 </button>
               </div>
             </div>

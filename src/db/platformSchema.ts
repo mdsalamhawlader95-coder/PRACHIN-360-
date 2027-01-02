@@ -274,8 +274,8 @@ export const landingPages = pgTable('landing_pages', {
   themeTone: text('theme_tone').notNull().default('clean'), // clean | bold | soft
   productIds: jsonb('product_ids').$type<number[]>().default([]).notNull(), // 1 to 7 products
   commissionPercent: integer('commission_percent').notNull().default(15), // 10% to 70% max
-  whatsappNumber: text('whatsapp_number').notNull().default('8801758401861'),
-  hotline: text('hotline').notNull().default('01719397864'),
+  whatsappNumber: text('whatsapp_number').notNull().default(''),
+  hotline: text('hotline').notNull().default(''),
   youtubeUrl: text('youtube_url').notNull().default(''),
   extraImages: jsonb('extra_images').$type<string[]>().default([]).notNull(),
   publishedToWeb: boolean('published_to_web').notNull().default(true),

@@ -245,7 +245,7 @@ export const SERVICE_CATEGORIES: ServiceCategory[] = [
       { id: 'share_app', bn: 'শেয়ার করো', en: 'Share App', icon: 'Share', action: 'info', desc: 'PRACHIN 360 অ্যাপ লিংক শেয়ার করুন।' },
       { id: 'camera', bn: 'ক্যামেরা', en: 'Camera', icon: 'Camera', action: 'qr', desc: 'QR স্ক্যান ও ডকুমেন্ট ক্যাপচার।' },
       { id: 'free_ai_tools', bn: 'ফ্রি AI টুলস', en: 'Free AI Tools', icon: 'Cpu', action: 'agent', desc: 'ChatGPT, Gemini ও Claude সহ স্মার্ট হাব।' },
-      { id: 'hotline', bn: 'হটলাইন সাপোর্ট', en: 'Hotline', icon: 'PhoneCall', action: 'chat', desc: 'মেসার্স প্রাচীন কেয়ার হটলাইন: 01719397864' },
+      { id: 'hotline', bn: 'হটলাইন সাপোর্ট', en: 'Hotline', icon: 'PhoneCall', action: 'chat', desc: 'মেসার্স প্রাচীন কেয়ার হটলাইন: ' },
     ],
   },
   {

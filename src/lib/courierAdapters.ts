@@ -291,7 +291,7 @@ const paperflyAdapter: CourierProviderAdapter = {
         pickMerchantAddress: process.env.PAPERFLY_PICKUP_ADDRESS || 'Dhaka',
         pickMerchantThana: process.env.PAPERFLY_PICKUP_THANA || 'Mirpur',
         pickMerchantDistrict: process.env.PAPERFLY_PICKUP_DISTRICT || 'Dhaka',
-        pickupMerchantPhone: process.env.PAPERFLY_PICKUP_PHONE || '01758401861',
+        pickupMerchantPhone: process.env.PAPERFLY_PICKUP_PHONE || '',
         productSizeWeight: 'standard',
         productBrief: input.itemDescription || `Order ${input.orderCode}`,
         packagePrice: String(Math.round(input.codAmount)),
@@ -336,7 +336,7 @@ const ecourierAdapter: CourierProviderAdapter = {
       body: JSON.stringify({
         ep_name: process.env.ECOURIER_PICKUP_NAME || 'Prachin Bazar',
         pick_contact_person: process.env.ECOURIER_PICKUP_NAME || 'Prachin Bazar',
-        pick_mobile: process.env.ECOURIER_PICKUP_PHONE || '01758401861',
+        pick_mobile: process.env.ECOURIER_PICKUP_PHONE || '',
         pick_address: process.env.ECOURIER_PICKUP_ADDRESS || 'Dhaka',
         recipient_name: input.recipientName,
         recipient_mobile: input.recipientPhone,

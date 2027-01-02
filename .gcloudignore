@@ -1,0 +1,12 @@
+node_modules/
+.git/
+.env*
+!.env.example
+*.log
+*.bak
+archive/
+exports/
+pre_audit_backup*.json
+pre_v2_security_backup*.json
+pre_deploy_safety_snapshot*.json
+coverage/

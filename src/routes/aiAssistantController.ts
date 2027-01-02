@@ -116,7 +116,7 @@ export async function runAiFallbackChain(params: {
 
   console.warn(`[AI_FALLBACK] fallbackUsed=true from=${fallbackFrom} to=hotline_fallback`);
   return {
-    reply: 'দুঃখিত, এই মুহূর্তে এআই সার্ভারের সাথে সংযোগ স্থাপন করা যাচ্ছে না। অনুগ্রহ করে হটলাইনে কল করুন: 01719397864।',
+    reply: 'দুঃখিত, এই মুহূর্তে এআই সার্ভারের সাথে সংযোগ স্থাপন করা যাচ্ছে না। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।',
     provider: 'hotline_fallback',
     model: 'static_safe',
     routerStatus: 'degraded_fallback',

@@ -86,7 +86,7 @@ export const products = pgTable('products', {
   dosageMax: text('dosage_max').notNull().default(''),
   whyBuy: text('why_buy').notNull().default(''),
   contactName: text('contact_name').notNull().default('হাকিম কবিরাজ আব্দুস সালাম'),
-  contactPhone: text('contact_phone').notNull().default('01758401861'),
+  contactPhone: text('contact_phone').notNull().default(''),
   imageUrls: jsonb('image_urls').$type<string[]>().default([]).notNull(),
   imageDescriptions: jsonb('image_descriptions').$type<string[]>().default([]).notNull(),
   videoUrl: text('video_url').notNull().default(''),
@@ -102,7 +102,7 @@ export const products = pgTable('products', {
   giftNote: text('gift_note').notNull().default(''),
   badgeText: text('badge_text').notNull().default(''),
   accentTone: text('accent_tone').notNull().default('emerald'), // emerald | amber | crimson | slate
-  whatsappNumber: text('whatsapp_number').notNull().default('8801758401861'),
+  whatsappNumber: text('whatsapp_number').notNull().default(''),
   titleBn: text('title_bn').notNull().default(''),
   titleEn: text('title_en').notNull().default(''),
   formulaBn: text('formula_bn').notNull().default(''),
@@ -285,7 +285,7 @@ export const appSettings = pgTable('app_settings', {
   configKey: text('config_key').notNull().unique(),
   appName: text('app_name').notNull().default('PRACHIN 360 • প্রাচীন ৩৬০'),
   companyName: text('company_name').notNull().default('মেসার্স প্রাচীন কেয়ার লিমিটেড'),
-  hotline: text('hotline').notNull().default('01719397864'),
+  hotline: text('hotline').notNull().default(''),
   broadcastEnabled: boolean('broadcast_enabled').notNull().default(true),
   broadcastTitle: text('broadcast_title').notNull().default('প্রাচীন ৩৬০ উদ্যোক্তা ও মাল্টিভেন্ডর হাব'),
   broadcastMessage: text('broadcast_message')

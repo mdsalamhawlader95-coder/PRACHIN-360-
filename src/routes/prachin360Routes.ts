@@ -286,7 +286,7 @@ prachin360Router.get('/tenants', optionalAuth, requireSuperAdmin, async (_req, r
           category: 'Healthcare & Organic',
           workspaceCode: 'PRACHIN-360',
           status: 'active',
-          contactPhone: '01758401861',
+          contactPhone: '',
           isOriginal: true,
         },
       ],
@@ -303,7 +303,7 @@ prachin360Router.get('/tenants', optionalAuth, requireSuperAdmin, async (_req, r
           category: 'Healthcare & Organic',
           workspaceCode: 'PRACHIN-360',
           status: 'active',
-          contactPhone: '01758401861',
+          contactPhone: '',
           isOriginal: true,
         },
       ],
@@ -609,11 +609,11 @@ prachin360Router.post('/inbox/chat', optionalAuth, async (req: AuthRequest, res)
         },
       });
       const result = await chat.sendMessage({ message: promptText });
-      aiReply = result.text?.trim() || 'আপনার বার্তাটি গ্রহণ করা হয়েছে। বিস্তারিত জানতে হটলাইনে কল করুন: 01719397864।';
+      aiReply = result.text?.trim() || 'আপনার বার্তাটি গ্রহণ করা হয়েছে। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।';
     } catch (err) {
       console.error('prachin360 ai reply error:', err);
       aiReply =
-        'আমি প্রাচীন এআই সহকারী। আপনার প্রশ্নটি নোট করা হয়েছে। এই মুহূর্তে স্বয়ংক্রিয় উত্তর তৈরি করতে সাময়িক সমস্যা হচ্ছে—প্রয়োজনে আমাদের হটলাইনে যোগাযোগ করুন: 01719397864।';
+        'আমি প্রাচীন এআই সহকারী। আপনার প্রশ্নটি নোট করা হয়েছে। এই মুহূর্তে স্বয়ংক্রিয় উত্তর তৈরি করতে সাময়িক সমস্যা হচ্ছে—কিছুক্ষণ পর আবার চেষ্টা করুন।';
     }
 
     // Never duplicate intro if already delivered

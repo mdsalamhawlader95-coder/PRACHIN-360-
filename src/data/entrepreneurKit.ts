@@ -3,7 +3,7 @@ export const KIT_TITLE_EN = 'Prachin 360 Entrepreneur Kit';
 export const KIT_TAGLINE = 'টাকা নয়, সেবাই আমাদের প্রধান লক্ষ্য';
 export const KIT_COMPANY_NAME = 'প্রাচীন কেয়ার ৩৬০ (Prachin Care 360)';
 export const KIT_OPERATOR = 'হাকিম কবিরাজ আব্দুস সালাম';
-export const KIT_PAYMENT_NUMBER = '01758401861';
+export const KIT_PAYMENT_NUMBER = '';
 
 export interface KitPaymentMethod {
   id: string;
@@ -16,31 +16,31 @@ export const KIT_PAYMENT_METHODS: KitPaymentMethod[] = [
   {
     id: 'বিকাশ (bKash)',
     label: 'বিকাশ (bKash)',
-    detail: '01758401861 (Send Money / Payment)',
+    detail: ' (Send Money / Payment)',
     tone: 'border-pink-200 bg-pink-50/60 text-pink-950',
   },
   {
     id: 'নগদ (Nagad)',
     label: 'নগদ (Nagad)',
-    detail: '01758401861',
+    detail: '',
     tone: 'border-orange-200 bg-orange-50/60 text-orange-950',
   },
   {
     id: 'রকেট (Rocket)',
     label: 'রকেট (Rocket)',
-    detail: '01758401861',
+    detail: '',
     tone: 'border-purple-200 bg-purple-50/60 text-purple-950',
   },
   {
     id: 'উপায় (Upay)',
     label: 'উপায় (Upay)',
-    detail: '01758401861',
+    detail: '',
     tone: 'border-amber-200 bg-amber-50/60 text-amber-950',
   },
   {
     id: 'ব্যাংক অ্যাকাউন্ট ট্রান্সফার',
     label: 'ব্যাংক অ্যাকাউন্ট ট্রান্সফার',
-    detail: 'অ্যাকাউন্টের নাম: প্রাচীন কেয়ার ৩৬০ | যোগাযোগ: 01758401861',
+    detail: 'অ্যাকাউন্টের নাম: প্রাচীন কেয়ার ৩৬০ | যোগাযোগ: ',
     tone: 'border-teal-200 bg-teal-50/60 text-teal-950',
   },
 ];

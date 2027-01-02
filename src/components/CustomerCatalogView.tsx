@@ -445,7 +445,7 @@ export function CustomerCatalogView({
                   <MessageCircle className="w-4 h-4" /> লাইভ চ্যাট
                 </button>
                 <a
-                  href={`tel:${selectedService.providerPhone || '01719397864'}`}
+                  href={`tel:${selectedService.providerPhone || ''}`}
                   className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5"
                 >
                   <PhoneCall className="w-4 h-4" /> কল করুন

@@ -45,7 +45,7 @@ const COURIER_LABELS: Record<string, string> = {
 };
 
 function buildWhatsAppUrl(order: OrderDTO, adminWhatsapp: string): string {
-  const digits = (order.customerPhone || adminWhatsapp || '8801758401861').replace(/\D/g, '');
+  const digits = (order.customerPhone || adminWhatsapp || '').replace(/\D/g, '');
   const phone = digits.startsWith('01') ? `88${digits}` : digits;
   const text = [
     `প্রাচীন বাজার — অর্ডার আপডেট`,
@@ -410,7 +410,7 @@ export function OrdersCourierPanel() {
                       </td>
                       <td className="p-3 text-right space-y-1.5">
                         <a
-                          href={buildWhatsAppUrl(o, notifications?.adminWhatsappNumber || '8801758401861')}
+                          href={buildWhatsAppUrl(o, notifications?.adminWhatsappNumber || '')}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold whitespace-nowrap"

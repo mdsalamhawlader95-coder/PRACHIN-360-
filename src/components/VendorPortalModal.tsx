@@ -52,8 +52,8 @@ const BASE_CATEGORIES = [
   'হার্ডওয়্যার ও সেবা',
 ];
 
-const SUPPORT_PHONE = '01758401861';
-const SUPPORT_WA = '8801758401861';
+const SUPPORT_PHONE = '';
+const SUPPORT_WA = '';
 
 export function VendorPortalModal({
   initialTab = 'onboarding',

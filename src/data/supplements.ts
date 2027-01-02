@@ -14,7 +14,7 @@ export interface SupplementSeed {
 }
 
 export const SPECIALIST_CONTACT_NAME = 'হাকিম কবিরাজ আব্দুস সালাম';
-export const SPECIALIST_CONTACT_PHONE = '01758401861';
+export const SPECIALIST_CONTACT_PHONE = '';
 export const SUPPLEMENT_CAUTION =
   'গুরুত্বপূর্ণ সতর্কতা: যেকোনো ফুড সাপ্লিমেন্টের প্রাথমিক ও সর্বোচ্চ ডোজ ব্যক্তিবিশেষে ভিন্ন হতে পারে। অবশ্যই রেজিস্টার্ড চিকিৎসকের পরামর্শ অনুযায়ী গ্রহণ করুন।';
 

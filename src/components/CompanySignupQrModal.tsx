@@ -225,14 +225,11 @@ export function CompanySignupQrModal({
 
           <div className="space-y-1">
             <div className="text-sm font-extrabold text-slate-900">
-              মোবাইল ক্যামেরায় স্ক্যান করলে সরাসরি নতুন অ্যাকাউন্ট ফর্ম খুলবে
-            </div>
-            <div className="text-xs text-slate-600 font-mono">
-              কোম্পানি রেফার ID: <strong className="text-slate-900">{companyRefId}</strong>
+              স্ক্যান করে নতুন অ্যাকাউন্ট খুলুন
             </div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800 mt-1">
               <ShieldCheck className="w-3.5 h-3.5" />
-              শুরুর ব্যালেন্স ০-০-০ • আগের অ্যাকাউন্ট সুরক্ষিত
+              শুরুর ব্যালেন্স ০-০-০
             </div>
           </div>
 
@@ -285,8 +282,8 @@ export function CompanySignupQrModal({
             </button>
           </div>
 
-          <p className="text-[11px] text-slate-700 font-semibold">
-            সুরক্ষিত প্রবেশ: এই QR কোড যেকোনো মোবাইল থেকে স্ক্যান করলে কোনো পুরোনো অ্যাকাউন্ট বা ব্যালেন্স দেখা যাবে না—শুধু নতুন অ্যাকাউন্ট খোলার ফর্ম (লগইন ও OTP সহ) খুলবে।
+          <p className="text-[11px] text-slate-600 font-medium">
+            লগইন অথবা নতুন অ্যাকাউন্ট খুলুন — কোনো গোপন তথ্য দেখানো হয় না।
           </p>
         </div>
       </div>

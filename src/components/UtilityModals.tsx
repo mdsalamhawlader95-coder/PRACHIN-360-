@@ -308,7 +308,7 @@ export function OrderModal({
   const [order, setOrder] = useState<OrderDTO | null>(null);
 
   const total = activeProduct.price * quantity;
-  const contactPhone = activeProduct.contactPhone || '01758401861';
+  const contactPhone = activeProduct.contactPhone || '';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -838,7 +838,7 @@ export function HealthModal({
           <span>
             {chatEnabled
               ? 'ইউনানী, আয়ুর্বেদিক, হোমিও ও এলোপ্যাথি চিকিৎসকের সাথে সরাসরি চ্যাটে সিরিয়াল বুক করুন।'
-              : 'লাইভ চ্যাট বর্তমানে রক্ষণাবেক্ষণ/প্রাইভেট অবস্থায় রয়েছে। ডাক্তার সিরিয়ালের জন্য নিচের হটলাইনে কল করুন।'}
+              : 'লাইভ চ্যাট বর্তমানে রক্ষণাবেক্ষণ/প্রাইভেট অবস্থায় রয়েছে।'}
           </span>
         </div>
         <select
@@ -882,8 +882,8 @@ export function HealthModal({
         ) : (
           <div className="space-y-3">
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 space-y-1">
-              <p className="font-bold">সরাসরি সিরিয়াল হটলাইন</p>
-              <p className="font-mono font-semibold text-sm">01719397864 / 01758401861</p>
+              <p className="font-bold">যোগাযোগের নম্বর</p>
+              <p className="text-slate-700 font-medium">বর্তমানে কোনো নম্বর যুক্ত নেই।</p>
               <p>প্রয়োজনে আমাদের এআই সহায়ক বা বাজার সেকশন ব্যবহার করতে পারেন।</p>
             </div>
             <button

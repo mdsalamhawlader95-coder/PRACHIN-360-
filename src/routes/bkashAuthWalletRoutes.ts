@@ -30,6 +30,17 @@ import {
 import { evaluateTransferSecurityAndAntiTheft } from '../lib/companyFinancialSecurity.ts';
 import { getAccountSessionState, registerDeviceLogin } from '../lib/crossDeviceSessionGate.ts';
 import { logPlatformAudit } from '../lib/saas/tenantContext.ts';
+import {
+  accrueSafeMoneyFee,
+  calculateSafeMoneyFee,
+  ensureUserDpsAccount,
+  getUserDpsAccount,
+  getAllDpsAccounts,
+  depositDpsInstallment,
+  processDeathClaimWaiver,
+  getSafeMoneyFundState,
+  reconcile10OwnerAccountsAndCirculation,
+} from '../lib/dpsAndSafeMoneyService.ts';
 
 export const bkashAuthWalletRouter = express.Router();
 
@@ -41,6 +52,45 @@ function maskPhoneSafe(phone: string | null | undefined): string {
 
 const OTP_CHALLENGES_KEY = 'sys.auth_otp_challenges';
 const GATE_SECRET_KEY = 'sys.gate_session_hmac_secret';
+
+// Zero-cost abuse protection: lightweight in-memory sliding window rate limiter
+const otpRateBuckets = new Map<string, number[]>();
+function checkOtpRateLimit(bucketKey: string, maxHits: number, windowMs: number): boolean {
+  const now = Date.now();
+  const prev = otpRateBuckets.get(bucketKey) || [];
+  const active = prev.filter((ts) => now - ts < windowMs);
+  if (active.length >= maxHits) {
+    otpRateBuckets.set(bucketKey, active);
+    return false;
+  }
+  active.push(now);
+  otpRateBuckets.set(bucketKey, active);
+  if (otpRateBuckets.size > 4000) {
+    for (const [k, list] of otpRateBuckets.entries()) {
+      const kept = list.filter((ts) => now - ts < windowMs);
+      if (kept.length === 0) otpRateBuckets.delete(k);
+      else otpRateBuckets.set(k, kept);
+    }
+  }
+  return true;
+}
+
+// 0) GET /api/auth/verification-status — Non-sensitive zero-cost verification status
+bkashAuthWalletRouter.get('/auth/verification-status', (_req, res) => {
+  const smtpConfigured = Boolean(
+    (process.env.SMTP_HOST || '').trim() &&
+      (process.env.SMTP_USER || '').trim() &&
+      (process.env.SMTP_PASS || '').trim(),
+  );
+  res.json({
+    method: 'zero_cost_gmail_otp',
+    paidSmsEnabled: false,
+    smtpConfigured,
+    totpReady: true,
+    deviceBoundSession: true,
+    futureAiPlanned: true,
+  });
+});
 
 interface StoredOtpChallenge {
   challengeId: string;
@@ -121,6 +171,14 @@ async function resolveAuthenticatedUid(req: express.Request): Promise<{
   return null;
 }
 
+function escapeHtmlBasic(input: string): string {
+  return String(input || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 async function trySendGmailOtp(toEmail: string, otpCode: string, userName: string): Promise<boolean> {
   const host = (process.env.SMTP_HOST || '').trim();
   const user = (process.env.SMTP_USER || '').trim();
@@ -134,11 +192,22 @@ async function trySendGmailOtp(toEmail: string, otpCode: string, userName: strin
       secure: port === 465,
       auth: { user, pass },
     });
+    const safeFromAddr = (process.env.SMTP_FROM || user).trim();
+    const safeFrom = safeFromAddr.includes('<') ? safeFromAddr : `"Prachin 360 Security" <${safeFromAddr}>`;
+    const safeName = escapeHtmlBasic(userName || 'গ্রাহক');
+    const safeOtp = escapeHtmlBasic(otpCode);
     await transporter.sendMail({
-      from: (process.env.SMTP_FROM || user).trim(),
+      from: safeFrom,
+      replyTo: user,
       to: toEmail,
-      subject: 'Prachin Chat Book — আপনার ৬-সংখ্যার লগইন OTP কোড',
-      text: `প্রিয় ${userName},\n\nআপনার Prachin Chat Book লগইন ভেরিফিকেশন কোড হলো: ${otpCode}\nএই কোডটি ৫ মিনিটের জন্য বৈধ থাকবে। কারও সাথে কোডটি শেয়ার করবেন না।`,
+      subject: `${otpCode} — আপনার লগইন ভেরিফিকেশন কোড`,
+      text: `প্রিয় ${userName || 'গ্রাহক'},\n\nআপনার লগইন ভেরিফিকেশন কোড: ${otpCode}\nমেয়াদ: ৫ মিনিট। কারও সাথে এই কোড শেয়ার করবেন না।`,
+      html: `<div style="font-family:Arial,sans-serif;max-width:440px;margin:0 auto;padding:20px;border:1px solid #e2e8f0;border-radius:12px;">
+        <p style="font-size:14px;color:#0f172a;margin:0 0 10px;">প্রিয় ${safeName},</p>
+        <p style="font-size:13px;color:#334155;margin:0 0 14px;">আপনার লগইন ভেরিফিকেশন কোড:</p>
+        <div style="font-size:28px;font-weight:700;letter-spacing:6px;text-align:center;background:#f1f5f9;color:#0b4da2;padding:12px;border-radius:8px;margin-bottom:14px;">${safeOtp}</div>
+        <p style="font-size:12px;color:#64748b;margin:0;">মেয়াদ: ৫ মিনিট। কারও সাথে এই কোড শেয়ার করবেন না।</p>
+      </div>`,
     });
     return true;
   } catch (err) {
@@ -147,7 +216,7 @@ async function trySendGmailOtp(toEmail: string, otpCode: string, userName: strin
   }
 }
 
-// 1) POST /api/auth/login-otp — Phone/Account ID + Password -> Send 6-Digit Gmail OTP
+// 1) POST /api/auth/login-otp — Phone/Account ID + Password -> Send 6-Digit Zero-Cost Gmail OTP
 bkashAuthWalletRouter.post('/auth/login-otp', async (req, res) => {
   try {
     const body = (req.body || {}) as Record<string, unknown>;
@@ -156,6 +225,15 @@ bkashAuthWalletRouter.post('/auth/login-otp', async (req, res) => {
     const password = String(body.password || '');
     const rawName = String(body.name || '').trim().slice(0, 80);
     const rawGmail = String(body.gmail || body.email || '').trim().toLowerCase();
+
+    const ipKey = `otp_req_ip:${String(req.ip || 'unknown')}`;
+    const idKey = `otp_req_id:${rawIdentifier.toLowerCase().slice(0, 48)}`;
+    if (!checkOtpRateLimit(ipKey, 8, 10 * 60 * 1000) || (rawIdentifier && !checkOtpRateLimit(idKey, 5, 10 * 60 * 1000))) {
+      res.status(429).json({
+        error: 'অনেকবার চেষ্টা করা হয়েছে। নিরাপত্তার স্বার্থে ১০ মিনিট পর আবার চেষ্টা করুন।',
+      });
+      return;
+    }
 
     if (!rawIdentifier || rawIdentifier.length < 4) {
       res.status(400).json({ error: 'সঠিক মোবাইল নম্বর বা অ্যাকাউন্ট আইডি দিন।' });
@@ -200,7 +278,7 @@ bkashAuthWalletRouter.post('/auth/login-otp', async (req, res) => {
         .values({
           uid: newUid,
           email: rawGmail,
-          displayName: formatProfessionalName(rawName) || 'হাকিম কবিরাজ আব্দুস সালাম',
+          displayName: formatProfessionalName(rawName) || 'নতুন গ্রাহক',
           phone: cleanDigits,
           role: 'customer',
           hierarchyTier: 'customer',
@@ -241,6 +319,13 @@ bkashAuthWalletRouter.post('/auth/login-otp', async (req, res) => {
       };
       flagsMap[newUid] = newFlag;
       await kvSet(KV_KEYS.USER_SECURITY_FLAGS, flagsMap, 'User Security Flags', newUid);
+      ensureUserDpsAccount({
+        uid: newUid,
+        displayName: matchedUser.displayName,
+        companyUserId: matchedUser.companyUserId,
+        role: matchedUser.role,
+        hierarchyTier: matchedUser.hierarchyTier,
+      }).catch((e) => console.error('Auto-provision DPS on signup error:', e));
     } else {
       if (!matchedUser) {
         res.status(401).json({
@@ -325,6 +410,7 @@ bkashAuthWalletRouter.post('/auth/login-otp', async (req, res) => {
       challengeId,
       maskedGmail,
       smtpDelivered,
+      verificationMode: 'zero_cost_gmail_otp',
       expiresInSec: 300,
       // Strictly never expose preview OTP in NODE_ENV=production
       ...(!isProd && !smtpDelivered ? { stagingOtpNotice: otpCode } : {}),
@@ -344,6 +430,14 @@ bkashAuthWalletRouter.post('/auth/verify-otp', async (req, res) => {
     const deviceId = String(body.deviceId || 'web-device').trim().slice(0, 64);
     const platformRaw = String(body.platform || 'mobile').trim();
     const platform = platformRaw === 'desktop' ? 'desktop' : 'mobile';
+
+    const ipVerifyKey = `otp_ver_ip:${String(req.ip || 'unknown')}`;
+    if (!checkOtpRateLimit(ipVerifyKey, 15, 10 * 60 * 1000)) {
+      res.status(429).json({
+        error: 'অনেকবার ভুল চেষ্টা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।',
+      });
+      return;
+    }
 
     if (!challengeId || !/^\d{6}$/.test(otp)) {
       res.status(400).json({ error: 'সঠিক ৬-সংখ্যার OTP কোড লিখুন।' });
@@ -733,6 +827,11 @@ bkashAuthWalletRouter.post('/wallet/transfer-points', async (req, res) => {
     };
     await storeIdempotencyRecord('points_transfer', actorUid, scopedKey, payloadHash, 200, responseBody);
 
+    // Accrue 4 BDT per 1,000 BDT into Company Safe Money Fund
+    accrueSafeMoneyFee(points, txRef, actorUid).catch((e) =>
+      console.error('Safe money accrual in transfer-points error:', e),
+    );
+
     res.json(responseBody);
   } catch (err) {
     console.error('POST /api/wallet/transfer-points error:', err);
@@ -955,3 +1054,406 @@ bkashAuthWalletRouter.post('/admin/users/:uid/balance-visibility', async (req, r
     res.status(500).json({ error: 'অনুমতি আপডেট করা যায়নি।' });
   }
 });
+
+// Helper: resolve the user's own system-issued 16-digit card digits (never exposes full card to client)
+async function getUserAssignedCardDigits(uid: string, companyUserId?: string | null): Promise<string> {
+  const flagsMap = await getUserSecurityFlagsMap();
+  const fromFlag = String(flagsMap[uid]?.assignedCard4x4 || '').replace(/\D/g, '');
+  if (fromFlag.length === 16) return fromFlag;
+  const fromPool = await findGradePoolCardByUid(uid).catch(() => null);
+  const poolDigits = String(fromPool?.cardNumber16 || '').replace(/\D/g, '');
+  if (poolDigits.length === 16) return poolDigits;
+  if (companyUserId) {
+    const ensured = await ensureUserHas16DigitCardAndReferral(uid, companyUserId).catch(() => '');
+    const ensuredDigits = String(ensured || '').replace(/\D/g, '');
+    if (ensuredDigits.length === 16) return ensuredDigits;
+  }
+  return '';
+}
+
+function timingSafeDigitsEqual(aRaw: string, bRaw: string): boolean {
+  const a = Buffer.from(aRaw, 'utf8');
+  const b = Buffer.from(bRaw, 'utf8');
+  if (a.length !== b.length || a.length === 0) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+// 9) GET /api/whatsapp/lock-status — Check whether current account holder has unlocked Prachin WhatsApp via 16-digit card
+bkashAuthWalletRouter.get('/whatsapp/lock-status', async (req, res) => {
+  try {
+    const resolved = await resolveAuthenticatedUid(req);
+    if (!resolved) {
+      res.status(401).json({ error: 'আগে লগইন করুন।', unlocked: false, eligible: false });
+      return;
+    }
+    const [userRow] = await db
+      .select({ uid: users.uid, companyUserId: users.companyUserId })
+      .from(users)
+      .where(eq(users.uid, resolved.uid))
+      .limit(1);
+    if (!userRow) {
+      res.status(404).json({ error: 'অ্যাকাউন্ট পাওয়া যায়নি।', unlocked: false, eligible: false });
+      return;
+    }
+    const flagsMap = await getUserSecurityFlagsMap();
+    const flag = flagsMap[userRow.uid];
+    const cardDigits = await getUserAssignedCardDigits(userRow.uid, userRow.companyUserId);
+    const eligible = cardDigits.length === 16;
+    const unlocked = eligible && Boolean(flag?.whatsappUnlocked);
+    res.json({
+      unlocked,
+      eligible,
+      unlockedAt: unlocked ? flag?.whatsappUnlockedAt || null : null,
+      cardHintMasked: eligible ? `****-****-****-${cardDigits.slice(-4)}` : null,
+    });
+  } catch (err) {
+    console.error('GET /api/whatsapp/lock-status error:', err);
+    res.status(500).json({ error: 'হোয়াটসঅ্যাপ স্ট্যাটাস যাচাই করা যায়নি।' });
+  }
+});
+
+// 10) POST /api/whatsapp/unlock — Verify user's own auto-generated 16-digit card to unlock Prachin WhatsApp + record audit
+bkashAuthWalletRouter.post('/whatsapp/unlock', async (req, res) => {
+  try {
+    const resolved = await resolveAuthenticatedUid(req);
+    if (!resolved) {
+      res.status(401).json({ error: 'আগে লগইন করুন।' });
+      return;
+    }
+    const ipUidKey = `wa_unlock:${resolved.uid}:${String(req.ip || 'unknown')}`;
+    if (!checkOtpRateLimit(ipUidKey, 6, 10 * 60 * 1000)) {
+      res.status(429).json({
+        error: 'অনেকবার ভুল চেষ্টা হয়েছে। ১০ মিনিট পর আবার চেষ্টা করুন।',
+      });
+      return;
+    }
+
+    const inputDigits = String(req.body?.cardNumber || '').replace(/\D/g, '');
+    if (inputDigits.length !== 16) {
+      res.status(400).json({ error: 'সঠিক ১৬-ডিজিট কার্ড নম্বরটি সম্পূর্ণ লিখুন।' });
+      return;
+    }
+
+    const [userRow] = await db
+      .select({ uid: users.uid, email: users.email, displayName: users.displayName, companyUserId: users.companyUserId })
+      .from(users)
+      .where(eq(users.uid, resolved.uid))
+      .limit(1);
+    if (!userRow) {
+      res.status(404).json({ error: 'অ্যাকাউন্ট পাওয়া যায়নি।' });
+      return;
+    }
+
+    const assignedDigits = await getUserAssignedCardDigits(userRow.uid, userRow.companyUserId);
+    if (assignedDigits.length !== 16) {
+      res.status(403).json({
+        code: 'CARD_REQUIRED',
+        error: 'আপনার অ্যাকাউন্টে এখনো ১৬-ডিজিট কার্ড তৈরি হয়নি।',
+      });
+      return;
+    }
+
+    if (!timingSafeDigitsEqual(inputDigits, assignedDigits)) {
+      await logPlatformAudit({
+        actorUid: userRow.uid,
+        actorEmail: userRow.email,
+        eventType: 'whatsapp.card_unlock_failed',
+        resourceType: 'user_account',
+        resourceId: userRow.uid,
+        summary: 'Failed 16-digit card verification attempt for Prachin WhatsApp unlock',
+      });
+      res.status(403).json({
+        code: 'INVALID_CARD_NUMBER',
+        error: 'কার্ড নম্বরটি মেলেনি। আপনার নিজের ১৬-ডিজিট কার্ড নম্বরটি দিন।',
+      });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const deviceId = String(req.headers['x-device-id'] || 'web-device').trim().slice(0, 64);
+    const deviceHash = hashDeviceId(deviceId);
+    const flagsMap = await getUserSecurityFlagsMap();
+    const existing = flagsMap[userRow.uid];
+    flagsMap[userRow.uid] = {
+      uid: userRow.uid,
+      mustChangePassword: existing?.mustChangePassword ?? false,
+      passwordHash: existing?.passwordHash,
+      signupType: existing?.signupType ?? 'standard',
+      createdByUid: existing?.createdByUid ?? userRow.uid,
+      referredByCode: existing?.referredByCode ?? '',
+      assignedCard4x4:
+        existing?.assignedCard4x4 ||
+        `${assignedDigits.slice(0, 4)}-${assignedDigits.slice(4, 8)}-${assignedDigits.slice(8, 12)}-${assignedDigits.slice(12, 16)}`,
+      balanceDisplayApproved: existing?.balanceDisplayApproved ?? false,
+      balanceDisplayApprovedAt: existing?.balanceDisplayApprovedAt ?? null,
+      balanceDisplayApprovedByUid: existing?.balanceDisplayApprovedByUid,
+      whatsappUnlocked: true,
+      whatsappUnlockedAt: nowIso,
+      whatsappUnlockedByUid: userRow.uid,
+      whatsappUnlockDeviceHash: deviceHash,
+      passwordChangedAt: existing?.passwordChangedAt ?? null,
+      createdAt: existing?.createdAt ?? nowIso,
+      updatedAt: nowIso,
+    };
+    await kvSet(KV_KEYS.USER_SECURITY_FLAGS, flagsMap, 'User Security Flags', userRow.uid);
+
+    await logPlatformAudit({
+      actorUid: userRow.uid,
+      actorEmail: userRow.email,
+      eventType: 'whatsapp.card_unlocked',
+      resourceType: 'user_account',
+      resourceId: userRow.uid,
+      summary: `Account holder verified 16-digit card (****${assignedDigits.slice(-4)}) and unlocked Prachin WhatsApp`,
+      metadata: { deviceHash, unlockedAt: nowIso },
+    });
+
+    res.json({
+      ok: true,
+      unlocked: true,
+      unlockedAt: nowIso,
+      cardHintMasked: `****-****-****-${assignedDigits.slice(-4)}`,
+    });
+  } catch (err) {
+    console.error('POST /api/whatsapp/unlock error:', err);
+    res.status(500).json({ error: 'কার্ড যাচাই করা যায়নি।' });
+  }
+});
+
+// 11) POST /api/whatsapp/lock — Allow account holder to manually re-lock Prachin WhatsApp anytime
+bkashAuthWalletRouter.post('/whatsapp/lock', async (req, res) => {
+  try {
+    const resolved = await resolveAuthenticatedUid(req);
+    if (!resolved) {
+      res.status(401).json({ error: 'আগে লগইন করুন।' });
+      return;
+    }
+    const flagsMap = await getUserSecurityFlagsMap();
+    const existing = flagsMap[resolved.uid];
+    if (existing) {
+      flagsMap[resolved.uid] = {
+        ...existing,
+        whatsappUnlocked: false,
+        updatedAt: new Date().toISOString(),
+      };
+      await kvSet(KV_KEYS.USER_SECURITY_FLAGS, flagsMap, 'User Security Flags', resolved.uid);
+    }
+    await logPlatformAudit({
+      actorUid: resolved.uid,
+      actorEmail: resolved.email,
+      eventType: 'whatsapp.card_locked',
+      resourceType: 'user_account',
+      resourceId: resolved.uid,
+      summary: 'Account holder locked Prachin WhatsApp manually',
+    });
+    res.json({ ok: true, unlocked: false });
+  } catch (err) {
+    console.error('POST /api/whatsapp/lock error:', err);
+    res.status(500).json({ error: 'হোয়াটসঅ্যাপ লক করা যায়নি।' });
+  }
+});
+
+// 12) POST /api/admin/smtp/test-otp — Super Admin only live Gmail SMTP verification test
+bkashAuthWalletRouter.post('/admin/smtp/test-otp', async (req, res) => {
+  try {
+    const admin = await requireSuperAdminDual(req);
+    if (!admin) {
+      res.status(403).json({ error: 'শুধু সুপার অ্যাডমিন SMTP টেস্ট করতে পারবেন।' });
+      return;
+    }
+    const host = (process.env.SMTP_HOST || '').trim();
+    const user = (process.env.SMTP_USER || '').trim();
+    const pass = (process.env.SMTP_PASS || '').trim();
+    if (!host || !user || !pass) {
+      res.status(400).json({
+        smtpConfigured: false,
+        delivered: false,
+        messageBn: 'সার্ভারে SMTP_HOST, SMTP_USER বা SMTP_PASS এখনো সেট করা নেই। ফ্রি Gmail App Password সেট করে আবার চেষ্টা করুন।',
+      });
+      return;
+    }
+    const requestedEmail = String(req.body?.targetEmail || '').trim().toLowerCase();
+    const targetEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(requestedEmail) ? requestedEmail : admin.email;
+    const testOtp = String(crypto.randomInt(100000, 1000000));
+    const delivered = await trySendGmailOtp(targetEmail, testOtp, 'Super Admin Test');
+    await logPlatformAudit({
+      actorUid: admin.uid,
+      actorEmail: admin.email,
+      actorRole: 'super_admin',
+      eventType: 'admin.smtp_test_otp',
+      resourceType: 'system_config',
+      resourceId: 'gmail_smtp',
+      summary: `Live Gmail OTP SMTP test to ${maskEmail(targetEmail)} delivered=${String(delivered)}`,
+    });
+    res.json({
+      smtpConfigured: true,
+      delivered,
+      maskedTarget: maskEmail(targetEmail),
+      messageBn: delivered
+        ? `${maskEmail(targetEmail)} ঠিকানায় একটি আসল ৬-সংখ্যার টেস্ট OTP পাঠানো হয়েছে। ইনবক্স ও Spam ফোল্ডার যাচাই করুন।`
+        : 'SMTP কানেকশন ব্যর্থ হয়েছে। Gmail App Password (১৬ অক্ষর) ও SMTP_HOST=smtp.gmail.com যাচাই করুন।',
+    });
+  } catch (err) {
+    console.error('POST /api/admin/smtp/test-otp error:', err);
+    res.status(500).json({ error: 'SMTP টেস্ট সম্পন্ন করা যায়নি।' });
+  }
+});
+
+// 13) GET /api/dps/my-account — Live user mandatory DPS and death insurance profile
+bkashAuthWalletRouter.get('/dps/my-account', async (req, res) => {
+  try {
+    const resolved = await resolveAuthenticatedUid(req);
+    if (!resolved) {
+      res.status(401).json({ error: 'ডিপিএস দেখতে আগে লগইন করুন।' });
+      return;
+    }
+    const dps = await getUserDpsAccount(resolved.uid);
+    const safeFund = await getSafeMoneyFundState();
+    res.json({ ok: true, dps, safeMoneyFundBalance: safeFund.balanceBdt });
+  } catch (err) {
+    console.error('GET /api/dps/my-account error:', err);
+    res.status(500).json({ error: 'ডিপিএস তথ্য লোড করা যায়নি।' });
+  }
+});
+
+// 14) POST /api/dps/deposit — Deposit DPS monthly installment (with 4 BDT/1,000 safe fee)
+bkashAuthWalletRouter.post('/dps/deposit', async (req, res) => {
+  try {
+    const resolved = await resolveAuthenticatedUid(req);
+    if (!resolved) {
+      res.status(401).json({ error: 'আগে লগইন করুন।' });
+      return;
+    }
+    const amount = Number(req.body?.amount || 500);
+    const result = await depositDpsInstallment(resolved.uid, amount, resolved.uid);
+    res.json(result);
+  } catch (err: any) {
+    console.error('POST /api/dps/deposit error:', err);
+    res.status(400).json({ error: err?.message || 'ডিপিএস কিস্তি জমা ব্যর্থ হয়েছে।' });
+  }
+});
+
+// 15) GET /api/dps/safe-money-fund — Live company safe money fund status
+bkashAuthWalletRouter.get('/dps/safe-money-fund', async (_req, res) => {
+  try {
+    const state = await getSafeMoneyFundState();
+    res.json({ ok: true, fund: state });
+  } catch (err) {
+    console.error('GET /api/dps/safe-money-fund error:', err);
+    res.status(500).json({ error: 'সেফ মানি ফান্ড তথ্য লোড করা যায়নি।' });
+  }
+});
+
+// 16) GET /api/admin/dps/all — Super Admin overview of all DPS & insurance records
+bkashAuthWalletRouter.get('/admin/dps/all', async (req, res) => {
+  try {
+    const admin = await requireSuperAdminDual(req);
+    if (!admin) {
+      res.status(403).json({ error: 'অননুমোদিত অ্যাক্সেস।' });
+      return;
+    }
+    const data = await getAllDpsAccounts();
+    res.json({ ok: true, ...data });
+  } catch (err) {
+    console.error('GET /api/admin/dps/all error:', err);
+    res.status(500).json({ error: 'ডিপিএস ডেটা লোড করা যায়নি।' });
+  }
+});
+
+// 17) POST /api/admin/dps/waive-death-claim — Super Admin waives debt & processes death claim
+bkashAuthWalletRouter.post('/admin/dps/waive-death-claim', async (req, res) => {
+  try {
+    const admin = await requireSuperAdminDual(req);
+    if (!admin) {
+      res.status(403).json({ error: 'অননুমোদিত অ্যাক্সেস।' });
+      return;
+    }
+    const { targetUid, waivedAmount, note } = req.body || {};
+    if (!targetUid) {
+      res.status(400).json({ error: 'টার্গেট অ্যাকাউন্ট আইডি দিন।' });
+      return;
+    }
+    const result = await processDeathClaimWaiver(
+      String(targetUid),
+      Number(waivedAmount || 0),
+      admin.uid,
+      admin.email,
+      String(note || ''),
+    );
+    res.json(result);
+  } catch (err: any) {
+    console.error('POST /api/admin/dps/waive-death-claim error:', err);
+    res.status(500).json({ error: err?.message || 'মৃত্যু দাবি প্রক্রিয়া করা যায়নি।' });
+  }
+});
+
+// 18) GET /api/admin/owners/reconciliation — 10 Owner Accounts & Circulation Ledger Report
+bkashAuthWalletRouter.get('/admin/owners/reconciliation', async (req, res) => {
+  try {
+    const admin = await requireSuperAdminDual(req);
+    if (!admin) {
+      res.status(403).json({ error: 'অননুমোদিত অ্যাক্সেস।' });
+      return;
+    }
+    const ledgers = await db
+      .select()
+      .from(financialLedgers)
+      .where(eq(financialLedgers.ledgerType, 'owner_capital_circulation'))
+      .orderBy(desc(financialLedgers.id))
+      .limit(100);
+
+    const ownerRows = await db
+      .select({
+        uid: users.uid,
+        displayName: users.displayName,
+        companyUserId: users.companyUserId,
+        availablePoints: users.availablePoints,
+      })
+      .from(users)
+      .where(eq(users.hierarchyTier, 'company_ownership'));
+
+    const owners = await Promise.all(
+      ownerRows.map(async (o) => {
+        const card4x4 = await ensureUserHas16DigitCardAndReferral(o.uid, o.companyUserId || undefined);
+        return {
+          uid: o.uid,
+          name: o.displayName,
+          cid: o.companyUserId,
+          cardNumber4x4: card4x4,
+          balancePoints: Number(o.availablePoints || 0),
+        };
+      }),
+    );
+
+    const safeFund = await getSafeMoneyFundState();
+    res.json({
+      ok: true,
+      ledgers,
+      owners,
+      safeMoneyFund: safeFund,
+      totalPlannedPoints: 2000000000,
+      pointsPerOwner: 200000000,
+      totalOwners: 10,
+    });
+  } catch (err) {
+    console.error('GET /api/admin/owners/reconciliation error:', err);
+    res.status(500).json({ error: 'রিকনসিলিয়েশন রিপোর্ট লোড করা যায়নি।' });
+  }
+});
+
+// 19) POST /api/admin/owners/reconcile-circulation — Trigger 10 Owner accounts & circulation setup
+bkashAuthWalletRouter.post('/admin/owners/reconcile-circulation', async (req, res) => {
+  try {
+    const admin = await requireSuperAdminDual(req);
+    if (!admin) {
+      res.status(403).json({ error: 'অননুমোদিত অ্যাক্সেস।' });
+      return;
+    }
+    const report = await reconcile10OwnerAccountsAndCirculation(admin.uid);
+    res.json(report);
+  } catch (err: any) {
+    console.error('POST /api/admin/owners/reconcile-circulation error:', err);
+    res.status(500).json({ error: err?.message || 'রিকনসিলিয়েশন ব্যর্থ হয়েছে।' });
+  }
+});
+
+

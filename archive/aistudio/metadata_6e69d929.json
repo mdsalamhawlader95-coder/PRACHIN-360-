@@ -1,6 +1,0 @@
-{
-  "name": "PRACHIN 360",
-  "description": "Bilingual Bangla and English digital services hub demo featuring 9 service categories, demo balance reveal, QR scanner demo, and video support preview.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

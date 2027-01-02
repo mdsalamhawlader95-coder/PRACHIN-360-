@@ -71074,7 +71074,7 @@ var SERVICE_CATEGORIES = [
 				en: "Hotline",
 				icon: "PhoneCall",
 				action: "chat",
-				desc: "মেসার্স প্রাচীন কেয়ার হটলাইন: 01719397864"
+				desc: "মেসার্স প্রাচীন কেয়ার হটলাইন: "
 			}
 		]
 	},
@@ -75376,7 +75376,7 @@ function ProductDetailModal({ product, allProducts, onClose, onOrderProduct, onS
 	const [err, setErr] = import_react.useState("");
 	const [createdOrder, setCreatedOrder] = import_react.useState(null);
 	const activeImg = activeSlot >= 0 && activeSlot < 4 ? photoSlots[activeSlot] : null;
-	const contactPhone = activeProduct.contactPhone || "01758401861";
+	const contactPhone = activeProduct.contactPhone || "";
 	const whatsappClean = (activeProduct.whatsappNumber || contactPhone).replace(/\D/g, "");
 	const waNumber = whatsappClean.startsWith("88") ? whatsappClean : `88${whatsappClean}`;
 	const savings = Math.max(0, (activeProduct.oldPrice || 0) - activeProduct.price);
@@ -76494,8 +76494,8 @@ var BASE_CATEGORIES = [
 	"বই ও স্টেশনারি",
 	"হার্ডওয়্যার ও সেবা"
 ];
-var SUPPORT_PHONE = "01758401861";
-var SUPPORT_WA = "8801758401861";
+var SUPPORT_PHONE = "";
+var SUPPORT_WA = "";
 function VendorPortalModal({ initialTab = "onboarding", guestId, setVendors, onProductsChanged, onOpenShopPage, onLiveChat, onClose }) {
 	const [tab, setTab] = import_react.useState(initialTab);
 	const [dashTab, setDashTab] = import_react.useState("products");
@@ -78158,8 +78158,6 @@ function MarketplaceView({ products, setProducts, vendors, setVendors, guestId, 
 // src/lib/productTypography.ts
 var BRAND_COMPANY_BN = "মেসার্স প্রাচীন কেয়ার লিমিটেড";
 var BRAND_SPECIALIST_BN = "হাকিম আব্দুস সালাম স্যার";
-var BRAND_HOTLINE = "01719397864";
-var BRAND_WHATSAPP = "01758401861";
 var LANGUAGE_MODE_OPTIONS = [
 	{
 		id: "bn",
@@ -78447,7 +78445,7 @@ function ProductEditModal({ product, onSave, onClose }) {
 	const [dosageMax, setDosageMax] = import_react.useState(product.dosageMax || "");
 	const [whyBuy, setWhyBuy] = import_react.useState(product.whyBuy || "");
 	const [contactName, setContactName] = import_react.useState(product.contactName || "হাকিম আব্দুস সালাম স্যার");
-	const [contactPhone, setContactPhone] = import_react.useState(product.contactPhone || "01758401861");
+	const [contactPhone, setContactPhone] = import_react.useState(product.contactPhone || "");
 	const [imageUrls, setImageUrls] = import_react.useState(Array.isArray(product.imageUrls) && product.imageUrls.length > 0 ? [...product.imageUrls] : [""]);
 	const [imageDescriptions, setImageDescriptions] = import_react.useState(() => {
 		const base = Array.isArray(product.imageDescriptions) ? [...product.imageDescriptions] : [];
@@ -78939,9 +78937,9 @@ function ProductEditModal({ product, onSave, onClose }) {
 										className: "text-[11px] text-slate-600 font-mono",
 										children: [
 											"হটলাইন: ",
-											BRAND_HOTLINE,
+											"",
 											" | কল/হোয়াটসঅ্যাপ: ",
-											BRAND_WHATSAPP
+											""
 										]
 									})
 								]
@@ -79621,7 +79619,7 @@ function ToolsView({ initialTab = "builder", products, setProducts, orders, setO
 	const [bProdId, setBProdId] = import_react.useState(products[0]?.id ?? 0);
 	const [bTpl, setBTpl] = import_react.useState("clean");
 	const [bHead, setBHead] = import_react.useState("স্বাস্থ্যের জন্য সেরা ও প্রাকৃতিক সমাধান");
-	const [bWa, setBWa] = import_react.useState("8801758401861");
+	const [bWa, setBWa] = import_react.useState("");
 	const [copied, setCopied] = import_react.useState(false);
 	const [priceList, setPriceList] = import_react.useState(aiConfig?.priceList ?? "");
 	const [ingredients, setIngredients] = import_react.useState(aiConfig?.ingredients ?? "");
@@ -79669,7 +79667,7 @@ function ToolsView({ initialTab = "builder", products, setProducts, orders, setO
 	const shareUrl = selectedProduct ? `${window.location.origin}/?product=${selectedProduct.slug}` : window.location.origin;
 	const downloadLandingHtml = () => {
 		if (!selectedProduct) return;
-		const waClean = bWa.replace(/\D/g, "") || "8801719397864";
+		const waClean = bWa.replace(/\D/g, "") || "";
 		const html = `<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${selectedProduct.name}</title><link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap" rel="stylesheet"></head><body style="margin:0;background:${tplStyle.bg};color:${tplStyle.fg};font-family:'Hind Siliguri',sans-serif;padding:32px 16px"><div style="max-width:560px;margin:auto;background:rgba(255,255,255,0.06);border:1px solid rgba(0,0,0,0.1);border-radius:20px;padding:28px"><p style="font-size:13px;opacity:.8">${settings.companyName}</p><h1 style="margin:8px 0;font-size:28px">${bHead}</h1><h2 style="color:${tplStyle.ac};margin:12px 0 4px">${selectedProduct.name}</h2><p style="font-size:26px;font-weight:700;margin:0 0 12px">৳${selectedProduct.price}</p><p style="opacity:.9;line-height:1.6">${selectedProduct.details || selectedProduct.shortDesc}</p><form onsubmit="event.preventDefault();var f=this;var m='অর্ডার: ${selectedProduct.name}%0Aনাম: '+encodeURIComponent(f.n.value)+'%0Aফোন: '+encodeURIComponent(f.ph.value)+'%0Aঠিকানা: '+encodeURIComponent(f.a.value);window.open('https://wa.me/${waClean}?text='+m)" style="display:grid;gap:10px;margin-top:20px"><input name="n" required placeholder="আপনার নাম" style="padding:12px;border-radius:10px;border:1px solid #cbd5e1"><input name="ph" required placeholder="মোবাইল নম্বর" style="padding:12px;border-radius:10px;border:1px solid #cbd5e1"><input name="a" required placeholder="সম্পূর্ণ ঠিকানা" style="padding:12px;border-radius:10px;border:1px solid #cbd5e1"><button style="padding:14px;border:0;border-radius:12px;background:${tplStyle.ac};color:#fff;font-weight:700;font-size:16px;cursor:pointer">অর্ডার কনফার্ম করুন</button></form></div></body></html>`;
 		const a = document.createElement("a");
 		a.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
@@ -80415,7 +80413,6 @@ function ToolsView({ initialTab = "builder", products, setProducts, orders, setO
 	});
 }
 // src/data/supplements.ts
-var SPECIALIST_CONTACT_PHONE = "01758401861";
 var SUPPLEMENT_CAUTION = "গুরুত্বপূর্ণ সতর্কতা: যেকোনো ফুড সাপ্লিমেন্টের প্রাথমিক ও সর্বোচ্চ ডোজ ব্যক্তিবিশেষে ভিন্ন হতে পারে। অবশ্যই রেজিস্টার্ড চিকিৎসকের পরামর্শ অনুযায়ী গ্রহণ করুন।";
 var RAW_SUPPLEMENTS = [
 	[
@@ -81622,7 +81619,7 @@ function SupplementCard({ product, langOverride, onOrderProduct, onLiveChat, onI
 	const activeDesc = descriptions[angleIdx] || descriptions[0] || defaultDescriptions[0];
 	const externalLinks = getProductLinks(product);
 	const contactName = product.contactName || "হাকিম আব্দুস সালাম স্যার";
-	const contactPhone = product.contactPhone || "01758401861";
+	const contactPhone = product.contactPhone || "";
 	const telHref = `tel:${contactPhone.replace(/[^0-9+]/g, "")}`;
 	const toneClass = TONE_BG[product.accentTone] || TONE_BG.emerald;
 	return /* @__PURE__ */ import_jsx_runtime.jsxs("article", {
@@ -81945,7 +81942,7 @@ function SupplementCard({ product, langOverride, onOrderProduct, onLiveChat, onI
 							children: BRAND_COMPANY_BN
 						}), /* @__PURE__ */ import_jsx_runtime.jsxs("span", {
 							className: "font-mono whitespace-nowrap shrink-0",
-							children: ["হটলাইন: ", BRAND_HOTLINE]
+							children: ["হটলাইন: ", ""]
 						})]
 					})]
 				}),
@@ -81999,7 +81996,6 @@ function SupplementsView({ products, onBack, onOrderProduct, onLiveChat, onOpenA
 		formFilter
 	]);
 	const visibleItems = filtered.slice(0, visibleCount);
-	const telHref = `tel:${BRAND_WHATSAPP}`;
 	return /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 		className: "space-y-5",
 		children: [
@@ -82044,20 +82040,20 @@ function SupplementsView({ products, onBack, onOrderProduct, onLiveChat, onOpenA
 							className: "text-[11px] font-mono text-teal-100/90",
 							children: [
 								"হটলাইন: ",
-								BRAND_HOTLINE,
+								"",
 								" · হোয়াটসঅ্যাপ: ",
-								BRAND_WHATSAPP
+								""
 							]
 						}),
 						/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 							className: "flex flex-wrap gap-2 pt-1",
 							children: [/* @__PURE__ */ import_jsx_runtime.jsxs("a", {
-								href: telHref,
+								href: `tel:`,
 								className: "flex-1 py-2 px-3 rounded-xl bg-[#F2D874] hover:bg-[#E7C856] text-[#2A1B02] text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap",
 								children: [
 									/* @__PURE__ */ import_jsx_runtime.jsx(PhoneCall, { className: "w-3.5 h-3.5" }),
 									" ",
-									BRAND_WHATSAPP
+									""
 								]
 							}), /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
 								type: "button",
@@ -82198,36 +82194,35 @@ var KIT_TITLE_EN = "Prachin 360 Entrepreneur Kit";
 var KIT_TAGLINE = "টাকা নয়, সেবাই আমাদের প্রধান লক্ষ্য";
 var KIT_COMPANY_NAME = "প্রাচীন কেয়ার ৩৬০ (Prachin Care 360)";
 var KIT_OPERATOR = "হাকিম কবিরাজ আব্দুস সালাম";
-var KIT_PAYMENT_NUMBER = "01758401861";
 var KIT_PAYMENT_METHODS = [
 	{
 		id: "বিকাশ (bKash)",
 		label: "বিকাশ (bKash)",
-		detail: "01758401861 (Send Money / Payment)",
+		detail: " (Send Money / Payment)",
 		tone: "border-pink-200 bg-pink-50/60 text-pink-950"
 	},
 	{
 		id: "নগদ (Nagad)",
 		label: "নগদ (Nagad)",
-		detail: "01758401861",
+		detail: "",
 		tone: "border-orange-200 bg-orange-50/60 text-orange-950"
 	},
 	{
 		id: "রকেট (Rocket)",
 		label: "রকেট (Rocket)",
-		detail: "01758401861",
+		detail: "",
 		tone: "border-purple-200 bg-purple-50/60 text-purple-950"
 	},
 	{
 		id: "উপায় (Upay)",
 		label: "উপায় (Upay)",
-		detail: "01758401861",
+		detail: "",
 		tone: "border-amber-200 bg-amber-50/60 text-amber-950"
 	},
 	{
 		id: "ব্যাংক অ্যাকাউন্ট ট্রান্সফার",
 		label: "ব্যাংক অ্যাকাউন্ট ট্রান্সফার",
-		detail: "অ্যাকাউন্টের নাম: প্রাচীন কেয়ার ৩৬০ | যোগাযোগ: 01758401861",
+		detail: "অ্যাকাউন্টের নাম: প্রাচীন কেয়ার ৩৬০ | যোগাযোগ: ",
 		tone: "border-teal-200 bg-teal-50/60 text-teal-950"
 	}
 ];
@@ -83315,7 +83310,7 @@ function OrderModal({ product, allProducts, onLiveChat, onSubmit, onClose }) {
 	const [err, setErr] = import_react.useState("");
 	const [order, setOrder] = import_react.useState(null);
 	const total = activeProduct.price * quantity;
-	const contactPhone = activeProduct.contactPhone || "01758401861";
+	const contactPhone = activeProduct.contactPhone || "";
 	const handleSubmit = async (e) => {
 		e.preventDefault();
 		setErr("");
@@ -83887,7 +83882,7 @@ function HealthModal({ title, onBookInChat, onClose, chatEnabled = true }) {
 			children: [
 				/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 					className: "flex items-center gap-3 p-3.5 bg-rose-50 rounded-xl text-rose-900 text-sm",
-					children: [/* @__PURE__ */ import_jsx_runtime.jsx(Stethoscope, { className: "w-5 h-5 shrink-0" }), /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: chatEnabled ? "ইউনানী, আয়ুর্বেদিক, হোমিও ও এলোপ্যাথি চিকিৎসকের সাথে সরাসরি চ্যাটে সিরিয়াল বুক করুন।" : "লাইভ চ্যাট বর্তমানে রক্ষণাবেক্ষণ/প্রাইভেট অবস্থায় রয়েছে। ডাক্তার সিরিয়ালের জন্য নিচের হটলাইনে কল করুন।" })]
+					children: [/* @__PURE__ */ import_jsx_runtime.jsx(Stethoscope, { className: "w-5 h-5 shrink-0" }), /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: chatEnabled ? "ইউনানী, আয়ুর্বেদিক, হোমিও ও এলোপ্যাথি চিকিৎসকের সাথে সরাসরি চ্যাটে সিরিয়াল বুক করুন।" : "লাইভ চ্যাট বর্তমানে রক্ষণাবেক্ষণ/প্রাইভেট অবস্থায় রয়েছে।" })]
 				}),
 				/* @__PURE__ */ import_jsx_runtime.jsxs("select", {
 					value: dept,
@@ -83953,11 +83948,11 @@ function HealthModal({ title, onBookInChat, onClose, chatEnabled = true }) {
 						children: [
 							/* @__PURE__ */ import_jsx_runtime.jsx("p", {
 								className: "font-bold",
-								children: "সরাসরি সিরিয়াল হটলাইন"
+								children: "যোগাযোগের নম্বর"
 							}),
 							/* @__PURE__ */ import_jsx_runtime.jsx("p", {
-								className: "font-mono font-semibold text-sm",
-								children: "01719397864 / 01758401861"
+								className: "text-slate-700 font-medium",
+								children: "বর্তমানে কোনো নম্বর যুক্ত নেই।"
 							}),
 							/* @__PURE__ */ import_jsx_runtime.jsx("p", { children: "প্রয়োজনে আমাদের এআই সহায়ক বা বাজার সেকশন ব্যবহার করতে পারেন।" })
 						]
@@ -84054,7 +84049,7 @@ function EntrepreneurKitView({ onBack, onLiveChat, onSubmitOrder }) {
 	const catMap = import_react.useMemo(() => new Map(KIT_CATEGORIES.map((c) => [c.id, c])), []);
 	const visibleServices = filteredServices.slice(0, visibleCount);
 	const copyPaymentNumber = () => {
-		navigator.clipboard?.writeText(KIT_PAYMENT_NUMBER);
+		navigator.clipboard?.writeText("");
 		setCopiedNum(true);
 		setTimeout(() => setCopiedNum(false), 1800);
 	};
@@ -84139,7 +84134,7 @@ function EntrepreneurKitView({ onBack, onLiveChat, onSubmitOrder }) {
 						}),
 						/* @__PURE__ */ import_jsx_runtime.jsx("div", {
 							className: "text-2xl sm:text-3xl font-bold font-mono tracking-wider text-[#F2D874]",
-							children: KIT_PAYMENT_NUMBER
+							children: ""
 						}),
 						/* @__PURE__ */ import_jsx_runtime.jsxs("p", {
 							className: "text-[11px] text-rose-100/90 leading-relaxed",
@@ -84157,7 +84152,7 @@ function EntrepreneurKitView({ onBack, onLiveChat, onSubmitOrder }) {
 								className: "py-2.5 px-3 rounded-xl bg-[#0F766E] hover:bg-[#0D5C56] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors",
 								children: [/* @__PURE__ */ import_jsx_runtime.jsx(MessageCircle, { className: "w-3.5 h-3.5" }), " লাইভ চ্যাট"]
 							}), /* @__PURE__ */ import_jsx_runtime.jsxs("a", {
-								href: `tel:${KIT_PAYMENT_NUMBER}`,
+								href: `tel:`,
 								className: "py-2.5 px-3 rounded-xl bg-[#F2D874] hover:bg-[#E7C856] text-[#2A1B02] text-xs font-bold flex items-center justify-center gap-1.5 transition-colors",
 								children: [/* @__PURE__ */ import_jsx_runtime.jsx(PhoneCall, { className: "w-3.5 h-3.5" }), " সরাসরি কল"]
 							})]
@@ -84227,7 +84222,7 @@ function EntrepreneurKitView({ onBack, onLiveChat, onSubmitOrder }) {
 									children: [
 										/* @__PURE__ */ import_jsx_runtime.jsx(CreditCard, { className: "w-3.5 h-3.5" }),
 										" এখনই পেমেন্ট করুন: ",
-										KIT_PAYMENT_NUMBER
+										""
 									]
 								})
 							})]
@@ -84373,7 +84368,7 @@ function EntrepreneurKitView({ onBack, onLiveChat, onSubmitOrder }) {
 									children: [
 										/* @__PURE__ */ import_jsx_runtime.jsx(CreditCard, { className: "w-3.5 h-3.5" }),
 										" পেমেন্ট করুন: ",
-										KIT_PAYMENT_NUMBER
+										""
 									]
 								}), /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
 									type: "button",
@@ -84414,7 +84409,7 @@ function EntrepreneurKitView({ onBack, onLiveChat, onSubmitOrder }) {
 						" · পরিচালনায়: ",
 						KIT_OPERATOR,
 						" · পেমেন্ট ও কল: ",
-						KIT_PAYMENT_NUMBER
+						""
 					]
 				})] }), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 					className: "flex flex-wrap gap-2",
@@ -84424,12 +84419,12 @@ function EntrepreneurKitView({ onBack, onLiveChat, onSubmitOrder }) {
 						className: "px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D5C56] text-white text-xs font-bold flex items-center gap-1.5",
 						children: [/* @__PURE__ */ import_jsx_runtime.jsx(MessageCircle, { className: "w-3.5 h-3.5" }), " লাইভ চ্যাট"]
 					}), /* @__PURE__ */ import_jsx_runtime.jsxs("a", {
-						href: `tel:${KIT_PAYMENT_NUMBER}`,
+						href: `tel:`,
 						className: "px-4 py-2 rounded-xl bg-[#F2D874] hover:bg-[#E7C856] text-[#2A1B02] text-xs font-bold flex items-center gap-1.5",
 						children: [
 							/* @__PURE__ */ import_jsx_runtime.jsx(PhoneCall, { className: "w-3.5 h-3.5" }),
 							" কল: ",
-							KIT_PAYMENT_NUMBER
+							""
 						]
 					})]
 				})]
@@ -84461,7 +84456,7 @@ function EntrepreneurKitView({ onBack, onLiveChat, onSubmitOrder }) {
 							className: "bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-950 space-y-1",
 							children: [/* @__PURE__ */ import_jsx_runtime.jsxs("p", {
 								className: "font-bold",
-								children: ["একক পেমেন্ট ও যোগাযোগ নম্বর: ", "01758401861"]
+								children: ["একক পেমেন্ট ও যোগাযোগ নম্বর: ", ""]
 							}), /* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: [
 								"বিকাশ / নগদ / রকেট / উপায় / ব্যাংক ট্রান্সফার (",
 								"প্রাচীন কেয়ার ৩৬০ (Prachin Care 360)".split(" (")[0],
@@ -84490,12 +84485,12 @@ function EntrepreneurKitView({ onBack, onLiveChat, onSubmitOrder }) {
 								className: "py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#0D5C56] text-white text-xs font-bold flex items-center justify-center gap-1",
 								children: [/* @__PURE__ */ import_jsx_runtime.jsx(MessageCircle, { className: "w-3.5 h-3.5" }), " লাইভ চ্যাট করুন"]
 							}), /* @__PURE__ */ import_jsx_runtime.jsxs("a", {
-								href: `tel:01758401861`,
+								href: `tel:`,
 								className: "py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-bold flex items-center justify-center gap-1",
 								children: [
 									/* @__PURE__ */ import_jsx_runtime.jsx(PhoneCall, { className: "w-3.5 h-3.5 text-[#8E1B31]" }),
 									" কল: ",
-									"01758401861"
+									""
 								]
 							})]
 						})
@@ -84525,7 +84520,7 @@ function KitPaymentModal({ initialItem, allItems, onSubmitOrder, onLiveChat, onC
 	const [err, setErr] = import_react.useState("");
 	const [order, setOrder] = import_react.useState(null);
 	const handleCopy = () => {
-		navigator.clipboard?.writeText(KIT_PAYMENT_NUMBER);
+		navigator.clipboard?.writeText("");
 		setCopied(true);
 		setTimeout(() => setCopied(false), 1600);
 	};
@@ -84538,7 +84533,7 @@ function KitPaymentModal({ initialItem, allItems, onSubmitOrder, onLiveChat, onC
 		}
 		setSaving(true);
 		try {
-			const note = trxId.trim() ? `উদ্যোক্তা কিট | TrxID: ${trxId.trim()} | পেমেন্ট নম্বর: ${KIT_PAYMENT_NUMBER}` : `উদ্যোক্তা কিট | পেমেন্ট নম্বর: ${KIT_PAYMENT_NUMBER} (TrxID পরে নিশ্চিত করবে)`;
+			const note = trxId.trim() ? `উদ্যোক্তা কিট | TrxID: ${trxId.trim()} | পেমেন্ট নম্বর: ` : `উদ্যোক্তা কিট | পেমেন্ট নম্বর:  (TrxID পরে নিশ্চিত করবে)`;
 			const created = await onSubmitOrder({
 				productId: 0,
 				productName: `উদ্যোক্তা কিট - ${selectedItem.label}`,
@@ -84549,7 +84544,7 @@ function KitPaymentModal({ initialItem, allItems, onSubmitOrder, onLiveChat, onC
 				customerAge: "",
 				customerAddress: customerAddress.trim(),
 				issueNote: note,
-				paymentMethod: `${paymentMethod} (${KIT_PAYMENT_NUMBER})`
+				paymentMethod: `${paymentMethod} ()`
 			});
 			if (created) setOrder(created);
 		} catch (error) {
@@ -84560,7 +84555,7 @@ function KitPaymentModal({ initialItem, allItems, onSubmitOrder, onLiveChat, onC
 	};
 	return /* @__PURE__ */ import_jsx_runtime.jsx(ModalFrame, {
 		title: "সার্বজনীন পেমেন্ট ও অর্ডার ফর্ম",
-		subtitle: `${KIT_COMPANY_NAME} · নম্বর: ${KIT_PAYMENT_NUMBER}`,
+		subtitle: `${KIT_COMPANY_NAME} · নম্বর: `,
 		onClose,
 		children: order ? /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 			className: "text-center py-4 space-y-4",
@@ -84652,7 +84647,7 @@ function KitPaymentModal({ initialItem, allItems, onSubmitOrder, onLiveChat, onC
 							children: "বিকাশ / নগদ / রকেট / উপায় / ব্যাংক নম্বর"
 						}), /* @__PURE__ */ import_jsx_runtime.jsx("p", {
 							className: "text-lg font-bold font-mono text-[#F2D874]",
-							children: KIT_PAYMENT_NUMBER
+							children: ""
 						})]
 					}), /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
 						type: "button",
@@ -84728,7 +84723,7 @@ function KitPaymentModal({ initialItem, allItems, onSubmitOrder, onLiveChat, onC
 						className: "block text-xs font-semibold text-slate-700",
 						children: [
 							"পেমেন্ট মাধ্যম নির্বাচন করুন (সবগুলো নম্বর একটাই: ",
-							KIT_PAYMENT_NUMBER,
+							"",
 							")"
 						]
 					}), /* @__PURE__ */ import_jsx_runtime.jsx("div", {
@@ -84788,12 +84783,12 @@ function KitPaymentModal({ initialItem, allItems, onSubmitOrder, onLiveChat, onC
 						className: "py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D5C56] text-white text-xs font-bold flex items-center justify-center gap-1",
 						children: [/* @__PURE__ */ import_jsx_runtime.jsx(MessageCircle, { className: "w-3.5 h-3.5" }), " ডাইরেক্ট লাইভ চ্যাট"]
 					}), /* @__PURE__ */ import_jsx_runtime.jsxs("a", {
-						href: `tel:${KIT_PAYMENT_NUMBER}`,
+						href: `tel:`,
 						className: "py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-bold flex items-center justify-center gap-1",
 						children: [
 							/* @__PURE__ */ import_jsx_runtime.jsx(PhoneCall, { className: "w-3.5 h-3.5 text-[#8E1B31]" }),
 							" কল: ",
-							KIT_PAYMENT_NUMBER
+							""
 						]
 					})]
 				}),
@@ -85025,7 +85020,7 @@ function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }) {
 					speech_rate: PRACHIN_VOICE_CONFIG.rate
 				})
 			})).json();
-			const replyText = data.reply_text || data.error || `আপনার বার্তাটি গ্রহণ করা হয়েছে। জরুরি প্রয়োজনে কল করুন: 01758401861।`;
+			const replyText = data.reply_text || data.error || `আপনার বার্তাটি গ্রহণ করা হয়েছে। জরুরি প্রয়োজনে কল করুন: ।`;
 			setMessages((prev) => [...prev, {
 				id: data.message?.id || `bot_${Date.now()}`,
 				role: data.style_tag === "LIVE_HUMAN_AGENT" ? "human_agent" : "bot",
@@ -85035,7 +85030,7 @@ function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }) {
 			}]);
 			if (ttsEnabled) voiceCtrlRef.current?.speakText(replyText);
 		} catch {
-			const errReply = `সংযোগ ত্রুটি। সরাসরি কল করুন: ${SPECIALIST_CONTACT_PHONE}।`;
+			const errReply = `সংযোগ ত্রুটি। সরাসরি কল করুন: ।`;
 			setMessages((prev) => [...prev, {
 				id: `err_${Date.now()}`,
 				role: "bot",
@@ -85512,12 +85507,12 @@ function FloatingAiAgent({ onOpenSupplements, onOpenEntrepreneurKit }) {
 								children: [/* @__PURE__ */ import_jsx_runtime.jsx(Briefcase, { className: "w-3.5 h-3.5" }), " কিট"]
 							})]
 						}), /* @__PURE__ */ import_jsx_runtime.jsxs("a", {
-							href: `tel:01758401861`,
+							href: `tel:`,
 							className: "inline-flex items-center gap-1 font-bold text-[#1B0B3B] font-mono hover:underline",
 							children: [
 								/* @__PURE__ */ import_jsx_runtime.jsx(PhoneCall, { className: "w-3.5 h-3.5 text-[#F0149B]" }),
 								" ",
-								"01758401861"
+								""
 							]
 						})]
 					}),
@@ -91869,7 +91864,7 @@ function CustomerCatalogView({ onLiveChat }) {
 										children: [/* @__PURE__ */ import_jsx_runtime.jsx(MessageCircle, { className: "w-4 h-4" }), " লাইভ চ্যাট"]
 									}),
 									/* @__PURE__ */ import_jsx_runtime.jsxs("a", {
-										href: `tel:${selectedService.providerPhone || "01719397864"}`,
+										href: `tel:${selectedService.providerPhone || ""}`,
 										className: "px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5",
 										children: [/* @__PURE__ */ import_jsx_runtime.jsx(PhoneCall, { className: "w-4 h-4" }), " কল করুন"]
 									})
@@ -93008,6 +93003,630 @@ function trLabel(bn, lang) {
 	if (lang === "hi") return hit[1];
 	return hit[2];
 }
+// src/components/PrachinWhatsAppCardLock.tsx
+function formatCard4x4Input(raw) {
+	const parts = String(raw || "").replace(/\D/g, "").slice(0, 16).match(/.{1,4}/g);
+	return parts ? parts.join("-") : "";
+}
+function PrachinWhatsAppCardLock({ themeColor = "#0b4da2", accentHex = "#0b4da2", gateToken = "", children }) {
+	const [loading, setLoading] = import_react.useState(true);
+	const [unlocked, setUnlocked] = import_react.useState(false);
+	const [eligible, setEligible] = import_react.useState(true);
+	const [cardHintMasked, setCardHintMasked] = import_react.useState(null);
+	const [cardInput, setCardInput] = import_react.useState("");
+	const [busy, setBusy] = import_react.useState(false);
+	const [error, setError] = import_react.useState("");
+	const [info, setInfo] = import_react.useState("");
+	const buildHeaders = (extra) => {
+		const token = gateToken || getSavedGateToken();
+		const h = { ...extra || {} };
+		if (token) {
+			h["x-gate-token"] = token;
+			h["x-device-id"] = getClientDeviceId();
+		}
+		return h;
+	};
+	const fetchStatus = async () => {
+		setLoading(true);
+		setError("");
+		try {
+			const res = await optionalAuthFetch("/api/whatsapp/lock-status", { headers: buildHeaders() });
+			if (!res.ok) {
+				setUnlocked(false);
+				setLoading(false);
+				return;
+			}
+			const data = await res.json();
+			setUnlocked(Boolean(data.unlocked));
+			setEligible(Boolean(data.eligible));
+			setCardHintMasked(data.cardHintMasked ? String(data.cardHintMasked) : null);
+		} catch {
+			setUnlocked(false);
+		} finally {
+			setLoading(false);
+		}
+	};
+	import_react.useEffect(() => {
+		fetchStatus();
+	}, [gateToken]);
+	const handleUnlock = async (e) => {
+		e.preventDefault();
+		setError("");
+		setInfo("");
+		const digits = cardInput.replace(/\D/g, "");
+		if (digits.length !== 16) {
+			setError("সঠিক ১৬-ডিজিট কার্ড নম্বরটি সম্পূর্ণ লিখুন।");
+			return;
+		}
+		setBusy(true);
+		try {
+			const res = await optionalAuthFetch("/api/whatsapp/unlock", {
+				method: "POST",
+				headers: buildHeaders({ "Content-Type": "application/json" }),
+				body: JSON.stringify({ cardNumber: digits })
+			});
+			const data = await res.json();
+			if (!res.ok || !data.unlocked) {
+				setError(data?.error || "কার্ড নম্বরটি সঠিক নয়।");
+				return;
+			}
+			setUnlocked(true);
+			setCardInput("");
+			setCardHintMasked(data.cardHintMasked || cardHintMasked);
+			setInfo("কার্ড যাচাই সফল হয়েছে।");
+		} catch {
+			setError("সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে।");
+		} finally {
+			setBusy(false);
+		}
+	};
+	const handleLock = async () => {
+		setBusy(true);
+		setError("");
+		setInfo("");
+		try {
+			await optionalAuthFetch("/api/whatsapp/lock", {
+				method: "POST",
+				headers: buildHeaders()
+			});
+			setUnlocked(false);
+			setCardInput("");
+		} finally {
+			setBusy(false);
+		}
+	};
+	if (loading) return /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+		className: "max-w-md mx-auto my-8 p-6 bg-white rounded-3xl border border-slate-200 text-center space-y-2 shadow-xs",
+		children: [/* @__PURE__ */ import_jsx_runtime.jsx(Lock, {
+			className: "w-7 h-7 mx-auto animate-pulse",
+			style: { color: accentHex }
+		}), /* @__PURE__ */ import_jsx_runtime.jsx("p", {
+			className: "text-xs font-bold text-slate-600",
+			children: "নিরাপত্তা যাচাই হচ্ছে..."
+		})]
+	});
+	if (!unlocked) return /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+		className: "max-w-md mx-auto my-6 px-4",
+		children: /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+			className: "bg-white rounded-3xl border border-slate-200 shadow-lg overflow-hidden",
+			children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+				className: "px-5 py-6 text-white text-center space-y-2",
+				style: { background: themeColor },
+				children: [
+					/* @__PURE__ */ import_jsx_runtime.jsx("img", {
+						src: "/assets/prachin-logo-192.png",
+						alt: "Prachin 360 Logo",
+						className: "w-14 h-14 rounded-2xl mx-auto object-cover border-2 border-white/80 bg-[#0b1220]"
+					}),
+					/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+						className: "inline-flex items-center gap-1.5 text-sm font-extrabold",
+						children: [/* @__PURE__ */ import_jsx_runtime.jsx(Lock, { className: "w-4 h-4" }), "প্রাচীন হোয়াটসঅ্যাপ লক করা আছে"]
+					}),
+					/* @__PURE__ */ import_jsx_runtime.jsx("p", {
+						className: "text-xs text-white/90",
+						children: "চালু করতে আপনার ১৬-ডিজিট কার্ড নম্বরটি দিন।"
+					})
+				]
+			}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+				className: "p-5 space-y-4",
+				children: [
+					cardHintMasked && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+						className: "rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-700 flex items-center justify-between",
+						children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+							className: "font-semibold",
+							children: "নির্ধারিত কার্ড:"
+						}), /* @__PURE__ */ import_jsx_runtime.jsx("span", {
+							className: "font-mono font-bold tracking-wider",
+							children: cardHintMasked
+						})]
+					}),
+					!eligible && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+						className: "rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs font-semibold text-amber-950",
+						children: "নতুন অ্যাকাউন্ট সম্পূর্ণ ও কার্ড ইস্যু না হওয়া পর্যন্ত প্রাচীন হোয়াটসঅ্যাপ চালু হবে না।"
+					}),
+					error && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+						className: "rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-semibold text-rose-800",
+						children: error
+					}),
+					/* @__PURE__ */ import_jsx_runtime.jsxs("form", {
+						onSubmit: (e) => void handleUnlock(e),
+						className: "space-y-3.5",
+						children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("label", {
+							className: "block text-xs font-bold text-slate-700 mb-1",
+							children: "১৬-ডিজিট কার্ড নম্বর"
+						}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+							className: "relative flex items-center",
+							children: [/* @__PURE__ */ import_jsx_runtime.jsx(CreditCard, { className: "w-4 h-4 text-slate-400 absolute left-3.5" }), /* @__PURE__ */ import_jsx_runtime.jsx("input", {
+								type: "text",
+								inputMode: "numeric",
+								autoComplete: "off",
+								value: cardInput,
+								onChange: (e) => setCardInput(formatCard4x4Input(e.target.value)),
+								placeholder: "XXXX-XXXX-XXXX-XXXX",
+								className: "w-full pl-10 pr-3.5 py-3 rounded-xl border border-slate-300 text-sm font-mono font-bold tracking-wider focus:outline-none focus:ring-2",
+								required: true
+							})]
+						})] }), /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+							type: "submit",
+							disabled: busy || !eligible,
+							className: "w-full py-3 rounded-xl text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-xs hover:opacity-95 disabled:opacity-55",
+							style: { background: themeColor },
+							children: [/* @__PURE__ */ import_jsx_runtime.jsx(ShieldCheck, { className: "w-4 h-4" }), /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: busy ? "যাচাই হচ্ছে..." : "কার্ড যাচাই করে আনলক করুন" })]
+						})]
+					}),
+					/* @__PURE__ */ import_jsx_runtime.jsx("p", {
+						className: "text-[11px] text-slate-500 text-center",
+						children: "কার্ড নম্বর যাচাই ছাড়া প্রাচীন হোয়াটসঅ্যাপ খোলা যাবে না। আপনার আনলক রেকর্ড সংরক্ষিত থাকে।"
+					})
+				]
+			})]
+		})
+	});
+	return /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+		className: "space-y-2.5",
+		children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+			className: "max-w-6xl mx-auto px-3 sm:px-5 pt-2",
+			children: /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+				className: "rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 flex items-center justify-between gap-2 text-xs",
+				children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+					className: "flex items-center gap-1.5 text-emerald-900 font-bold min-w-0",
+					children: [/* @__PURE__ */ import_jsx_runtime.jsx(CircleCheck, { className: "w-4 h-4 text-emerald-600 shrink-0" }), /* @__PURE__ */ import_jsx_runtime.jsxs("span", {
+						className: "truncate",
+						children: ["কার্ড যাচাইকৃত · প্রাচীন হোয়াটসঅ্যাপ সক্রিয়", info ? ` (${info})` : ""]
+					})]
+				}), /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+					type: "button",
+					disabled: busy,
+					onClick: () => void handleLock(),
+					className: "px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-emerald-900 font-bold inline-flex items-center gap-1 shrink-0 hover:bg-emerald-100",
+					children: [/* @__PURE__ */ import_jsx_runtime.jsx(Lock, { className: "w-3 h-3" }), " লক করুন"]
+				})]
+			})
+		}), children]
+	});
+}
+// src/components/CustomerDpsDashboard.tsx
+function CustomerDpsDashboard({ themeColor = "#0b7a4b", gateToken = "", walletBalance, onRefreshWallet, onBack }) {
+	const [dps, setDps] = import_react.useState(null);
+	const [safeFundBalance, setSafeFundBalance] = import_react.useState(0);
+	const [loading, setLoading] = import_react.useState(true);
+	const [submitting, setSubmitting] = import_react.useState(false);
+	const [depositAmount, setDepositAmount] = import_react.useState(500);
+	const [customAmount, setCustomAmount] = import_react.useState("");
+	const [message, setMessage] = import_react.useState("");
+	const [error, setError] = import_react.useState("");
+	const activeAmount = customAmount ? Number(customAmount) || 0 : depositAmount;
+	const safeMoneyFee = Math.max(4, Math.ceil(Math.max(10, activeAmount) / 1e3 * 4));
+	const totalDebit = activeAmount + safeMoneyFee;
+	const fetchDpsData = async () => {
+		setLoading(true);
+		setError("");
+		try {
+			const headers = {};
+			if (gateToken) {
+				headers["x-gate-token"] = gateToken;
+				headers["x-device-id"] = getClientDeviceId();
+			}
+			const res = await optionalAuthFetch("/api/dps/my-account", { headers });
+			const data = await res.json();
+			if (!res.ok || !data.ok) {
+				setError(data?.error || "ডিপিএস তথ্য লোড করা যায়নি।");
+				return;
+			}
+			setDps(data.dps);
+			if (typeof data.safeMoneyFundBalance === "number") setSafeFundBalance(data.safeMoneyFundBalance);
+			if (data.dps?.monthlyInstallment) setDepositAmount(data.dps.monthlyInstallment);
+		} catch {
+			setError("সার্ভারে সংযোগ ব্যর্থ হয়েছে।");
+		} finally {
+			setLoading(false);
+		}
+	};
+	import_react.useEffect(() => {
+		fetchDpsData();
+	}, []);
+	const handleDeposit = async () => {
+		if (activeAmount < 100) {
+			setError("সর্বনিম্ন কিস্তি জমা ১০০ টাকা।");
+			return;
+		}
+		if (walletBalance < totalDebit) {
+			setError(`পর্যাপ্ত ব্যালেন্স নেই। মোট প্রয়োজন ৳${totalDebit} (সেফ মানি ফি ৳${safeMoneyFee} সহ), বর্তমান ব্যালেন্স ৳${walletBalance}।`);
+			return;
+		}
+		setSubmitting(true);
+		setError("");
+		setMessage("");
+		try {
+			const headers = { "Content-Type": "application/json" };
+			if (gateToken) {
+				headers["x-gate-token"] = gateToken;
+				headers["x-device-id"] = getClientDeviceId();
+			}
+			const res = await optionalAuthFetch("/api/dps/deposit", {
+				method: "POST",
+				headers,
+				body: JSON.stringify({ amount: activeAmount })
+			});
+			const data = await res.json();
+			if (!res.ok || !data.ok) {
+				setError(data?.error || "কিস্তি জমা প্রক্রিয়া সম্পন্ন করা যায়নি।");
+				return;
+			}
+			setDps(data.dps);
+			setMessage(`অভিনন্দন! ডিপিএস কিস্তি ৳${activeAmount} সফলভাবে জমা হয়েছে (সেফ মানি ফি ৳${data.safeMoneyFee} সহ)।`);
+			setCustomAmount("");
+			onRefreshWallet?.();
+		} catch {
+			setError("সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে।");
+		} finally {
+			setSubmitting(false);
+		}
+	};
+	return /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+		className: "min-h-screen bg-slate-50 text-slate-900 pb-12",
+		children: [/* @__PURE__ */ import_jsx_runtime.jsx("header", {
+			className: "text-white px-4 py-4 sm:px-6 shadow-md sticky top-0 z-30",
+			style: { background: themeColor },
+			children: /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+				className: "max-w-4xl mx-auto flex items-center justify-between",
+				children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+					className: "flex items-center gap-3",
+					children: [/* @__PURE__ */ import_jsx_runtime.jsx("button", {
+						type: "button",
+						onClick: onBack,
+						className: "p-2 -ml-2 rounded-full hover:bg-white/15 transition-colors active:scale-95 text-white",
+						"aria-label": "ফিরে যান",
+						children: /* @__PURE__ */ import_jsx_runtime.jsx(ArrowLeft, { className: "w-5 h-5" })
+					}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("h1", {
+						className: "text-base sm:text-lg font-bold flex items-center gap-2",
+						children: [/* @__PURE__ */ import_jsx_runtime.jsx(ShieldCheck, { className: "w-5 h-5 text-emerald-200" }), "ডিপিএস ও মৃত্যু বীমা পোর্টাল"]
+					}), /* @__PURE__ */ import_jsx_runtime.jsx("p", {
+						className: "text-[11px] sm:text-xs text-white/80",
+						children: "বাধ্যতামূলক ডিপিএস এবং পারিবারিক ঋণ মওকুফ বীমা"
+					})] })]
+				}), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
+					type: "button",
+					onClick: fetchDpsData,
+					disabled: loading,
+					className: "p-2 rounded-full hover:bg-white/15 transition-transform active:rotate-180 text-white",
+					title: "রিফ্রেশ করুন",
+					children: /* @__PURE__ */ import_jsx_runtime.jsx(RefreshCw, { className: `w-4 h-4 ${loading ? "animate-spin" : ""}` })
+				})]
+			})
+		}), /* @__PURE__ */ import_jsx_runtime.jsxs("main", {
+			className: "max-w-4xl mx-auto px-4 sm:px-6 mt-6 space-y-6",
+			children: [
+				error && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+					className: "bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl p-4 text-xs sm:text-sm flex items-start gap-3 shadow-xs",
+					children: [/* @__PURE__ */ import_jsx_runtime.jsx(CircleAlert, { className: "w-5 h-5 text-rose-600 shrink-0 mt-0.5" }), /* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [
+						/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+							className: "font-bold",
+							children: "সতর্কবার্তা:"
+						}),
+						" ",
+						error
+					] })]
+				}),
+				message && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+					className: "bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl p-4 text-xs sm:text-sm flex items-start gap-3 shadow-xs",
+					children: [/* @__PURE__ */ import_jsx_runtime.jsx(CircleCheck, { className: "w-5 h-5 text-emerald-600 shrink-0 mt-0.5" }), /* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [
+						/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+							className: "font-bold",
+							children: "সফল:"
+						}),
+						" ",
+						message
+					] })]
+				}),
+				loading && !dps ? /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+					className: "bg-white rounded-3xl p-10 border border-slate-200 text-center shadow-xs",
+					children: [/* @__PURE__ */ import_jsx_runtime.jsx(RefreshCw, { className: "w-8 h-8 text-slate-400 animate-spin mx-auto mb-3" }), /* @__PURE__ */ import_jsx_runtime.jsx("p", {
+						className: "text-sm font-medium text-slate-500",
+						children: "আপনার ডিপিএস ও মৃত্যু বীমা তথ্য লোড হচ্ছে..."
+					})]
+				}) : dps && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
+					/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+						className: "bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden",
+						children: [
+							/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "px-6 py-5 text-white flex flex-wrap items-center justify-between gap-3",
+								style: { background: `linear-gradient(135deg, ${themeColor} 0%, #064e3b 100%)` },
+								children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "space-y-1",
+									children: [
+										/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+											className: "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-white/20 backdrop-blur-xs text-white",
+											children: [/* @__PURE__ */ import_jsx_runtime.jsx(Shield, { className: "w-3.5 h-3.5 text-emerald-300" }), dps.isOwnerDps ? "মালিকানা সংরক্ষিত ডিপিএস" : "বাধ্যতামূলক গ্রাহক ডিপিএস"]
+										}),
+										/* @__PURE__ */ import_jsx_runtime.jsx("h2", {
+											className: "text-lg sm:text-xl font-bold",
+											children: dps.holderName
+										}),
+										/* @__PURE__ */ import_jsx_runtime.jsxs("p", {
+											className: "text-xs text-emerald-100 font-mono",
+											children: [
+												"অ্যাকাউন্ট নং: ",
+												dps.dpsNumber,
+												" • আইডি: ",
+												dps.companyUserId
+											]
+										})
+									]
+								}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "text-right",
+									children: [/* @__PURE__ */ import_jsx_runtime.jsxs("span", {
+										className: "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-400/20 text-emerald-200 border border-emerald-300/30",
+										children: [/* @__PURE__ */ import_jsx_runtime.jsx(CircleCheck, { className: "w-3.5 h-3.5" }), dps.deathClaimStatus === "active_insured" ? "মৃত্যু বীমা সক্রিয়" : dps.deathClaimStatus === "waived_and_settled" ? "মৃত্যু দাবি নিষ্পত্তি" : "পর্যালোচনাধীন"]
+									}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+										className: "text-xs text-white/70 mt-1",
+										children: [
+											"নমিনী: ",
+											dps.nomineeName,
+											" (",
+											dps.nomineeRelation,
+											")"
+										]
+									})]
+								})]
+							}),
+							/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "p-6 grid grid-cols-2 sm:grid-cols-4 gap-4 bg-white border-b border-slate-100",
+								children: [
+									/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+										className: "p-4 rounded-2xl bg-slate-50 border border-slate-100",
+										children: [
+											/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+												className: "text-[11px] font-bold text-slate-500 uppercase",
+												children: "মোট সঞ্চিত ব্যালেন্স"
+											}),
+											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+												className: "text-xl sm:text-2xl font-black text-slate-900 mt-1",
+												children: ["৳", dps.totalDeposited.toLocaleString("en-US")]
+											}),
+											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+												className: "text-[11px] text-emerald-600 font-medium mt-0.5",
+												children: [dps.installmentsPaid, " টি কিস্তি জমা"]
+											})
+										]
+									}),
+									/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+										className: "p-4 rounded-2xl bg-emerald-50/60 border border-emerald-100",
+										children: [
+											/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+												className: "text-[11px] font-bold text-emerald-800 uppercase",
+												children: "মৃত্যু বীমা কভারেজ"
+											}),
+											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+												className: "text-xl sm:text-2xl font-black text-emerald-700 mt-1",
+												children: ["৳", dps.deathInsuranceCoverage.toLocaleString("en-US")]
+											}),
+											/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+												className: "text-[11px] text-emerald-600 font-medium mt-0.5",
+												children: "১০০% কোম্পানি গ্যারান্টি"
+											})
+										]
+									}),
+									/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+										className: "p-4 rounded-2xl bg-slate-50 border border-slate-100",
+										children: [
+											/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+												className: "text-[11px] font-bold text-slate-500 uppercase",
+												children: "মাসিক কিস্তির হার"
+											}),
+											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+												className: "text-xl sm:text-2xl font-black text-slate-900 mt-1",
+												children: ["৳", dps.monthlyInstallment.toLocaleString("en-US")]
+											}),
+											/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+												className: "text-[11px] text-slate-500 font-medium mt-0.5",
+												children: "স্বয়ংক্রিয়/ম্যানুয়াল"
+											})
+										]
+									}),
+									/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+										className: "p-4 rounded-2xl bg-amber-50/60 border border-amber-100",
+										children: [
+											/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+												className: "text-[11px] font-bold text-amber-800 uppercase",
+												children: "মৃত্যু দাবি ও দেনা মওকুফ"
+											}),
+											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+												className: "text-xl sm:text-2xl font-black text-amber-900 mt-1",
+												children: ["৳", dps.debtWaivedAmount.toLocaleString("en-US")]
+											}),
+											/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+												className: "text-[11px] text-amber-700 font-medium mt-0.5",
+												children: dps.debtWaivedAmount > 0 ? "মওকুফ সম্পন্ন" : "কোনো ঋণ বকেয়া নেই"
+											})
+										]
+									})
+								]
+							}),
+							dps.debtWaivedAmount > 0 && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "mx-6 my-4 p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 text-xs sm:text-sm",
+								children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "font-bold flex items-center gap-2 mb-1",
+									children: [/* @__PURE__ */ import_jsx_runtime.jsx(HeartHandshake, { className: "w-4 h-4 text-amber-700" }), "কোম্পানি মৃত্যু বীমা নীতিমালা অনুসারে ঋণ মওকুফ রেকর্ড:"]
+								}), /* @__PURE__ */ import_jsx_runtime.jsx("p", {
+									className: "text-slate-700",
+									children: dps.deathClaimNote || "সদস্যের অকাল মৃত্যুতে পরিবারের দায় সম্পূর্ণ মওকুফ করা হয়েছে।"
+								})]
+							})
+						]
+					}),
+					/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+						className: "bg-white rounded-3xl border border-slate-200/80 shadow-xs p-6 space-y-5",
+						children: [
+							/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "flex items-center justify-between flex-wrap gap-2",
+								children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("h3", {
+									className: "text-base font-bold text-slate-900 flex items-center gap-2",
+									children: [/* @__PURE__ */ import_jsx_runtime.jsx(PiggyBank, { className: "w-5 h-5 text-emerald-600" }), "ডিপিএস কিস্তি জমা দিন"]
+								}), /* @__PURE__ */ import_jsx_runtime.jsx("p", {
+									className: "text-xs text-slate-500 mt-0.5",
+									children: "আপনার মূল ওয়ালেট ব্যালেন্স থেকে সরাসরি কিস্তি জমা করুন"
+								})] }), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "text-right",
+									children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+										className: "text-xs text-slate-500 block",
+										children: "বর্তমান মূল ওয়ালেট:"
+									}), /* @__PURE__ */ import_jsx_runtime.jsxs("span", {
+										className: "text-sm font-bold text-slate-900",
+										children: [
+											"৳",
+											walletBalance.toLocaleString("en-US"),
+											".00"
+										]
+									})]
+								})]
+							}),
+							/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+								className: "grid grid-cols-2 sm:grid-cols-4 gap-2.5",
+								children: [
+									500,
+									1e3,
+									1500,
+									2e3
+								].map((amt) => {
+									return /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+										type: "button",
+										onClick: () => {
+											setCustomAmount("");
+											setDepositAmount(amt);
+										},
+										className: `p-3 rounded-2xl border text-center transition-all ${!customAmount && depositAmount === amt ? "border-emerald-600 bg-emerald-50 text-emerald-900 font-bold shadow-xs" : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold"}`,
+										children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+											className: "text-base",
+											children: ["৳", amt.toLocaleString("en-US")]
+										}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+											className: "text-[10px] text-slate-500 font-normal mt-0.5",
+											children: ["ফি: ৳", Math.max(4, Math.ceil(amt / 1e3 * 4))]
+										})]
+									}, amt);
+								})
+							}),
+							/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("label", {
+								className: "block text-xs font-bold text-slate-700 mb-1.5",
+								children: "অন্য পরিমাণ কিস্তি (টাকা লিখুন):"
+							}), /* @__PURE__ */ import_jsx_runtime.jsx("input", {
+								type: "number",
+								min: "100",
+								step: "50",
+								placeholder: "যেমন: ১০০০",
+								value: customAmount,
+								onChange: (e) => setCustomAmount(e.target.value),
+								className: "w-full px-4 py-3 rounded-2xl border border-slate-200 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+							})] }),
+							/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "p-4 rounded-2xl bg-slate-50 border border-slate-100 text-xs text-slate-600 space-y-2",
+								children: [
+									/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+										className: "flex items-center justify-between",
+										children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", { children: "ডিপিএস মূল সঞ্চয়:" }), /* @__PURE__ */ import_jsx_runtime.jsxs("span", {
+											className: "font-bold text-slate-800",
+											children: ["৳", activeAmount.toLocaleString("en-US")]
+										})]
+									}),
+									/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+										className: "flex items-center justify-between",
+										children: [/* @__PURE__ */ import_jsx_runtime.jsxs("span", {
+											className: "flex items-center gap-1",
+											children: ["সেফ মানি ফান্ড ফি (হাজারকে ৪ টাকা):", /* @__PURE__ */ import_jsx_runtime.jsx("span", {
+												className: "text-[10px] text-emerald-700 font-bold bg-emerald-100 px-1.5 py-0.5 rounded-full",
+												children: "০.৪%"
+											})]
+										}), /* @__PURE__ */ import_jsx_runtime.jsxs("span", {
+											className: "font-bold text-emerald-700",
+											children: ["৳", safeMoneyFee.toLocaleString("en-US")]
+										})]
+									}),
+									/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+										className: "border-t border-slate-200 pt-2 flex items-center justify-between text-sm font-bold text-slate-900",
+										children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", { children: "ওয়ালেট থেকে মোট কর্তন:" }), /* @__PURE__ */ import_jsx_runtime.jsxs("span", {
+											className: "text-emerald-700",
+											children: ["৳", totalDebit.toLocaleString("en-US")]
+										})]
+									})
+								]
+							}),
+							/* @__PURE__ */ import_jsx_runtime.jsx("button", {
+								type: "button",
+								onClick: handleDeposit,
+								disabled: submitting || activeAmount < 100 || walletBalance < totalDebit,
+								className: "w-full py-3.5 px-6 rounded-2xl font-bold text-white shadow-sm flex items-center justify-center gap-2 transition-transform active:scale-98 disabled:opacity-50 disabled:cursor-not-allowed",
+								style: { background: themeColor },
+								children: submitting ? /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx(RefreshCw, { className: "w-5 h-5 animate-spin" }), "কিস্তি জমা প্রক্রিয়াধীন..."] }) : /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
+									/* @__PURE__ */ import_jsx_runtime.jsx(ShieldCheck, { className: "w-5 h-5" }),
+									"৳",
+									totalDebit.toLocaleString("en-US"),
+									" কিস্তি নিশ্চিত করুন"
+								] })
+							})
+						]
+					}),
+					/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+						className: "bg-gradient-to-br from-emerald-900 to-slate-900 text-white rounded-3xl p-6 shadow-md space-y-3",
+						children: [
+							/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "flex items-center gap-2.5",
+								children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+									className: "w-9 h-9 rounded-full bg-emerald-400/20 flex items-center justify-center text-emerald-300",
+									children: /* @__PURE__ */ import_jsx_runtime.jsx(Sparkles, { className: "w-5 h-5" })
+								}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("h4", {
+									className: "text-sm font-bold text-white",
+									children: "কোম্পানি সেফ মানি ফান্ড ও মৃত্যু বীমা সুরক্ষা"
+								}), /* @__PURE__ */ import_jsx_runtime.jsx("span", {
+									className: "text-[11px] text-emerald-300 font-medium",
+									children: "হাজারকে ৪ টাকা আপদকালীন রিজার্ভ পলিসি"
+								})] })]
+							}),
+							/* @__PURE__ */ import_jsx_runtime.jsxs("p", {
+								className: "text-xs text-slate-200 leading-relaxed",
+								children: [
+									"প্রাচীন ৩৬০ ইকোসিস্টেমে প্রতিটি লেনদেন ও সঞ্চয়ে ",
+									/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "হাজারে মাত্র ৪ টাকা (০.৪%)" }),
+									" সরাসরি কোম্পানি সেন্ট্রাল সেফ মানি তহবিলে জমা হয়। কোনো সদস্যের অকাল মৃত্যু ঘটলে এই রিজার্ভ তহবিল থেকে মৃতের পরিবারের সমস্ত বকেয়া ঋণ ও দেনা ১০০% মওকুফ করা হয় এবং মৃত্যু বীমা সুবিধা প্রদান করা হয়।"
+								]
+							}),
+							/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "pt-2 border-t border-white/10 flex items-center justify-between text-xs text-emerald-200 font-mono",
+								children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", { children: "কেন্দ্রীয় সেফ মানি রিজার্ভ ব্যালেন্স:" }), /* @__PURE__ */ import_jsx_runtime.jsxs("span", {
+									className: "font-bold text-white",
+									children: [
+										"৳",
+										safeFundBalance.toLocaleString("en-US"),
+										" BDT"
+									]
+								})]
+							})
+						]
+					})
+				] })
+			]
+		})]
+	});
+}
 // src/components/BkashChatBookShell.tsx
 var PREFERENCE_ITEMS = [
 	{
@@ -93372,10 +93991,10 @@ function BkashChatBookShell(props) {
 		},
 		{
 			id: "insurance",
-			label: "ইন্স্যুরেন্স",
+			label: "ডিপিএস ও মৃত্যু বীমা",
 			icon: ShieldCheck,
-			color: "#b3261e",
-			onClick: () => openNoteItem("nominee")
+			color: "#0b7a4b",
+			onClick: () => setSubScreen("dps")
 		},
 		{
 			id: "shopping",
@@ -93575,6 +94194,11 @@ function BkashChatBookShell(props) {
 							onClick: () => setSubScreen("settings")
 						},
 						{
+							icon: Bot,
+							label: "AI সেটিংস (এআই)",
+							onClick: () => setSubScreen("ai_settings")
+						},
+						{
 							icon: Layers,
 							label: trLabel("ক্যাটাগরি", lang),
 							onClick: () => setSubScreen("categories")
@@ -93603,6 +94227,11 @@ function BkashChatBookShell(props) {
 							icon: Wallet,
 							label: "ওয়ালেট ও রেফারেল",
 							onClick: () => onOpenWalletReferral()
+						},
+						{
+							icon: ShieldCheck,
+							label: "ডিপিএস ও মৃত্যু বীমা",
+							onClick: () => setSubScreen("dps")
 						},
 						{
 							icon: Headphones,
@@ -94317,7 +94946,7 @@ function BkashChatBookShell(props) {
 										}),
 										/* @__PURE__ */ import_jsx_runtime.jsx("p", {
 											className: "text-xs text-slate-500",
-											children: "গ্রাহক সেবা, ডাক্তার ও মাল্টিভেন্ডর সাপোর্টের জন্য সরাসরি প্রাচীন হোয়াটসঅ্যাপ খুলুন অথবা হটলাইনে কল করুন।"
+											children: "গ্রাহক সেবা, ডাক্তার ও মাল্টিভেন্ডর সাপোর্টের জন্য সরাসরি প্রাচীন হোয়াটসঅ্যাপ খুলুন।"
 										}),
 										/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 											className: "flex gap-2",
@@ -94327,7 +94956,7 @@ function BkashChatBookShell(props) {
 												className: "flex-1 py-2 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5",
 												style: { background: themeColor },
 												children: [/* @__PURE__ */ import_jsx_runtime.jsx(MessageCircle, { className: "w-3.5 h-3.5" }), " প্রাচীন হোয়াটসঅ্যাপ"]
-											}), /* @__PURE__ */ import_jsx_runtime.jsxs("a", {
+											}), hotline && /* @__PURE__ */ import_jsx_runtime.jsxs("a", {
 												href: `tel:${hotline}`,
 												className: "px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold font-mono text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1",
 												children: [
@@ -94460,204 +95089,209 @@ function BkashChatBookShell(props) {
 					})
 				]
 			})] }),
-			subScreen === "chatbook" && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [renderTopSubBar("প্রাচীন হোয়াটসঅ্যাপ"), canAccessChat ? /* @__PURE__ */ import_jsx_runtime.jsx("main", {
-				className: "max-w-6xl mx-auto p-3 sm:p-5",
-				children: renderRealChatModule()
-			}) : /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-				className: "max-w-4xl mx-auto",
-				children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
-					className: "flex text-white text-xs sm:text-sm font-semibold",
-					style: { background: themeColor },
-					children: [
-						"চ্যাট",
-						"আপডেট",
-						"কমিউনিটি",
-						"কল"
-					].map((tabLabel, i) => /* @__PURE__ */ import_jsx_runtime.jsx("button", {
-						type: "button",
-						onClick: () => {
-							setChatTab(i);
-							setActiveChatRoom(null);
-						},
-						className: `flex-1 py-3 text-center border-b-3 transition-colors ${chatTab === i ? "border-white font-bold" : "border-transparent text-white/80"}`,
-						children: tabLabel
-					}, tabLabel))
-				}), /* @__PURE__ */ import_jsx_runtime.jsx("main", {
-					className: "p-4 sm:p-6 space-y-4",
-					children: chatTab === 0 && activeChatRoom !== null ? /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-						className: "bg-white rounded-2xl border border-slate-200 overflow-hidden",
+			subScreen === "chatbook" && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [renderTopSubBar("প্রাচীন হোয়াটসঅ্যাপ"), /* @__PURE__ */ import_jsx_runtime.jsx(PrachinWhatsAppCardLock, {
+				themeColor,
+				accentHex,
+				gateToken: props.gateToken,
+				children: canAccessChat ? /* @__PURE__ */ import_jsx_runtime.jsx("main", {
+					className: "max-w-6xl mx-auto p-3 sm:p-5",
+					children: renderRealChatModule()
+				}) : /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+					className: "max-w-4xl mx-auto",
+					children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+						className: "flex text-white text-xs sm:text-sm font-semibold",
+						style: { background: themeColor },
 						children: [
-							/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-								className: "px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50",
-								children: [
-									/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+							"চ্যাট",
+							"আপডেট",
+							"কমিউনিটি",
+							"কল"
+						].map((tabLabel, i) => /* @__PURE__ */ import_jsx_runtime.jsx("button", {
+							type: "button",
+							onClick: () => {
+								setChatTab(i);
+								setActiveChatRoom(null);
+							},
+							className: `flex-1 py-3 text-center border-b-3 transition-colors ${chatTab === i ? "border-white font-bold" : "border-transparent text-white/80"}`,
+							children: tabLabel
+						}, tabLabel))
+					}), /* @__PURE__ */ import_jsx_runtime.jsx("main", {
+						className: "p-4 sm:p-6 space-y-4",
+						children: chatTab === 0 && activeChatRoom !== null ? /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+							className: "bg-white rounded-2xl border border-slate-200 overflow-hidden",
+							children: [
+								/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50",
+									children: [
+										/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+											type: "button",
+											onClick: () => setActiveChatRoom(null),
+											className: "text-xs font-bold inline-flex items-center gap-1",
+											style: { color: accentHex },
+											children: [/* @__PURE__ */ import_jsx_runtime.jsx(ArrowLeft, { className: "w-4 h-4" }), " তালিকা"]
+										}),
+										/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+											className: "font-bold text-sm truncate",
+											children: localChats[activeChatRoom]?.title
+										}),
+										/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+											className: "flex items-center gap-1.5",
+											children: [/* @__PURE__ */ import_jsx_runtime.jsx("button", {
+												type: "button",
+												onClick: () => {
+													setLocalCalls((p) => [`অডিও কল: ${localChats[activeChatRoom].title} (${(/* @__PURE__ */ new Date()).toLocaleTimeString("bn-BD")})`, ...p]);
+													setChatTab(3);
+													setActiveChatRoom(null);
+												},
+												className: "p-2 rounded-lg hover:bg-slate-200",
+												"aria-label": "অডিও কল",
+												children: /* @__PURE__ */ import_jsx_runtime.jsx(Phone, { className: "w-4 h-4" })
+											}), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
+												type: "button",
+												onClick: () => {
+													setLocalCalls((p) => [`ভিডিও কল: ${localChats[activeChatRoom].title} (${(/* @__PURE__ */ new Date()).toLocaleTimeString("bn-BD")})`, ...p]);
+													setChatTab(3);
+													setActiveChatRoom(null);
+												},
+												className: "p-2 rounded-lg hover:bg-slate-200",
+												"aria-label": "ভিডিও কল",
+												children: /* @__PURE__ */ import_jsx_runtime.jsx(Video, { className: "w-4 h-4" })
+											})]
+										})
+									]
+								}),
+								/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+									className: "p-4 space-y-2 min-h-[240px] max-h-[420px] overflow-y-auto bg-[#efeae2]",
+									children: (localChats[activeChatRoom]?.messages || []).map((m, idx) => /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+										className: "w-fit max-w-[82%] ml-auto bg-[#e7ffdb] text-slate-900 rounded-xl px-3 py-2 text-sm shadow-2xs",
+										children: m
+									}, idx))
+								}),
+								/* @__PURE__ */ import_jsx_runtime.jsxs("form", {
+									onSubmit: (e) => {
+										e.preventDefault();
+										const t = chatInput.trim();
+										if (!t) return;
+										const next = localChats.map((c, idx) => idx === activeChatRoom ? {
+											...c,
+											messages: [...c.messages, t]
+										} : c);
+										setLocalChats(next);
+										try {
+											localStorage.setItem("pcb_local_chats", JSON.stringify(next));
+										} catch {}
+										setChatInput("");
+									},
+									className: "p-2.5 flex items-center gap-2 bg-white border-t border-slate-100",
+									children: [
+										/* @__PURE__ */ import_jsx_runtime.jsxs("label", {
+											className: "p-2.5 text-slate-500 hover:text-slate-800 cursor-pointer",
+											children: [/* @__PURE__ */ import_jsx_runtime.jsx(Paperclip, { className: "w-5 h-5" }), /* @__PURE__ */ import_jsx_runtime.jsx("input", {
+												type: "file",
+												hidden: true,
+												onChange: (e) => {
+													const f = e.target.files?.[0];
+													if (!f) return;
+													const next = localChats.map((c, idx) => idx === activeChatRoom ? {
+														...c,
+														messages: [...c.messages, `ফাইল: ${f.name}`]
+													} : c);
+													setLocalChats(next);
+												}
+											})]
+										}),
+										/* @__PURE__ */ import_jsx_runtime.jsx("input", {
+											value: chatInput,
+											onChange: (e) => setChatInput(e.target.value),
+											placeholder: "বার্তা লিখুন...",
+											className: "flex-1 border border-slate-200 rounded-xl px-3 py-2 text-sm outline-none"
+										}),
+										/* @__PURE__ */ import_jsx_runtime.jsx("button", {
+											type: "submit",
+											className: "px-4 py-2 rounded-xl text-white text-xs font-bold",
+											style: { background: themeColor },
+											children: "পাঠান"
+										})
+									]
+								})
+							]
+						}) : /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+							className: "bg-white rounded-2xl border border-slate-200 p-4 space-y-4",
+							children: [
+								chatTab === 0 && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+									className: "divide-y divide-slate-100",
+									children: localChats.map((c, i) => /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
 										type: "button",
-										onClick: () => setActiveChatRoom(null),
-										className: "text-xs font-bold inline-flex items-center gap-1",
-										style: { color: accentHex },
-										children: [/* @__PURE__ */ import_jsx_runtime.jsx(ArrowLeft, { className: "w-4 h-4" }), " তালিকা"]
-									}),
-									/* @__PURE__ */ import_jsx_runtime.jsx("span", {
-										className: "font-bold text-sm truncate",
-										children: localChats[activeChatRoom]?.title
-									}),
-									/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-										className: "flex items-center gap-1.5",
-										children: [/* @__PURE__ */ import_jsx_runtime.jsx("button", {
-											type: "button",
-											onClick: () => {
-												setLocalCalls((p) => [`অডিও কল: ${localChats[activeChatRoom].title} (${(/* @__PURE__ */ new Date()).toLocaleTimeString("bn-BD")})`, ...p]);
-												setChatTab(3);
-												setActiveChatRoom(null);
-											},
-											className: "p-2 rounded-lg hover:bg-slate-200",
-											"aria-label": "অডিও কল",
-											children: /* @__PURE__ */ import_jsx_runtime.jsx(Phone, { className: "w-4 h-4" })
-										}), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
-											type: "button",
-											onClick: () => {
-												setLocalCalls((p) => [`ভিডিও কল: ${localChats[activeChatRoom].title} (${(/* @__PURE__ */ new Date()).toLocaleTimeString("bn-BD")})`, ...p]);
-												setChatTab(3);
-												setActiveChatRoom(null);
-											},
-											className: "p-2 rounded-lg hover:bg-slate-200",
-											"aria-label": "ভিডিও কল",
-											children: /* @__PURE__ */ import_jsx_runtime.jsx(Video, { className: "w-4 h-4" })
-										})]
-									})
-								]
-							}),
-							/* @__PURE__ */ import_jsx_runtime.jsx("div", {
-								className: "p-4 space-y-2 min-h-[240px] max-h-[420px] overflow-y-auto bg-[#efeae2]",
-								children: (localChats[activeChatRoom]?.messages || []).map((m, idx) => /* @__PURE__ */ import_jsx_runtime.jsx("div", {
-									className: "w-fit max-w-[82%] ml-auto bg-[#e7ffdb] text-slate-900 rounded-xl px-3 py-2 text-sm shadow-2xs",
-									children: m
-								}, idx))
-							}),
-							/* @__PURE__ */ import_jsx_runtime.jsxs("form", {
-								onSubmit: (e) => {
-									e.preventDefault();
-									const t = chatInput.trim();
-									if (!t) return;
-									const next = localChats.map((c, idx) => idx === activeChatRoom ? {
-										...c,
-										messages: [...c.messages, t]
-									} : c);
-									setLocalChats(next);
-									try {
-										localStorage.setItem("pcb_local_chats", JSON.stringify(next));
-									} catch {}
-									setChatInput("");
-								},
-								className: "p-2.5 flex items-center gap-2 bg-white border-t border-slate-100",
-								children: [
-									/* @__PURE__ */ import_jsx_runtime.jsxs("label", {
-										className: "p-2.5 text-slate-500 hover:text-slate-800 cursor-pointer",
-										children: [/* @__PURE__ */ import_jsx_runtime.jsx(Paperclip, { className: "w-5 h-5" }), /* @__PURE__ */ import_jsx_runtime.jsx("input", {
-											type: "file",
-											hidden: true,
-											onChange: (e) => {
-												const f = e.target.files?.[0];
-												if (!f) return;
-												const next = localChats.map((c, idx) => idx === activeChatRoom ? {
-													...c,
-													messages: [...c.messages, `ফাইল: ${f.name}`]
-												} : c);
-												setLocalChats(next);
-											}
-										})]
-									}),
-									/* @__PURE__ */ import_jsx_runtime.jsx("input", {
+										onClick: () => setActiveChatRoom(i),
+										className: "w-full py-3 flex items-center justify-between text-left hover:bg-slate-50 px-2 rounded-xl",
+										children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+											className: "min-w-0",
+											children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+												className: "font-bold text-sm text-slate-900",
+												children: c.title
+											}), /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+												className: "text-xs text-slate-500 truncate",
+												children: c.messages[c.messages.length - 1] || "বার্তা পাঠান"
+											})]
+										}), /* @__PURE__ */ import_jsx_runtime.jsx(ChevronRight, { className: "w-4 h-4 text-slate-400" })]
+									}, c.title + i))
+								}),
+								chatTab === 1 && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+									className: "divide-y divide-slate-100 text-sm",
+									children: localUpdates.map((u, i) => /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+										className: "py-2.5 text-slate-800",
+										children: u
+									}, i))
+								}),
+								chatTab === 2 && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+									className: "divide-y divide-slate-100 text-sm",
+									children: localGroups.map((g, i) => /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+										className: "py-2.5 font-semibold text-slate-800",
+										children: g
+									}, i))
+								}),
+								chatTab === 3 && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+									className: "space-y-2 text-sm text-slate-700",
+									children: localCalls.length === 0 ? /* @__PURE__ */ import_jsx_runtime.jsx("p", {
+										className: "text-xs text-slate-500",
+										children: "কল করতে কোনো চ্যাটে ঢুকে কল বাটনে চাপুন।"
+									}) : localCalls.map((cl, i) => /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+										className: "py-2 border-b border-slate-100",
+										children: cl
+									}, i))
+								}),
+								chatTab < 3 && /* @__PURE__ */ import_jsx_runtime.jsxs("form", {
+									onSubmit: (e) => {
+										e.preventDefault();
+										const t = chatInput.trim();
+										if (!t) return;
+										if (chatTab === 0) {
+											const next = [{
+												title: t,
+												messages: []
+											}, ...localChats];
+											setLocalChats(next);
+										} else if (chatTab === 1) setLocalUpdates((p) => [t, ...p]);
+										else if (chatTab === 2) setLocalGroups((p) => [t, ...p]);
+										setChatInput("");
+									},
+									className: "flex gap-2 pt-2",
+									children: [/* @__PURE__ */ import_jsx_runtime.jsx("input", {
 										value: chatInput,
 										onChange: (e) => setChatInput(e.target.value),
-										placeholder: "বার্তা লিখুন...",
-										className: "flex-1 border border-slate-200 rounded-xl px-3 py-2 text-sm outline-none"
-									}),
-									/* @__PURE__ */ import_jsx_runtime.jsx("button", {
+										placeholder: chatTab === 0 ? "নতুন চ্যাটের নাম বা নম্বর" : chatTab === 1 ? "আপনার স্ট্যাটাস লিখুন" : "নতুন কমিউনিটির নাম",
+										className: "flex-1 border border-slate-300 rounded-xl px-3 py-2 text-sm"
+									}), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
 										type: "submit",
-										className: "px-4 py-2 rounded-xl text-white text-xs font-bold",
+										className: "px-4 py-2 rounded-xl text-white text-xs font-bold shrink-0",
 										style: { background: themeColor },
-										children: "পাঠান"
-									})
-								]
-							})
-						]
-					}) : /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-						className: "bg-white rounded-2xl border border-slate-200 p-4 space-y-4",
-						children: [
-							chatTab === 0 && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
-								className: "divide-y divide-slate-100",
-								children: localChats.map((c, i) => /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
-									type: "button",
-									onClick: () => setActiveChatRoom(i),
-									className: "w-full py-3 flex items-center justify-between text-left hover:bg-slate-50 px-2 rounded-xl",
-									children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-										className: "min-w-0",
-										children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
-											className: "font-bold text-sm text-slate-900",
-											children: c.title
-										}), /* @__PURE__ */ import_jsx_runtime.jsx("div", {
-											className: "text-xs text-slate-500 truncate",
-											children: c.messages[c.messages.length - 1] || "বার্তা পাঠান"
-										})]
-									}), /* @__PURE__ */ import_jsx_runtime.jsx(ChevronRight, { className: "w-4 h-4 text-slate-400" })]
-								}, c.title + i))
-							}),
-							chatTab === 1 && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
-								className: "divide-y divide-slate-100 text-sm",
-								children: localUpdates.map((u, i) => /* @__PURE__ */ import_jsx_runtime.jsx("div", {
-									className: "py-2.5 text-slate-800",
-									children: u
-								}, i))
-							}),
-							chatTab === 2 && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
-								className: "divide-y divide-slate-100 text-sm",
-								children: localGroups.map((g, i) => /* @__PURE__ */ import_jsx_runtime.jsx("div", {
-									className: "py-2.5 font-semibold text-slate-800",
-									children: g
-								}, i))
-							}),
-							chatTab === 3 && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
-								className: "space-y-2 text-sm text-slate-700",
-								children: localCalls.length === 0 ? /* @__PURE__ */ import_jsx_runtime.jsx("p", {
-									className: "text-xs text-slate-500",
-									children: "কল করতে কোনো চ্যাটে ঢুকে কল বাটনে চাপুন।"
-								}) : localCalls.map((cl, i) => /* @__PURE__ */ import_jsx_runtime.jsx("div", {
-									className: "py-2 border-b border-slate-100",
-									children: cl
-								}, i))
-							}),
-							chatTab < 3 && /* @__PURE__ */ import_jsx_runtime.jsxs("form", {
-								onSubmit: (e) => {
-									e.preventDefault();
-									const t = chatInput.trim();
-									if (!t) return;
-									if (chatTab === 0) {
-										const next = [{
-											title: t,
-											messages: []
-										}, ...localChats];
-										setLocalChats(next);
-									} else if (chatTab === 1) setLocalUpdates((p) => [t, ...p]);
-									else if (chatTab === 2) setLocalGroups((p) => [t, ...p]);
-									setChatInput("");
-								},
-								className: "flex gap-2 pt-2",
-								children: [/* @__PURE__ */ import_jsx_runtime.jsx("input", {
-									value: chatInput,
-									onChange: (e) => setChatInput(e.target.value),
-									placeholder: chatTab === 0 ? "নতুন চ্যাটের নাম বা নম্বর" : chatTab === 1 ? "আপনার স্ট্যাটাস লিখুন" : "নতুন কমিউনিটির নাম",
-									className: "flex-1 border border-slate-300 rounded-xl px-3 py-2 text-sm"
-								}), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
-									type: "submit",
-									className: "px-4 py-2 rounded-xl text-white text-xs font-bold shrink-0",
-									style: { background: themeColor },
-									children: "যুক্ত করুন"
-								})]
-							})
-						]
-					})
-				})]
+										children: "যুক্ত করুন"
+									})]
+								})
+							]
+						})
+					})]
+				})
 			})] }),
 			subScreen === "history" && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [renderTopSubBar("লেনদেন ও ইনবক্স"), /* @__PURE__ */ import_jsx_runtime.jsxs("main", {
 				className: "max-w-4xl mx-auto p-4 sm:p-6 space-y-4",
@@ -94762,6 +95396,12 @@ function BkashChatBookShell(props) {
 								onClick: () => setSubScreen("theme")
 							},
 							{
+								icon: Bot,
+								label: "AI সেটিংস (এআই)",
+								sub: "ভবিষ্যৎ অবস্থান নির্ধারিত হয়নি",
+								onClick: () => setSubScreen("ai_settings")
+							},
+							{
 								icon: Globe,
 								label: trLabel("ভাষা / Language", lang),
 								sub: "বাংলা, English, हिन्दी, العربية",
@@ -94832,6 +95472,62 @@ function BkashChatBookShell(props) {
 						}, item.id))]
 					})
 				]
+			})] }),
+			subScreen === "ai_settings" && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [renderTopSubBar("AI সেটিংস"), /* @__PURE__ */ import_jsx_runtime.jsx("main", {
+				className: "max-w-3xl mx-auto p-4 sm:p-6 space-y-4",
+				children: /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+					className: "bg-white rounded-2xl border border-slate-200 p-5 space-y-4 shadow-xs",
+					children: [
+						/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+							className: "flex items-center gap-3",
+							children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+								className: "w-11 h-11 rounded-2xl flex items-center justify-center text-white shrink-0",
+								style: { background: themeColor },
+								children: /* @__PURE__ */ import_jsx_runtime.jsx(Bot, { className: "w-6 h-6" })
+							}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("h2", {
+								className: "text-base font-extrabold text-slate-900",
+								children: "AI (এআই) সেটিংস"
+							}), /* @__PURE__ */ import_jsx_runtime.jsx("p", {
+								className: "text-xs text-slate-500",
+								children: "ডান পাশের উপরের সেটিং মেনুতে সংরক্ষিত"
+							})] })]
+						}),
+						/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+							className: "rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-950 font-semibold leading-relaxed",
+							children: "ভবিষ্যতে এই AI সেটিংটি অন্য কোথাও সরানো হতে পারে—অ্যাপসের ভেতরেও থাকতে পারে, আবার অ্যাপসের বাইরেও নেওয়া হতে পারে; চূড়ান্ত অবস্থান এখনো নির্ধারিত হয়নি।"
+						}),
+						/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+							className: "rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2 text-xs text-slate-700",
+							children: [
+								/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+									className: "font-bold text-slate-900",
+									children: "বর্তমান নিরাপত্তা ও চ্যাট ব্যবস্থা"
+								}),
+								/* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: [
+									"• ",
+									/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "OTP ও ভেরিফিকেশন:" }),
+									" শূন্য খরচে (০ টাকা) Gmail OTP ও ডিভাইস লক সক্রিয় — পেইড SMS বন্ধ।"
+								] }),
+								/* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: [
+									"• ",
+									/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "প্রাচীন WhatsApp:" }),
+									" আপাতত শুধু অ্যাপসের ভেতরেই থাকবে; ভবিষ্যতে আলাদা বা চ্যাটবোট করা হতে পারে।"
+								] }),
+								/* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: [
+									"• ",
+									/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "যোগাযোগের নম্বর:" }),
+									" বর্তমানে খালি রাখা হয়েছে (কোম্পানির কোনো নম্বর সংযুক্ত নেই)।"
+								] })
+							]
+						}),
+						/* @__PURE__ */ import_jsx_runtime.jsx("button", {
+							type: "button",
+							onClick: () => setSubScreen("settings"),
+							className: "px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800",
+							children: "← সেটিং-এ ফিরুন"
+						})
+					]
+				})
 			})] }),
 			subScreen === "categories" && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [renderTopSubBar("ক্যাটাগরি সিস্টেম"), /* @__PURE__ */ import_jsx_runtime.jsxs("main", {
 				className: "max-w-5xl mx-auto p-4 sm:p-6 space-y-6",
@@ -95304,6 +96000,13 @@ function BkashChatBookShell(props) {
 					})
 				})]
 			})] }),
+			subScreen === "dps" && /* @__PURE__ */ import_jsx_runtime.jsx(CustomerDpsDashboard, {
+				themeColor,
+				gateToken: props.gateToken,
+				walletBalance,
+				onRefreshWallet: () => props.onFundsUpdated?.(walletBalance),
+				onBack: () => setSubScreen("home")
+			}),
 			showTransferModal && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
 				className: "fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4",
 				children: /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
@@ -95485,7 +96188,7 @@ function BkashChatBookShell(props) {
 function BkashLoginGate({ themeColor, accentHex, appName, initialTab = "login", companyRefId = "", qrGuardMode = null, onUnlocked, onAdminGoogleSignIn }) {
 	const [authTab, setAuthTab] = import_react.useState(initialTab);
 	const [step, setStep] = import_react.useState("credentials");
-	const [name, setName] = import_react.useState("হাকিম কবিরাজ আব্দুস সালাম");
+	const [name, setName] = import_react.useState("");
 	const [phone, setPhone] = import_react.useState("");
 	const [gmail, setGmail] = import_react.useState("");
 	const [password, setPassword] = import_react.useState("");
@@ -95599,7 +96302,7 @@ function BkashLoginGate({ themeColor, accentHex, appName, initialTab = "login", 
 					children: appName || "Prachin Chat Book"
 				}), /* @__PURE__ */ import_jsx_runtime.jsx("p", {
 					className: "text-xs sm:text-sm text-white/90 mt-0.5",
-					children: "প্রাচীন চ্যাট বুক — নিরাপদ লেনদেন ও প্রাচীন হোয়াটসঅ্যাপ"
+					children: qrGuardMode === "company_signup" ? "নতুন অ্যাকাউন্ট খুলুন" : qrGuardMode === "customer_qr" ? "লগইন করুন অথবা নতুন অ্যাকাউন্ট খুলুন" : "নিরাপদ প্রবেশ"
 				})] })]
 			})
 		}), /* @__PURE__ */ import_jsx_runtime.jsxs("main", {
@@ -95610,22 +96313,12 @@ function BkashLoginGate({ themeColor, accentHex, appName, initialTab = "login", 
 					className: "p-5 sm:p-6 space-y-5",
 					children: [
 						qrGuardMode === "company_signup" && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-							className: "rounded-2xl bg-sky-50 border border-sky-200 p-3 text-xs text-sky-950 font-semibold flex items-start gap-2",
-							children: [/* @__PURE__ */ import_jsx_runtime.jsx(ShieldCheck, { className: "w-4 h-4 text-sky-700 shrink-0 mt-0.5" }), /* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: [
-								"নিরাপদ প্রবেশ: কোম্পানি QR কোড শুধু ",
-								/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "নতুন অ্যাকাউন্ট খোলার" }),
-								" জন্য। এখানে কোনো পুরোনো অ্যাকাউন্ট বা ব্যালেন্স দেখা যাবে না।"
-							] })]
+							className: "rounded-xl bg-sky-50 border border-sky-200 px-3 py-2 text-xs text-sky-950 font-semibold flex items-center gap-2",
+							children: [/* @__PURE__ */ import_jsx_runtime.jsx(ShieldCheck, { className: "w-4 h-4 text-sky-700 shrink-0" }), /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: "শুধু নতুন অ্যাকাউন্ট খুলুন।" })]
 						}),
 						qrGuardMode === "customer_qr" && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-							className: "rounded-2xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-950 font-semibold flex items-start gap-2",
-							children: [/* @__PURE__ */ import_jsx_runtime.jsx(Lock, { className: "w-4 h-4 text-rose-700 shrink-0 mt-0.5" }), /* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: [
-								"নিরাপত্তা লক: এই QR কোড ব্যবহার করতে আপনার নিজের অ্যাকাউন্টের ",
-								/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "মোবাইল নম্বর, পাসওয়ার্ড ও ৬-সংখ্যার Gmail OTP" }),
-								" দিয়ে লগইন করুন। অ্যাকাউন্ট না থাকলে আগে ",
-								/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "নতুন অ্যাকাউন্ট" }),
-								" খুলুন। এখানে কারও ব্যালেন্স দেখা যাবে না।"
-							] })]
+							className: "rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-950 font-semibold flex items-center gap-2",
+							children: [/* @__PURE__ */ import_jsx_runtime.jsx(Lock, { className: "w-4 h-4 text-rose-700 shrink-0" }), /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: "লগইন করুন অথবা নতুন অ্যাকাউন্ট খুলুন।" })]
 						}),
 						/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 							className: "grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-2xl",
@@ -95646,20 +96339,12 @@ function BkashLoginGate({ themeColor, accentHex, appName, initialTab = "login", 
 								},
 								className: `py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 ${authTab === "register" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600 hover:text-slate-900"}`,
 								style: authTab === "register" ? { color: accentHex } : void 0,
-								children: [/* @__PURE__ */ import_jsx_runtime.jsx(UserPlus, { className: "w-4 h-4" }), "নতুন অ্যাকাউন্ট"]
+								children: [/* @__PURE__ */ import_jsx_runtime.jsx(UserPlus, { className: "w-4 h-4" }), "নতুন অ্যাকাউন্ট খুলুন"]
 							})]
 						}),
-						/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-							className: "rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11.5px] text-amber-950 font-medium leading-relaxed",
-							children: [
-								"নিরাপদ প্রবেশ: আপনার ",
-								/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "মোবাইল নম্বর (বা Account ID)" }),
-								" ও ",
-								/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "পাসওয়ার্ড" }),
-								" দিয়ে লগইন করুন। এরপর আপনার ",
-								/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "Gmail-এ পাঠানো ৬-সংখ্যার OTP" }),
-								" যাচাই না হওয়া পর্যন্ত অ্যাপ খুলবে না।"
-							]
+						!qrGuardMode && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+							className: "rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-[11.5px] text-slate-700 font-medium",
+							children: "মোবাইল নম্বর, পাসওয়ার্ড ও ৬-সংখ্যার Gmail OTP দিয়ে প্রবেশ করুন।"
 						}),
 						error && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
 							className: "rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-semibold text-rose-800",
@@ -95678,21 +96363,21 @@ function BkashLoginGate({ themeColor, accentHex, appName, initialTab = "login", 
 										type: "text",
 										value: name,
 										onChange: (e) => setName(e.target.value),
-										placeholder: "যেমন: হাকিম কবিরাজ আব্দুস সালাম",
+										placeholder: "আপনার পূর্ণ নাম",
 										className: "w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2",
 										required: true
 									})]
 								})] }),
 								/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("label", {
 									className: "block text-xs font-bold text-slate-700 mb-1",
-									children: "মোবাইল নম্বর বা অ্যাকাউন্ট আইডি"
+									children: "যোগাযোগের নম্বর / মোবাইল নম্বর"
 								}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 									className: "relative flex items-center",
 									children: [/* @__PURE__ */ import_jsx_runtime.jsx(Phone, { className: "w-4 h-4 text-slate-400 absolute left-3.5" }), /* @__PURE__ */ import_jsx_runtime.jsx("input", {
 										type: "text",
 										value: phone,
 										onChange: (e) => setPhone(e.target.value),
-										placeholder: "01XXXXXXXXX বা PC-CUS-...",
+										placeholder: "আপনার নম্বর লিখুন",
 										className: "w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2",
 										required: true
 									})]
@@ -95748,13 +96433,13 @@ function BkashLoginGate({ themeColor, accentHex, appName, initialTab = "login", 
 							className: "pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs",
 							children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", {
 								className: "text-slate-500",
-								children: "অ্যাডমিন বা গুগল সেশন?"
+								children: "যোগাযোগের নম্বর: খালি"
 							}), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
 								type: "button",
 								onClick: onAdminGoogleSignIn,
 								className: "font-bold hover:underline",
 								style: { color: accentHex },
-								children: "Google দিয়ে সাইন-ইন"
+								children: "Google সাইন-ইন"
 							})]
 						})
 					]
@@ -98392,23 +99077,13 @@ function CompanySignupQrModal({ companyName = "মেসার্স প্র�
 					}),
 					/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 						className: "space-y-1",
-						children: [
-							/* @__PURE__ */ import_jsx_runtime.jsx("div", {
-								className: "text-sm font-extrabold text-slate-900",
-								children: "মোবাইল ক্যামেরায় স্ক্যান করলে সরাসরি নতুন অ্যাকাউন্ট ফর্ম খুলবে"
-							}),
-							/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-								className: "text-xs text-slate-600 font-mono",
-								children: ["কোম্পানি রেফার ID: ", /* @__PURE__ */ import_jsx_runtime.jsx("strong", {
-									className: "text-slate-900",
-									children: companyRefId
-								})]
-							}),
-							/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-								className: "inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800 mt-1",
-								children: [/* @__PURE__ */ import_jsx_runtime.jsx(ShieldCheck, { className: "w-3.5 h-3.5" }), "শুরুর ব্যালেন্স ০-০-০ • আগের অ্যাকাউন্ট সুরক্ষিত"]
-							})
-						]
+						children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+							className: "text-sm font-extrabold text-slate-900",
+							children: "স্ক্যান করে নতুন অ্যাকাউন্ট খুলুন"
+						}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+							className: "inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800 mt-1",
+							children: [/* @__PURE__ */ import_jsx_runtime.jsx(ShieldCheck, { className: "w-3.5 h-3.5" }), "শুরুর ব্যালেন্স ০-০-০"]
+						})]
 					}),
 					/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 						className: "flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2",
@@ -98445,8 +99120,8 @@ function CompanySignupQrModal({ companyName = "মেসার্স প্র�
 						})]
 					}),
 					/* @__PURE__ */ import_jsx_runtime.jsx("p", {
-						className: "text-[11px] text-slate-700 font-semibold",
-						children: "সুরক্ষিত প্রবেশ: এই QR কোড যেকোনো মোবাইল থেকে স্ক্যান করলে কোনো পুরোনো অ্যাকাউন্ট বা ব্যালেন্স দেখা যাবে না—শুধু নতুন অ্যাকাউন্ট খোলার ফর্ম (লগইন ও OTP সহ) খুলবে।"
+						className: "text-[11px] text-slate-600 font-medium",
+						children: "লগইন অথবা নতুন অ্যাকাউন্ট খুলুন — কোনো গোপন তথ্য দেখানো হয় না।"
 					})
 				]
 			})]
@@ -98970,7 +99645,7 @@ function CustomerQrModal({ myName, myCompanyUserId = "", myCardNumber4x4 = "", t
 									}),
 									/* @__PURE__ */ import_jsx_runtime.jsx("p", {
 										className: "text-[11px] text-slate-500 text-center",
-										children: "নিরাপত্তার স্বার্থে প্রাপকের ব্যালেন্স ও গোপন তথ্য প্রদর্শিত হয় না। টাকা পাঠালে প্রাপকের অ্যাকাউন্টে স্বয়ংক্রিয়ভাবে যুক্ত হবে।"
+										children: "প্রাপকের ব্যালেন্স ও গোপন তথ্য দেখানো হয় না।"
 									})
 								]
 							})
@@ -99003,6 +99678,7 @@ function formatProfessionalName(raw) {
 }
 // src/components/BalancePermissionModal.tsx
 function BalancePermissionModal({ gateToken = "", themeColor = "#0b4da2", onClose }) {
+	const [activeTab, setActiveTab] = import_react.useState("customers");
 	const [rows, setRows] = import_react.useState([]);
 	const [loading, setLoading] = import_react.useState(true);
 	const [busyUid, setBusyUid] = import_react.useState("");
@@ -99010,16 +99686,30 @@ function BalancePermissionModal({ gateToken = "", themeColor = "#0b4da2", onClos
 	const [expandedUid, setExpandedUid] = import_react.useState(null);
 	const [error, setError] = import_react.useState("");
 	const [message, setMessage] = import_react.useState("");
+	const [dpsAccounts, setDpsAccounts] = import_react.useState([]);
+	const [totalDeposits, setTotalDeposits] = import_react.useState(0);
+	const [totalInsured, setTotalInsured] = import_react.useState(0);
+	const [totalWaived, setTotalWaived] = import_react.useState(0);
+	const [safeFundBalance, setSafeFundBalance] = import_react.useState(0);
+	const [waiverTarget, setWaiverTarget] = import_react.useState(null);
+	const [waiverAmount, setWaiverAmount] = import_react.useState("50000");
+	const [waiverNote, setWaiverNote] = import_react.useState("");
+	const [waiverSubmitting, setWaiverSubmitting] = import_react.useState(false);
+	const [reconciliationLedgers, setReconciliationLedgers] = import_react.useState([]);
+	const [reconciling, setReconciling] = import_react.useState(false);
+	const getHeaders = () => {
+		const headers = {};
+		if (gateToken) {
+			headers["x-gate-token"] = gateToken;
+			headers["x-device-id"] = getClientDeviceId();
+		}
+		return headers;
+	};
 	const loadList = async () => {
 		setLoading(true);
 		setError("");
 		try {
-			const headers = {};
-			if (gateToken) {
-				headers["x-gate-token"] = gateToken;
-				headers["x-device-id"] = getClientDeviceId();
-			}
-			const res = await optionalAuthFetch("/api/admin/users/balance-visibility", { headers });
+			const res = await optionalAuthFetch("/api/admin/users/balance-visibility", { headers: getHeaders() });
 			const data = await res.json();
 			if (!res.ok || !Array.isArray(data?.accounts)) {
 				setError(data?.error || "কাস্টমার অ্যাকাউন্ট তালিকা লোড করা যায়নি।");
@@ -99032,14 +99722,114 @@ function BalancePermissionModal({ gateToken = "", themeColor = "#0b4da2", onClos
 			setLoading(false);
 		}
 	};
+	const loadDpsList = async () => {
+		setLoading(true);
+		setError("");
+		try {
+			const res = await optionalAuthFetch("/api/admin/dps/all", { headers: getHeaders() });
+			const data = await res.json();
+			if (!res.ok || !data.ok) {
+				setError(data?.error || "ডিপিএস তালিকা লোড করা যায়নি।");
+				return;
+			}
+			setDpsAccounts(data.accounts || []);
+			setTotalDeposits(data.totalDeposits || 0);
+			setTotalInsured(data.totalActiveInsured || 0);
+			setTotalWaived(data.totalDeathClaimsWaived || 0);
+			setSafeFundBalance(data.safeMoneyFundBalance || 0);
+		} catch {
+			setError("ডিপিএস তথ্য লোড করতে ব্যর্থ হয়েছে।");
+		} finally {
+			setLoading(false);
+		}
+	};
+	const loadReconciliation = async () => {
+		setLoading(true);
+		setError("");
+		try {
+			const res = await optionalAuthFetch("/api/admin/owners/reconciliation", { headers: getHeaders() });
+			const data = await res.json();
+			if (!res.ok || !data.ok) {
+				setError(data?.error || "রিকনসিলিয়েশন রিপোর্ট লোড করা যায়নি।");
+				return;
+			}
+			setReconciliationLedgers(data.ledgers || []);
+			if (typeof data.safeMoneyFund?.balanceBdt === "number") setSafeFundBalance(data.safeMoneyFund.balanceBdt);
+		} catch {
+			setError("রিকনসিলিয়েশন রিপোর্ট লোড করতে ব্যর্থ হয়েছে।");
+		} finally {
+			setLoading(false);
+		}
+	};
 	import_react.useEffect(() => {
-		loadList();
-	}, []);
+		if (activeTab === "customers") loadList();
+		else if (activeTab === "dps") loadDpsList();
+		else if (activeTab === "owners") loadReconciliation();
+	}, [activeTab]);
+	const handleRunReconciliation = async () => {
+		setReconciling(true);
+		setError("");
+		setMessage("");
+		try {
+			const res = await optionalAuthFetch("/api/admin/owners/reconcile-circulation", {
+				method: "POST",
+				headers: getHeaders()
+			});
+			const data = await res.json();
+			if (!res.ok || !data.ok) {
+				setError(data?.error || "রিকনসিলিয়েশন রান ব্যর্থ হয়েছে।");
+				return;
+			}
+			setMessage(`১০ জন মালিকানা ও সার্কুলেশন সফলভাবে রিকনসাইল করা হয়েছে (মোট ২০০ কোটি পয়েন্ট, সার্কুলেশন ট্রানজ্যাকশন: ${data.transfersCount} টি)।`);
+			await loadReconciliation();
+		} catch {
+			setError("সার্ভারে সংযোগ ব্যর্থ হয়েছে।");
+		} finally {
+			setReconciling(false);
+		}
+	};
+	const handleProcessWaiver = async () => {
+		if (!waiverTarget) return;
+		setWaiverSubmitting(true);
+		setError("");
+		setMessage("");
+		try {
+			const res = await optionalAuthFetch("/api/admin/dps/waive-death-claim", {
+				method: "POST",
+				headers: {
+					...getHeaders(),
+					"Content-Type": "application/json"
+				},
+				body: JSON.stringify({
+					targetUid: waiverTarget.userUid,
+					waivedAmount: Number(waiverAmount) || 0,
+					note: waiverNote || "সদস্যের অকাল মৃত্যুতে পরিবারের সমস্ত বকেয়া ঋণ ও দেনা ১০০% মওকুফ করা হয়েছে।"
+				})
+			});
+			const data = await res.json();
+			if (!res.ok || !data.ok) {
+				setError(data?.error || "ঋণ মওকুফ প্রক্রিয়া সম্পন্ন হয়নি।");
+				return;
+			}
+			setMessage(`মৃত্যু দাবি সফলভাবে নিষ্পত্তি করা হয়েছে। ৳${Number(waiverAmount).toLocaleString("en-US")} ঋণ মওকুফ সম্পন্ন।`);
+			setWaiverTarget(null);
+			await loadDpsList();
+		} catch {
+			setError("সার্ভারে সংযোগ ব্যর্থ হয়েছে।");
+		} finally {
+			setWaiverSubmitting(false);
+		}
+	};
 	const filteredRows = import_react.useMemo(() => {
 		const q = search.trim().toLowerCase();
 		if (!q) return rows;
 		return rows.filter((r) => formatProfessionalName(r.displayName).toLowerCase().includes(q) || (r.companyUserId || "").toLowerCase().includes(q) || (r.cardNumber4x4 || "").toLowerCase().includes(q) || (r.phone || "").toLowerCase().includes(q) || (r.email || "").toLowerCase().includes(q));
 	}, [rows, search]);
+	const filteredDps = import_react.useMemo(() => {
+		const q = search.trim().toLowerCase();
+		if (!q) return dpsAccounts;
+		return dpsAccounts.filter((d) => (d.holderName || "").toLowerCase().includes(q) || (d.companyUserId || "").toLowerCase().includes(q) || (d.dpsNumber || "").toLowerCase().includes(q));
+	}, [dpsAccounts, search]);
 	const stats = import_react.useMemo(() => {
 		const total = rows.length;
 		const allowed = rows.filter((r) => r.balanceDisplayAllowed).length;
@@ -99055,33 +99845,38 @@ function BalancePermissionModal({ gateToken = "", themeColor = "#0b4da2", onClos
 		setError("");
 		setMessage("");
 		try {
-			const headers = { "Content-Type": "application/json" };
-			if (gateToken) {
-				headers["x-gate-token"] = gateToken;
-				headers["x-device-id"] = getClientDeviceId();
-			}
-			const res = await optionalAuthFetch(`/api/admin/users/${encodeURIComponent(row.uid)}/balance-visibility`, {
+			const res = await optionalAuthFetch("/api/admin/users/balance-permission", {
 				method: "POST",
-				headers,
-				body: JSON.stringify({ approved: nextApproved })
+				headers: {
+					...getHeaders(),
+					"Content-Type": "application/json"
+				},
+				body: JSON.stringify({
+					targetUid: row.uid,
+					approved: nextApproved
+				})
 			});
 			const data = await res.json();
-			if (!res.ok) {
-				setError(data?.error || "অনুমতি আপডেট ব্যর্থ হয়েছে।");
+			if (!res.ok || !data?.ok) {
+				setError(data?.error || "অনুমতি পরিবর্তন ব্যর্থ হয়েছে।");
 				return;
 			}
-			setMessage(`${formatProfessionalName(row.displayName)}-এর ব্যালেন্স দেখার অনুমতি ${nextApproved ? "অনুমোদিত" : "বন্ধ"} করা হয়েছে।`);
-			await loadList();
+			setRows((prev) => prev.map((r) => r.uid === row.uid ? {
+				...r,
+				balanceDisplayApproved: nextApproved,
+				balanceDisplayAllowed: nextApproved || r.reason === "super_admin" || r.hasIncomingCredit
+			} : r));
+			setMessage(nextApproved ? `${formatProfessionalName(row.displayName)}-কে ব্যালেন্স দেখার অনুমতি দেওয়া হয়েছে।` : `${formatProfessionalName(row.displayName)}-এর ব্যালেন্স দেখার অনুমতি বন্ধ করা হয়েছে (০-০-০)।`);
 		} catch {
-			setError("অনুমতি পরিবর্তনে সমস্যা হয়েছে।");
+			setError("সার্ভারে সংযোগ ব্যর্থ হয়েছে।");
 		} finally {
 			setBusyUid("");
 		}
 	};
-	const reasonLabel = (r) => {
-		switch (r) {
-			case "super_admin": return "সুপার অ্যাডমিন / মালিক";
-			case "admin_approved": return "সুপার অ্যাডমিন অনুমোদিত";
+	const getReasonBadge = (reason) => {
+		switch (reason) {
+			case "super_admin": return "সুপার অ্যাডমিন (স্থায়ী)";
+			case "admin_approved": return "অ্যাডমিন অনুমোদিত";
 			case "transfer_received": return "টাকা প্রাপ্তির পর চালু";
 			default: return "০-০-০ (অনুমতি অপেক্ষমাণ)";
 		}
@@ -99102,7 +99897,7 @@ function BalancePermissionModal({ gateToken = "", themeColor = "#0b4da2", onClos
 		className: "fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4",
 		onClick: onClose,
 		children: /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-			className: "bg-white rounded-3xl max-w-3xl w-full overflow-hidden shadow-2xl border border-slate-200 max-h-[90vh] flex flex-col",
+			className: "bg-white rounded-3xl max-w-4xl w-full overflow-hidden shadow-2xl border border-slate-200 max-h-[92vh] flex flex-col",
 			onClick: (e) => e.stopPropagation(),
 			children: [
 				/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
@@ -99110,21 +99905,25 @@ function BalancePermissionModal({ gateToken = "", themeColor = "#0b4da2", onClos
 					style: { background: themeColor },
 					children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 						className: "flex items-center gap-2.5 min-w-0",
-						children: [/* @__PURE__ */ import_jsx_runtime.jsx(Users, { className: "w-5 h-5 shrink-0" }), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+						children: [/* @__PURE__ */ import_jsx_runtime.jsx(ShieldCheck, { className: "w-5 h-5 shrink-0 text-emerald-300" }), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 							className: "min-w-0",
 							children: [/* @__PURE__ */ import_jsx_runtime.jsx("h3", {
 								className: "text-sm sm:text-base font-extrabold truncate",
-								children: "কাস্টমার অ্যাকাউন্ট কন্ট্রোল (Super Admin)"
+								children: "সুপার অ্যাডমিন ট্রেজারি ও অডিট পোর্টাল"
 							}), /* @__PURE__ */ import_jsx_runtime.jsx("p", {
 								className: "text-[11px] text-white/85 truncate",
-								children: "সকল কাস্টমারের নাম, আইডি, ব্যালেন্স, সম্পূর্ণ তথ্য ও ব্যালেন্স দেখার অনুমতি নিয়ন্ত্রণ"
+								children: "১০ জন মালিকানা, ২০০ কোটি রিকনসিলিয়েশন, সেফ মানি ফান্ড এবং ডিপিএস মৃত্যু বীমা নিয়ন্ত্রণ"
 							})]
 						})]
 					}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 						className: "flex items-center gap-1.5 shrink-0",
 						children: [/* @__PURE__ */ import_jsx_runtime.jsx("button", {
 							type: "button",
-							onClick: () => void loadList(),
+							onClick: () => {
+								if (activeTab === "customers") loadList();
+								else if (activeTab === "dps") loadDpsList();
+								else loadReconciliation();
+							},
 							className: "p-1.5 rounded-full bg-white/15 hover:bg-white/25",
 							"aria-label": "রিফ্রেশ",
 							children: /* @__PURE__ */ import_jsx_runtime.jsx(RefreshCw, { className: `w-4 h-4 ${loading ? "animate-spin" : ""}` })
@@ -99138,12 +99937,56 @@ function BalancePermissionModal({ gateToken = "", themeColor = "#0b4da2", onClos
 					})]
 				}),
 				/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-					className: "px-4 pt-3 pb-3 bg-slate-50 border-b border-slate-200 space-y-3 shrink-0",
+					className: "flex border-b border-slate-200 bg-slate-100/70 p-1.5 gap-1 shrink-0",
+					children: [
+						/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+							type: "button",
+							onClick: () => setActiveTab("customers"),
+							className: `flex-1 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors ${activeTab === "customers" ? "bg-white text-slate-900 shadow-xs border border-slate-200/80" : "text-slate-600 hover:bg-white/50"}`,
+							children: [/* @__PURE__ */ import_jsx_runtime.jsx(Users, { className: "w-4 h-4 text-blue-600" }), /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: "কাস্টমার অ্যাকাউন্ট" })]
+						}),
+						/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+							type: "button",
+							onClick: () => setActiveTab("dps"),
+							className: `flex-1 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors ${activeTab === "dps" ? "bg-white text-slate-900 shadow-xs border border-slate-200/80" : "text-slate-600 hover:bg-white/50"}`,
+							children: [/* @__PURE__ */ import_jsx_runtime.jsx(Shield, { className: "w-4 h-4 text-emerald-600" }), /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: "ডিপিএস ও মৃত্যু বীমা" })]
+						}),
+						/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+							type: "button",
+							onClick: () => setActiveTab("owners"),
+							className: `flex-1 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors ${activeTab === "owners" ? "bg-white text-slate-900 shadow-xs border border-slate-200/80" : "text-slate-600 hover:bg-white/50"}`,
+							children: [/* @__PURE__ */ import_jsx_runtime.jsx(Building2, { className: "w-4 h-4 text-purple-600" }), /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: "১০ জন মালিকানা ও ২০০ কোটি" })]
+						})
+					]
+				}),
+				error && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+					className: "mx-4 mt-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl p-3 text-xs flex items-center gap-2 shrink-0",
+					children: [/* @__PURE__ */ import_jsx_runtime.jsx(CircleAlert, { className: "w-4 h-4 shrink-0 text-rose-600" }), /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: error })]
+				}),
+				message && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+					className: "mx-4 mt-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl p-3 text-xs flex items-center gap-2 shrink-0",
+					children: [/* @__PURE__ */ import_jsx_runtime.jsx(CircleCheck, { className: "w-4 h-4 shrink-0 text-emerald-600" }), /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: message })]
+				}),
+				activeTab !== "owners" && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+					className: "px-4 pt-3 pb-2 bg-white border-b border-slate-100 shrink-0",
+					children: /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+						className: "relative",
+						children: [/* @__PURE__ */ import_jsx_runtime.jsx(Search, { className: "w-4 h-4 absolute left-3 top-2.5 text-slate-400" }), /* @__PURE__ */ import_jsx_runtime.jsx("input", {
+							type: "text",
+							placeholder: activeTab === "customers" ? "নাম, আইডি, কার্ড, মোবাইল বা ইমেইল দিয়ে সার্চ করুন..." : "ডিপিএস গ্রাহকের নাম বা অ্যাকাউন্ট নং দিয়ে সার্চ...",
+							value: search,
+							onChange: (e) => setSearch(e.target.value),
+							className: "w-full pl-9 pr-3 py-1.5 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-slate-50"
+						})]
+					})
+				}),
+				activeTab === "customers" && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+					className: "flex-1 overflow-y-auto thin-scroll p-4 space-y-3",
 					children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-						className: "grid grid-cols-3 gap-2 text-center",
+						className: "grid grid-cols-3 gap-2 text-center mb-2",
 						children: [
 							/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-								className: "rounded-xl bg-white border border-slate-200 p-2",
+								className: "rounded-xl bg-slate-50 border border-slate-200 p-2",
 								children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
 									className: "text-[10px] font-semibold text-slate-500",
 									children: "মোট কাস্টমার"
@@ -99155,239 +99998,553 @@ function BalancePermissionModal({ gateToken = "", themeColor = "#0b4da2", onClos
 							/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 								className: "rounded-xl bg-emerald-50 border border-emerald-200 p-2",
 								children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
-									className: "text-[10px] font-semibold text-emerald-700",
-									children: "ব্যালেন্স চালু"
+									className: "text-[10px] font-semibold text-emerald-800",
+									children: "ব্যালেন্স অনুমতি চালু"
 								}), /* @__PURE__ */ import_jsx_runtime.jsx("div", {
-									className: "text-base font-extrabold font-mono text-emerald-800",
+									className: "text-base font-extrabold font-mono text-emerald-700",
 									children: stats.allowed
 								})]
 							}),
 							/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 								className: "rounded-xl bg-amber-50 border border-amber-200 p-2",
 								children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
-									className: "text-[10px] font-semibold text-amber-700",
-									children: "০-০-০ অপেক্ষমাণ"
+									className: "text-[10px] font-semibold text-amber-800",
+									children: "লক (০-০-০)"
 								}), /* @__PURE__ */ import_jsx_runtime.jsx("div", {
-									className: "text-base font-extrabold font-mono text-amber-800",
+									className: "text-base font-extrabold font-mono text-amber-900",
 									children: stats.pending
 								})]
 							})
 						]
-					}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-						className: "relative",
-						children: [/* @__PURE__ */ import_jsx_runtime.jsx(Search, { className: "w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" }), /* @__PURE__ */ import_jsx_runtime.jsx("input", {
-							type: "text",
-							value: search,
-							onChange: (e) => setSearch(e.target.value),
-							placeholder: "নাম, ১৬-ডিজিট কার্ড, PC আইডি বা মোবাইল দিয়ে খুঁজুন...",
-							className: "w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-sky-500/30"
-						})]
-					})]
-				}),
-				/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-					className: "p-4 overflow-y-auto space-y-2.5",
-					children: [
-						error && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
-							className: "p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800",
-							children: error
-						}),
-						message && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-							className: "p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center gap-1.5",
-							children: [/* @__PURE__ */ import_jsx_runtime.jsx(CircleCheck, { className: "w-4 h-4 shrink-0" }), /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: message })]
-						}),
-						loading ? /* @__PURE__ */ import_jsx_runtime.jsx("p", {
-							className: "py-10 text-center text-xs text-slate-500",
-							children: "কাস্টমার অ্যাকাউন্ট লোড হচ্ছে..."
-						}) : filteredRows.length === 0 ? /* @__PURE__ */ import_jsx_runtime.jsx("p", {
-							className: "py-10 text-center text-xs text-slate-500",
-							children: "কোনো কাস্টমার অ্যাকাউন্ট পাওয়া যায়নি।"
-						}) : filteredRows.map((row) => {
-							const formattedName = formatProfessionalName(row.displayName);
-							const isExpanded = expandedUid === row.uid;
-							return /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-								className: "rounded-2xl border border-slate-200 bg-slate-50 overflow-hidden",
+					}), loading ? /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+						className: "p-8 text-center text-xs text-slate-500",
+						children: [/* @__PURE__ */ import_jsx_runtime.jsx(RefreshCw, { className: "w-5 h-5 animate-spin mx-auto mb-2 text-slate-400" }), "কাস্টমার তথ্য লোড হচ্ছে..."]
+					}) : filteredRows.length === 0 ? /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+						className: "p-8 text-center text-xs text-slate-500",
+						children: "কোনো কাস্টমার অ্যাকাউন্ট পাওয়া যায়নি।"
+					}) : filteredRows.map((row) => {
+						const formattedName = formatProfessionalName(row.displayName);
+						const isExpanded = expandedUid === row.uid;
+						return /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+							className: "rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-2xs",
+							children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "p-3.5 flex flex-wrap items-center justify-between gap-3",
 								children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-									className: "p-3.5 flex flex-wrap items-center justify-between gap-3",
-									children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-										className: "min-w-0 flex-1 space-y-1",
-										children: [
-											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-												className: "flex flex-wrap items-center gap-2",
-												children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", {
-													className: "px-2 py-0.5 rounded-md bg-slate-900 text-white text-[10px] font-bold",
-													children: "কাস্টমার অ্যাকাউন্ট"
-												}), /* @__PURE__ */ import_jsx_runtime.jsx("span", {
-													className: "text-sm font-extrabold text-slate-900 truncate",
-													children: formattedName
-												})]
-											}),
-											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-												className: "text-[11px] font-mono text-slate-600 flex flex-wrap gap-x-2.5 gap-y-0.5",
-												children: [
-													row.companyUserId && /* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: ["ID: ", row.companyUserId] }),
-													row.cardNumber4x4 && /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: row.cardNumber4x4 }),
-													/* @__PURE__ */ import_jsx_runtime.jsxs("span", {
-														className: "font-sans font-bold text-slate-800",
-														children: ["ব্যালেন্স: ৳", Number(row.walletBalance || 0).toLocaleString("en-US")]
-													})
-												]
-											}),
-											/* @__PURE__ */ import_jsx_runtime.jsx("div", {
-												className: `text-[11px] font-bold ${row.balanceDisplayAllowed ? "text-emerald-700" : "text-amber-700"}`,
-												children: reasonLabel(row.reason)
-											})
-										]
+									className: "flex items-center gap-3 min-w-0",
+									children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+										className: "w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center font-bold text-slate-700 shrink-0",
+										children: formattedName.charAt(0) || "U"
 									}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-										className: "flex flex-wrap items-center gap-2 shrink-0",
-										children: [/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
-											type: "button",
-											onClick: () => setExpandedUid(isExpanded ? null : row.uid),
-											className: "px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-slate-800 text-xs font-bold inline-flex items-center gap-1 hover:bg-slate-100",
+										className: "min-w-0",
+										children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+											className: "text-sm font-bold text-slate-900 truncate",
+											children: formattedName
+										}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+											className: "text-[11px] text-slate-500 font-mono flex items-center gap-2",
 											children: [
-												/* @__PURE__ */ import_jsx_runtime.jsx(User, { className: "w-3.5 h-3.5" }),
-												" কাস্টমারের নাম ও তথ্য",
-												isExpanded ? /* @__PURE__ */ import_jsx_runtime.jsx(ChevronUp, { className: "w-3.5 h-3.5" }) : /* @__PURE__ */ import_jsx_runtime.jsx(ChevronDown, { className: "w-3.5 h-3.5" })
+												/* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: ["ID: ", row.companyUserId] }),
+												/* @__PURE__ */ import_jsx_runtime.jsx("span", { children: "•" }),
+												/* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: ["কার্ড: ", row.cardNumber4x4 || "নেই"] })
 											]
-										}), row.reason === "super_admin" ? /* @__PURE__ */ import_jsx_runtime.jsxs("span", {
-											className: "px-3 py-1.5 rounded-xl bg-slate-200 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1",
-											children: [/* @__PURE__ */ import_jsx_runtime.jsx(ShieldCheck, { className: "w-3.5 h-3.5" }), " স্থায়ী চালু"]
-										}) : /* @__PURE__ */ import_jsx_runtime.jsx("button", {
-											type: "button",
-											disabled: busyUid === row.uid,
-											onClick: () => void togglePermission(row),
-											className: `px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 ${row.balanceDisplayApproved ? "bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100" : "bg-emerald-700 text-white hover:bg-emerald-800"}`,
-											children: row.balanceDisplayApproved ? /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx(EyeOff, { className: "w-3.5 h-3.5" }), " অনুমতি বন্ধ"] }) : /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx(Eye, { className: "w-3.5 h-3.5" }), " অনুমতি দিন"] })
 										})]
 									})]
-								}), isExpanded && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-									className: "px-3.5 pb-3.5 pt-2 bg-white border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs",
-									children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-										className: "space-y-1.5",
+								}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "flex items-center gap-2",
+									children: [/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+										type: "button",
+										onClick: () => setExpandedUid(isExpanded ? null : row.uid),
+										className: "px-2.5 py-1 rounded-xl text-xs text-slate-600 hover:bg-slate-100 inline-flex items-center gap-1 border border-slate-200",
 										children: [
-											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-												className: "flex items-center gap-1.5 text-slate-700",
-												children: [
-													/* @__PURE__ */ import_jsx_runtime.jsx(User, { className: "w-3.5 h-3.5 text-slate-400 shrink-0" }),
-													/* @__PURE__ */ import_jsx_runtime.jsx("span", {
-														className: "text-slate-500",
-														children: "পূর্ণ নাম:"
-													}),
-													/* @__PURE__ */ import_jsx_runtime.jsx("strong", {
-														className: "text-slate-900",
-														children: formattedName
-													})
-												]
-											}),
-											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-												className: "flex items-center gap-1.5 text-slate-700",
-												children: [
-													/* @__PURE__ */ import_jsx_runtime.jsx(IdCard, { className: "w-3.5 h-3.5 text-slate-400 shrink-0" }),
-													/* @__PURE__ */ import_jsx_runtime.jsx("span", {
-														className: "text-slate-500",
-														children: "১৬-ডিজিট কার্ড:"
-													}),
-													/* @__PURE__ */ import_jsx_runtime.jsx("strong", {
-														className: "font-mono text-slate-900",
-														children: row.cardNumber4x4 || "নেই"
-													})
-												]
-											}),
-											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-												className: "flex items-center gap-1.5 text-slate-700",
-												children: [
-													/* @__PURE__ */ import_jsx_runtime.jsx(Phone, { className: "w-3.5 h-3.5 text-slate-400 shrink-0" }),
-													/* @__PURE__ */ import_jsx_runtime.jsx("span", {
-														className: "text-slate-500",
-														children: "মোবাইল:"
-													}),
-													/* @__PURE__ */ import_jsx_runtime.jsx("strong", {
-														className: "font-mono text-slate-900",
-														children: row.phone || row.maskedPhone
-													})
-												]
-											}),
-											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-												className: "flex items-center gap-1.5 text-slate-700",
-												children: [
-													/* @__PURE__ */ import_jsx_runtime.jsx(Mail, { className: "w-3.5 h-3.5 text-slate-400 shrink-0" }),
-													/* @__PURE__ */ import_jsx_runtime.jsx("span", {
-														className: "text-slate-500",
-														children: "ইমেইল:"
-													}),
-													/* @__PURE__ */ import_jsx_runtime.jsx("span", {
-														className: "font-mono text-slate-800 truncate",
-														children: row.email || "—"
-													})
-												]
-											})
+											/* @__PURE__ */ import_jsx_runtime.jsx(User, { className: "w-3.5 h-3.5" }),
+											" বিবরণ",
+											isExpanded ? /* @__PURE__ */ import_jsx_runtime.jsx(ChevronUp, { className: "w-3.5 h-3.5" }) : /* @__PURE__ */ import_jsx_runtime.jsx(ChevronDown, { className: "w-3.5 h-3.5" })
 										]
-									}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-										className: "space-y-1.5 bg-slate-50 rounded-xl p-2.5 border border-slate-200",
-										children: [
-											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-												className: "flex items-center justify-between",
-												children: [/* @__PURE__ */ import_jsx_runtime.jsxs("span", {
-													className: "text-slate-500 inline-flex items-center gap-1",
-													children: [/* @__PURE__ */ import_jsx_runtime.jsx(Wallet, { className: "w-3.5 h-3.5" }), " ওয়ালেট ব্যালেন্স"]
-												}), /* @__PURE__ */ import_jsx_runtime.jsxs("strong", {
-													className: "font-mono text-slate-900",
-													children: [
-														"৳",
-														Number(row.walletBalance || 0).toLocaleString("en-US"),
-														".00"
-													]
-												})]
-											}),
-											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-												className: "flex items-center justify-between",
-												children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", {
-													className: "text-slate-500",
-													children: "উপলব্ধ পয়েন্ট"
-												}), /* @__PURE__ */ import_jsx_runtime.jsx("span", {
-													className: "font-mono font-bold text-slate-800",
-													children: Number(row.availablePoints || 0).toLocaleString("en-US")
-												})]
-											}),
-											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-												className: "flex items-center justify-between",
-												children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", {
-													className: "text-slate-500",
-													children: "অর্জিত / ওয়ার্ক"
-												}), /* @__PURE__ */ import_jsx_runtime.jsxs("span", {
-													className: "font-mono text-slate-700",
-													children: [
-														Number(row.earnedPoints || 0),
-														" / ",
-														Number(row.workPoints || 0)
-													]
-												})]
-											}),
-											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-												className: "flex items-center justify-between",
-												children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", {
-													className: "text-slate-500",
-													children: "রেফারার"
-												}), /* @__PURE__ */ import_jsx_runtime.jsx("span", {
-													className: "font-mono text-slate-700",
-													children: row.referredByCode || "—"
-												})]
-											}),
-											/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-												className: "flex items-center justify-between",
-												children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", {
-													className: "text-slate-500",
-													children: "তৈরির তারিখ"
-												}), /* @__PURE__ */ import_jsx_runtime.jsx("span", {
-													className: "text-slate-700",
-													children: formatDate(row.createdAt)
-												})]
-											})
-										]
+									}), row.reason === "super_admin" ? /* @__PURE__ */ import_jsx_runtime.jsxs("span", {
+										className: "px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1",
+										children: [/* @__PURE__ */ import_jsx_runtime.jsx(ShieldCheck, { className: "w-3.5 h-3.5 text-emerald-600" }), " স্থায়ী চালু"]
+									}) : /* @__PURE__ */ import_jsx_runtime.jsx("button", {
+										type: "button",
+										disabled: busyUid === row.uid,
+										onClick: () => void togglePermission(row),
+										className: `px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 ${row.balanceDisplayApproved ? "bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100" : "bg-emerald-700 text-white hover:bg-emerald-800"}`,
+										children: row.balanceDisplayApproved ? /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx(EyeOff, { className: "w-3.5 h-3.5" }), " অনুমতি বন্ধ"] }) : /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx(Eye, { className: "w-3.5 h-3.5" }), " অনুমতি দিন"] })
 									})]
 								})]
-							}, row.uid);
+							}), isExpanded && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "px-4 pb-4 pt-2 bg-slate-50 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs",
+								children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "space-y-1.5",
+									children: [
+										/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [
+											/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+												className: "text-slate-500",
+												children: "মোবাইল:"
+											}),
+											" ",
+											/* @__PURE__ */ import_jsx_runtime.jsx("strong", {
+												className: "font-mono text-slate-900",
+												children: row.phone || row.maskedPhone
+											})
+										] }),
+										/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [
+											/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+												className: "text-slate-500",
+												children: "ইমেইল:"
+											}),
+											" ",
+											/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+												className: "font-mono text-slate-800 truncate",
+												children: row.email || "—"
+											})
+										] }),
+										/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [
+											/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+												className: "text-slate-500",
+												children: "অনুমতি স্ট্যাটাস:"
+											}),
+											" ",
+											/* @__PURE__ */ import_jsx_runtime.jsx("strong", {
+												className: "text-emerald-700",
+												children: getReasonBadge(row.reason)
+											})
+										] })
+									]
+								}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "space-y-1.5",
+									children: [
+										/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [
+											/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+												className: "text-slate-500",
+												children: "ওয়ালেট ব্যালেন্স:"
+											}),
+											" ",
+											/* @__PURE__ */ import_jsx_runtime.jsxs("strong", {
+												className: "font-mono text-slate-900",
+												children: [
+													"৳",
+													Number(row.walletBalance || 0).toLocaleString("en-US"),
+													".00"
+												]
+											})
+										] }),
+										/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [
+											/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+												className: "text-slate-500",
+												children: "উপলব্ধ পয়েন্ট:"
+											}),
+											" ",
+											/* @__PURE__ */ import_jsx_runtime.jsx("strong", {
+												className: "font-mono text-slate-800",
+												children: Number(row.availablePoints || 0).toLocaleString("en-US")
+											})
+										] }),
+										/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [
+											/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+												className: "text-slate-500",
+												children: "তৈরি:"
+											}),
+											" ",
+											/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+												className: "text-slate-700",
+												children: formatDate(row.createdAt)
+											})
+										] })
+									]
+								})]
+							})]
+						}, row.uid);
+					})]
+				}),
+				activeTab === "dps" && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+					className: "flex-1 overflow-y-auto thin-scroll p-4 space-y-4",
+					children: [
+						/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+							className: "grid grid-cols-2 sm:grid-cols-4 gap-2.5",
+							children: [
+								/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "p-3 rounded-2xl bg-slate-50 border border-slate-200",
+									children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+										className: "text-[10px] font-bold text-slate-500 uppercase",
+										children: "মোট ডিপিএস সঞ্চয়"
+									}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+										className: "text-lg font-black text-slate-900 mt-0.5",
+										children: ["৳", totalDeposits.toLocaleString("en-US")]
+									})]
+								}),
+								/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "p-3 rounded-2xl bg-emerald-50 border border-emerald-200",
+									children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+										className: "text-[10px] font-bold text-emerald-800 uppercase",
+										children: "মৃত্যু বীমা কভারেজ"
+									}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+										className: "text-lg font-black text-emerald-700 mt-0.5",
+										children: [totalInsured, " জন সক্রিয়"]
+									})]
+								}),
+								/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "p-3 rounded-2xl bg-purple-50 border border-purple-200",
+									children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+										className: "text-[10px] font-bold text-purple-800 uppercase",
+										children: "সেফ মানি ফান্ড (৪ টাকা/হাজার)"
+									}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+										className: "text-lg font-black text-purple-900 mt-0.5",
+										children: ["৳", safeFundBalance.toLocaleString("en-US")]
+									})]
+								}),
+								/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "p-3 rounded-2xl bg-amber-50 border border-amber-200",
+									children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+										className: "text-[10px] font-bold text-amber-800 uppercase",
+										children: "মোট ঋণ মওকুফ"
+									}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+										className: "text-lg font-black text-amber-900 mt-0.5",
+										children: ["৳", totalWaived.toLocaleString("en-US")]
+									})]
+								})
+							]
+						}),
+						/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+							className: "bg-emerald-950 text-white rounded-2xl p-4 text-xs space-y-1",
+							children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "font-bold flex items-center gap-1.5 text-emerald-300",
+								children: [/* @__PURE__ */ import_jsx_runtime.jsx(ShieldCheck, { className: "w-4 h-4" }), "কোম্পানি সেফ মানি ফান্ড ও মৃত্যু বীমা নীতি:"]
+							}), /* @__PURE__ */ import_jsx_runtime.jsx("p", {
+								className: "text-emerald-100/90 leading-relaxed",
+								children: "প্রতিটি ওয়ালেট ও পয়েন্ট লেনদেনে প্রতি হাজারে ৪ টাকা সরাসরি সেফ মানি ফান্ডে সঞ্চিত হয়। কোনো সদস্যের অকাল মৃত্যু হলে সুপার অ্যাডমিন এই প্যানেল থেকে ১-ক্লিকে বকেয়া ঋণ ও দায় সম্পূর্ণ মওকুফ অনুমোদন করতে পারবেন।"
+							})]
+						}),
+						loading ? /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+							className: "p-8 text-center text-xs text-slate-500",
+							children: [/* @__PURE__ */ import_jsx_runtime.jsx(RefreshCw, { className: "w-5 h-5 animate-spin mx-auto mb-2 text-slate-400" }), "ডিপিএস তালিকা লোড হচ্ছে..."]
+						}) : filteredDps.length === 0 ? /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+							className: "p-8 text-center text-xs text-slate-500",
+							children: "কোনো ডিপিএস রেকর্ড পাওয়া যায়নি।"
+						}) : /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+							className: "space-y-3",
+							children: filteredDps.map((dps) => /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3",
+								children: [
+									/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+										className: "flex flex-wrap items-center justify-between gap-2",
+										children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+											className: "flex items-center gap-2",
+											children: [/* @__PURE__ */ import_jsx_runtime.jsx("h4", {
+												className: "text-sm font-bold text-slate-900",
+												children: dps.holderName
+											}), /* @__PURE__ */ import_jsx_runtime.jsx("span", {
+												className: "text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600",
+												children: dps.dpsNumber
+											})]
+										}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+											className: "text-xs text-slate-500 mt-0.5",
+											children: [
+												"আইডি: ",
+												dps.companyUserId,
+												" • নমিনী: ",
+												dps.nomineeName,
+												" (",
+												dps.nomineeRelation,
+												")"
+											]
+										})] }), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+											className: "flex items-center gap-2",
+											children: [/* @__PURE__ */ import_jsx_runtime.jsxs("span", {
+												className: "px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200",
+												children: ["কভারেজ: ৳", dps.deathInsuranceCoverage.toLocaleString("en-US")]
+											}), dps.deathClaimStatus === "waived_and_settled" ? /* @__PURE__ */ import_jsx_runtime.jsxs("span", {
+												className: "px-3 py-1 rounded-xl text-xs font-bold bg-amber-100 text-amber-900",
+												children: [
+													"দেনা মওকুফ সম্পন্ন (৳",
+													dps.debtWaivedAmount.toLocaleString("en-US"),
+													")"
+												]
+											}) : /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+												type: "button",
+												onClick: () => {
+													setWaiverTarget(dps);
+													setWaiverAmount(String(dps.deathInsuranceCoverage || 5e4));
+													setWaiverNote(`সদস্যের অকাল মৃত্যুতে পরিবারের সমস্ত বকেয়া ঋণ ও দেনা ১০০% মওকুফ করা হয়েছে।`);
+												},
+												className: "px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white flex items-center gap-1.5 transition-colors",
+												children: [/* @__PURE__ */ import_jsx_runtime.jsx(HeartHandshake, { className: "w-3.5 h-3.5" }), " মৃত্যু দাবি অনুমোদন"]
+											})]
+										})]
+									}),
+									/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+										className: "grid grid-cols-3 gap-2 bg-slate-50 rounded-xl p-2.5 text-xs text-slate-700",
+										children: [
+											/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [
+												/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+													className: "text-slate-500",
+													children: "মোট সঞ্চয়:"
+												}),
+												" ",
+												/* @__PURE__ */ import_jsx_runtime.jsxs("strong", {
+													className: "text-slate-900",
+													children: ["৳", dps.totalDeposited.toLocaleString("en-US")]
+												})
+											] }),
+											/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [
+												/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+													className: "text-slate-500",
+													children: "কিস্তি জমা:"
+												}),
+												" ",
+												/* @__PURE__ */ import_jsx_runtime.jsxs("strong", {
+													className: "text-slate-900",
+													children: [dps.installmentsPaid, " টি"]
+												})
+											] }),
+											/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [
+												/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+													className: "text-slate-500",
+													children: "মাসিক কিস্তি:"
+												}),
+												" ",
+												/* @__PURE__ */ import_jsx_runtime.jsxs("strong", {
+													className: "text-slate-900",
+													children: ["৳", dps.monthlyInstallment.toLocaleString("en-US")]
+												})
+											] })
+										]
+									}),
+									dps.debtWaivedAmount > 0 && dps.deathClaimNote && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+										className: "p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs",
+										children: [
+											/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "মওকুফ নোট:" }),
+											" ",
+											dps.deathClaimNote
+										]
+									})
+								]
+							}, dps.id))
 						})
 					]
+				}),
+				activeTab === "owners" && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+					className: "flex-1 overflow-y-auto thin-scroll p-4 space-y-4",
+					children: [
+						/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+							className: "bg-gradient-to-r from-purple-900 to-indigo-950 text-white rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-md",
+							children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [
+								/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "inline-flex items-center gap-1.5 text-xs font-bold text-purple-300 mb-1",
+									children: [/* @__PURE__ */ import_jsx_runtime.jsx(Coins, { className: "w-4 h-4" }), " মালিকানা ক্যাপিটাল রিজার্ভ ও সার্কুলেশন"]
+								}),
+								/* @__PURE__ */ import_jsx_runtime.jsx("h3", {
+									className: "text-base sm:text-lg font-black text-white",
+									children: "১০ জন মালিকানা ও মোট ২০০ কোটি পয়েন্ট (১ পয়েন্ট = ১ টাকা)"
+								}),
+								/* @__PURE__ */ import_jsx_runtime.jsx("p", {
+									className: "text-xs text-purple-200 mt-0.5",
+									children: "প্রতি মালিকানায় ২০ কোটি পয়েন্ট। মাদার অ্যাকাউন্ট থেকে সার্কুলেশন এবং শূন্য ভেরিয়েন্স অডিট।"
+								})
+							] }), /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+								type: "button",
+								onClick: handleRunReconciliation,
+								disabled: reconciling,
+								className: "px-4 py-2.5 rounded-xl bg-purple-500 hover:bg-purple-600 text-white font-bold text-xs flex items-center gap-2 transition-all disabled:opacity-50",
+								children: [/* @__PURE__ */ import_jsx_runtime.jsx(RefreshCw, { className: `w-4 h-4 ${reconciling ? "animate-spin" : ""}` }), reconciling ? "রিকনসিলিয়েশন রান হচ্ছে..." : "পুনরায় রিকনসাইল ও ব্যালেন্স মিলান"]
+							})]
+						}),
+						/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+							className: "grid grid-cols-2 sm:grid-cols-4 gap-2.5",
+							children: [
+								/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "p-3.5 rounded-2xl bg-slate-50 border border-slate-200",
+									children: [
+										/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+											className: "text-[10px] font-bold text-slate-500 uppercase",
+											children: "মোট মালিকানা পয়েন্ট"
+										}),
+										/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+											className: "text-base sm:text-lg font-black text-slate-900 mt-0.5",
+											children: "২০০,০০,০০,০০০"
+										}),
+										/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+											className: "text-[11px] text-slate-500",
+											children: "১০ জন অংশীদার"
+										})
+									]
+								}),
+								/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "p-3.5 rounded-2xl bg-slate-50 border border-slate-200",
+									children: [
+										/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+											className: "text-[10px] font-bold text-slate-500 uppercase",
+											children: "প্রতি অ্যাকাউন্টে বরাদ্দ"
+										}),
+										/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+											className: "text-base sm:text-lg font-black text-slate-900 mt-0.5",
+											children: "২০,০০,০০,০০০"
+										}),
+										/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+											className: "text-[11px] text-slate-500",
+											children: "১ পয়েন্ট = ১ BDT"
+										})
+									]
+								}),
+								/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200",
+									children: [
+										/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+											className: "text-[10px] font-bold text-emerald-800 uppercase",
+											children: "হিসাব ভেরিয়েন্স"
+										}),
+										/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+											className: "text-base sm:text-lg font-black text-emerald-700 mt-0.5",
+											children: "৳০.০০ BDT"
+										}),
+										/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+											className: "text-[11px] text-emerald-700 font-bold",
+											children: "ব্যালেন্স নির্ভুল ও সমতা"
+										})
+									]
+								}),
+								/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "p-3.5 rounded-2xl bg-purple-50 border border-purple-200",
+									children: [
+										/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+											className: "text-[10px] font-bold text-purple-800 uppercase",
+											children: "সেফ মানি রিজার্ভ"
+										}),
+										/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+											className: "text-base sm:text-lg font-black text-purple-900 mt-0.5",
+											children: ["৳", safeFundBalance.toLocaleString("en-US")]
+										}),
+										/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+											className: "text-[11px] text-purple-700",
+											children: "হাজারকে ৪ টাকা মোট জমা"
+										})
+									]
+								})
+							]
+						}),
+						/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+							className: "space-y-2",
+							children: [/* @__PURE__ */ import_jsx_runtime.jsxs("h4", {
+								className: "text-xs font-bold text-slate-700 uppercase flex items-center gap-1.5",
+								children: [/* @__PURE__ */ import_jsx_runtime.jsx(TrendingUp, { className: "w-3.5 h-3.5 text-blue-600" }), "ঐতিহাসিক সার্কুলেশন লেজার অডিট ট্রেইল (Mother & Partners):"]
+							}), loading ? /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "p-6 text-center text-xs text-slate-500",
+								children: [/* @__PURE__ */ import_jsx_runtime.jsx(RefreshCw, { className: "w-4 h-4 animate-spin mx-auto mb-2 text-slate-400" }), "সার্কুলেশন লেজার লোড হচ্ছে..."]
+							}) : reconciliationLedgers.length === 0 ? /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+								className: "p-6 bg-slate-50 rounded-2xl text-center text-xs text-slate-500",
+								children: "লেজার এন্ট্রি খালি আছে। ওপরের “পুনরায় রিকনসাইল ও ব্যালেন্স মিলান” বাটনে চাপুন।"
+							}) : /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+								className: "max-h-72 overflow-y-auto thin-scroll space-y-2",
+								children: reconciliationLedgers.map((l) => /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+									className: "p-3 rounded-xl border border-slate-200 bg-white text-xs flex flex-wrap items-center justify-between gap-2 shadow-2xs",
+									children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+										className: "font-bold text-slate-900",
+										children: l.reason
+									}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+										className: "text-[11px] text-slate-500 font-mono",
+										children: [
+											"রেফারেন্স: ",
+											l.entryRef,
+											" • ",
+											formatDate(l.createdAt)
+										]
+									})] }), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+										className: "text-right",
+										children: [/* @__PURE__ */ import_jsx_runtime.jsxs("span", {
+											className: `font-mono font-bold text-sm ${l.direction === "credit" ? "text-emerald-700" : "text-slate-900"}`,
+											children: [
+												l.direction === "credit" ? "+" : "-",
+												"৳",
+												Number(l.amount).toLocaleString("en-US")
+											]
+										}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+											className: "text-[10px] text-slate-500 font-mono",
+											children: [
+												"পূর্ব: ৳",
+												Number(l.previousBalance).toLocaleString("en-US"),
+												" → বর্তমান: ৳",
+												Number(l.newBalance).toLocaleString("en-US")
+											]
+										})]
+									})]
+								}, l.id))
+							})]
+						})
+					]
+				}),
+				waiverTarget && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+					className: "fixed inset-0 z-60 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4",
+					children: /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+						className: "bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200",
+						children: [
+							/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "flex items-center justify-between",
+								children: [/* @__PURE__ */ import_jsx_runtime.jsxs("h4", {
+									className: "text-base font-bold text-slate-900 flex items-center gap-2",
+									children: [/* @__PURE__ */ import_jsx_runtime.jsx(HeartHandshake, { className: "w-5 h-5 text-amber-600" }), "মৃত্যু বীমা ও দেনা মওকুফ অনুমোদন"]
+								}), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
+									type: "button",
+									onClick: () => setWaiverTarget(null),
+									className: "p-1 rounded-full text-slate-400 hover:text-slate-700",
+									children: /* @__PURE__ */ import_jsx_runtime.jsx(X, { className: "w-4 h-4" })
+								})]
+							}),
+							/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-1",
+								children: [
+									/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [
+										/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "গ্রাহকের নাম:" }),
+										" ",
+										waiverTarget.holderName
+									] }),
+									/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [
+										/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "অ্যাকাউন্ট নং:" }),
+										" ",
+										waiverTarget.dpsNumber
+									] }),
+									/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [
+										/* @__PURE__ */ import_jsx_runtime.jsx("strong", { children: "নমিনী:" }),
+										" ",
+										waiverTarget.nomineeName,
+										" (",
+										waiverTarget.nomineeRelation,
+										")"
+									] })
+								]
+							}),
+							/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("label", {
+								className: "block text-xs font-bold text-slate-700 mb-1",
+								children: "মওকুফকৃত দেনা ও বীমা সুবিধা (টাকা):"
+							}), /* @__PURE__ */ import_jsx_runtime.jsx("input", {
+								type: "number",
+								value: waiverAmount,
+								onChange: (e) => setWaiverAmount(e.target.value),
+								className: "w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold text-slate-900"
+							})] }),
+							/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("label", {
+								className: "block text-xs font-bold text-slate-700 mb-1",
+								children: "অফিশিয়াল মওকুফ নোট:"
+							}), /* @__PURE__ */ import_jsx_runtime.jsx("textarea", {
+								rows: 2,
+								value: waiverNote,
+								onChange: (e) => setWaiverNote(e.target.value),
+								className: "w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900"
+							})] }),
+							/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "flex gap-2",
+								children: [/* @__PURE__ */ import_jsx_runtime.jsx("button", {
+									type: "button",
+									onClick: () => setWaiverTarget(null),
+									className: "flex-1 py-2.5 rounded-xl border border-slate-200 font-bold text-xs text-slate-700",
+									children: "বাতিল"
+								}), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
+									type: "button",
+									disabled: waiverSubmitting,
+									onClick: handleProcessWaiver,
+									className: "flex-1 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs flex items-center justify-center gap-1.5",
+									children: waiverSubmitting ? "প্রক্রিয়াধীন..." : "মওকুফ অনুমোদন করুন"
+								})]
+							})
+						]
+					})
 				})
 			]
 		})
@@ -100087,7 +101244,7 @@ function App() {
 	const [settings, setSettings] = import_react.useState({
 		appName: "প্রাচীন বাজার (Prachin Bazar)",
 		companyName: "মেসার্স প্রাচীন কেয়ার লিমিটেড",
-		hotline: "01719397864",
+		hotline: "",
 		broadcastEnabled: true,
 		broadcastTitle: "মাল্টিভেন্ডর ও ১১২+ ডিজিটাল সেবা চালু রয়েছে",
 		broadcastMessage: "একই প্ল্যাটফর্মে স্বাস্থ্য, ফার্মেসি, মাল্টিভেন্ডর শপিং, ডিজিটাল পয়েন্ট ওলাইভ সেবা পরিচালনা করুন।",
@@ -100991,7 +102148,7 @@ function App() {
 				isSignedIn: isUnlocked,
 				isAdmin,
 				userName: actorName,
-				userPhone: gateUser?.phone || fbUser?.phoneNumber || settings.hotline,
+				userPhone: gateUser?.phone || fbUser?.phoneNumber || "",
 				userSubtitle: gateUser?.companyUserId || fbUser?.email || `ID: ${guestId.slice(0, 6)}`,
 				avatarPhoto,
 				onUpdateProfileName: handleUpdateProfileName,
@@ -101225,25 +102382,30 @@ function App() {
 							},
 							onSubmitOrder: handleOrderSubmit
 						}),
-						view === "chat" && (canAccessChat ? /* @__PURE__ */ import_jsx_runtime.jsx(ChatModule, {
-							threads,
-							setThreads,
-							statuses,
-							setStatuses,
-							calls,
-							setCalls,
-							products,
-							actorUid,
-							actorName,
-							guestId,
-							initialSubTab: chatSubTab,
-							pendingAutoMessage: pendingChatMsg,
-							preferredThreadTitle: preferredChatThread,
-							onConsumeAutoMessage: () => setPendingChatMsg(null),
-							onOpenProductOrder: (p) => setOrderProduct(p),
-							onStartCallType: pendingCallType,
-							onConsumeCallType: () => setPendingCallType(null),
-							chatConfig
+						view === "chat" && (canAccessChat ? /* @__PURE__ */ import_jsx_runtime.jsx(PrachinWhatsAppCardLock, {
+							themeColor: chatBookColor,
+							accentHex: activeAccentHex,
+							gateToken,
+							children: /* @__PURE__ */ import_jsx_runtime.jsx(ChatModule, {
+								threads,
+								setThreads,
+								statuses,
+								setStatuses,
+								calls,
+								setCalls,
+								products,
+								actorUid,
+								actorName,
+								guestId,
+								initialSubTab: chatSubTab,
+								pendingAutoMessage: pendingChatMsg,
+								preferredThreadTitle: preferredChatThread,
+								onConsumeAutoMessage: () => setPendingChatMsg(null),
+								onOpenProductOrder: (p) => setOrderProduct(p),
+								onStartCallType: pendingCallType,
+								onConsumeCallType: () => setPendingCallType(null),
+								chatConfig
+							})
 						}) : /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 							className: "rounded-2xl border border-amber-200 bg-amber-50/80 p-6 sm:p-10 text-center space-y-3 my-4",
 							children: [
@@ -101254,10 +102416,10 @@ function App() {
 								}),
 								/* @__PURE__ */ import_jsx_runtime.jsxs("p", {
 									className: "text-sm text-slate-600 max-w-md mx-auto",
-									children: ["এই কমিউনিকেশন হাবটি বর্তমানে কেবল অনুমোদিত সুপার অ্যাডমিন ও টেস্টারদের জন্য উন্মুক্ত। জরুরি সহায়তায় আমাদের হটলাইনে কল করুন: ", /* @__PURE__ */ import_jsx_runtime.jsx("strong", {
+									children: ["এই কমিউনিকেশন হাবটি বর্তমানে কেবল অনুমোদিত সুপার অ্যাডমিন ও টেস্টারদের জন্য উন্মুক্ত।", settings.hotline ? /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [" জরুরি সহায়তায় যোগাযোগ করুন: ", /* @__PURE__ */ import_jsx_runtime.jsx("strong", {
 										className: "font-mono",
 										children: settings.hotline
-									})]
+									})] }) : ""]
 								}),
 								/* @__PURE__ */ import_jsx_runtime.jsx("button", {
 									type: "button",
@@ -101509,6 +102671,16 @@ function App() {
 								})
 							]
 						}),
+						/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+							className: "rounded-2xl bg-sky-50 border border-sky-200 p-4 space-y-1.5 text-xs",
+							children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+								className: "font-extrabold text-sky-950 flex items-center gap-1.5",
+								children: [/* @__PURE__ */ import_jsx_runtime.jsx(Sparkles, { className: "w-4 h-4 text-sky-700 shrink-0" }), " AI সেটিংস (এআই)"]
+							}), /* @__PURE__ */ import_jsx_runtime.jsx("p", {
+								className: "text-sky-900 leading-relaxed font-medium",
+								children: "ভবিষ্যতে এই AI সেটিংটি অন্য কোথাও সরানো হতে পারে—অ্যাপসের ভেতরেও থাকতে পারে, আবার অ্যাপসের বাইরেও নেওয়া হতে পারে; চূড়ান্ত অবস্থান এখনো নির্ধারিত হয়নি।"
+							})]
+						}),
 						isAdmin && /* @__PURE__ */ import_jsx_runtime.jsxs("a", {
 							href: "/admin/prachin-unified",
 							className: "w-full p-3 rounded-2xl bg-[#FFF1C9] border border-[#E8B23A]/70 text-[#5A4200] text-xs font-bold flex items-center justify-center gap-2 hover:bg-[#ffe8a3]",
@@ -101639,7 +102811,7 @@ function App() {
 						}),
 						/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 							className: "bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs text-slate-600 space-y-1",
-							children: [/* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: ["হটলাইন: ", settings.hotline] }), /* @__PURE__ */ import_jsx_runtime.jsx("p", { children: canAccessChat ? "সরাসরি সহায়তা ও অর্ডারের জন্য নিচের চ্যাট বাটনে ক্লিক করুন।" : "লাইভ চ্যাট বর্তমানে প্রাইভেট অবস্থায় রয়েছে। সরাসরি সহায়তার জন্য হটলাইনে কল করুন।" })]
+							children: [settings.hotline && /* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: ["যোগাযোগের নম্বর: ", settings.hotline] }), /* @__PURE__ */ import_jsx_runtime.jsx("p", { children: canAccessChat ? "সরাসরি সহায়তা ও অর্ডারের জন্য নিচের চ্যাট বাটনে ক্লিক করুন।" : "লাইভ চ্যাট বর্তমানে প্রাইভেট অবস্থায় রয়েছে।" })]
 						}),
 						/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 							className: "flex gap-2",
@@ -107110,8 +108282,8 @@ function LandingPageBuilderPanel() {
 			themeTone: "clean",
 			commissionPercent: 15,
 			productIds: products.slice(0, 3).map((p) => p.id),
-			whatsappNumber: "8801758401861",
-			hotline: "01719397864",
+			whatsappNumber: "",
+			hotline: "",
 			deliveryInsideDhaka: 60,
 			deliveryOutsideDhaka: 120,
 			freeDeliveryMinAmount: 1500,
@@ -109633,7 +110805,7 @@ var COURIER_LABELS = {
 	ecourier: "eCourier"
 };
 function buildWhatsAppUrl(order, adminWhatsapp) {
-	const digits = (order.customerPhone || adminWhatsapp || "8801758401861").replace(/\D/g, "");
+	const digits = (order.customerPhone || adminWhatsapp || "").replace(/\D/g, "");
 	const phone = digits.startsWith("01") ? `88${digits}` : digits;
 	const text = [
 		`প্রাচীন বাজার — অর্ডার আপডেট`,
@@ -110054,7 +111226,7 @@ function OrdersCourierPanel() {
 									/* @__PURE__ */ import_jsx_runtime.jsx("td", {
 										className: "p-3 text-right space-y-1.5",
 										children: /* @__PURE__ */ import_jsx_runtime.jsxs("a", {
-											href: buildWhatsAppUrl(o, notifications?.adminWhatsappNumber || "8801758401861"),
+											href: buildWhatsAppUrl(o, notifications?.adminWhatsappNumber || ""),
 											target: "_blank",
 											rel: "noopener noreferrer",
 											className: "inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold whitespace-nowrap",
@@ -118980,7 +120152,7 @@ function CompanyFinancialSecurityPanel() {
 								type: "text",
 								value: freezeTargetId,
 								onChange: (e) => setFreezeTargetId(e.target.value),
-								placeholder: "e.g. 01700000000 or user_uid",
+								placeholder: "মোবাইল নম্বর বা user_uid",
 								className: "w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl text-xs outline-none focus:border-rose-600"
 							})] }), /* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("label", {
 								className: "text-[11px] font-bold text-slate-700 uppercase",

@@ -175,7 +175,7 @@ export function ProductServiceSlider({
                 if (item.kind === 'product') {
                   const p = item.product;
                   const firstImg = p.imageUrls?.find((u) => typeof u === 'string' && u.trim().length > 0);
-                  const phone = p.contactPhone || '01758401861';
+                  const phone = p.contactPhone || '';
 
                   return (
                     <div
