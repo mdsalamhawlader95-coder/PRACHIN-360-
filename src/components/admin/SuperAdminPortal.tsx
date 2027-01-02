@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import QRCode from 'qrcode';
 import {
   AlertTriangle,
   Archive,
@@ -7,11 +8,14 @@ import {
   Bot,
   Boxes,
   Building2,
+  Check,
   CheckCircle2,
   ChevronRight,
   ClipboardList,
+  Copy,
   Cpu,
   Crown,
+  Download,
   Edit3,
   FolderTree,
   History,
@@ -26,6 +30,7 @@ import {
   Palette,
   PieChart,
   Power,
+  QrCode,
   RefreshCw,
   RotateCcw,
   Route,
@@ -332,10 +337,18 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
   const [mfaError, setMfaError] = useState('');
   const [mfaSubmitting, setMfaSubmitting] = useState(false);
   const [mfaPasscode, setMfaPasscode] = useState('');
+  const [mfaConfirmPasscode, setMfaConfirmPasscode] = useState('');
   const [mfaTotpCode, setMfaTotpCode] = useState('');
-  const [mfaMethodTab, setMfaMethodTab] = useState<'passcode' | 'totp'>('passcode');
+  const [mfaRecoveryCode, setMfaRecoveryCode] = useState('');
+  const [mfaMethodTab, setMfaMethodTab] = useState<'passcode' | 'totp' | 'recovery'>('passcode');
   const [setupTotpSecret, setSetupTotpSecret] = useState('');
   const [setupOtpauthUrl, setSetupOtpauthUrl] = useState('');
+  const [setupQrDataUrl, setSetupQrDataUrl] = useState('');
+  const [setupRecoveryCodes, setSetupRecoveryCodes] = useState<string[]>([]);
+  const [setupBackupConfirmed, setSetupBackupConfirmed] = useState(false);
+  const [secretCopied, setSecretCopied] = useState(false);
+  const [recoveryCopied, setRecoveryCopied] = useState(false);
+  const [recoveryCodesRemaining, setRecoveryCodesRemaining] = useState<number | null>(null);
 
   const [overview, setOverview] = useState<Record<string, number> | null>(null);
   const [lowStockProducts, setLowStockProducts] = useState<
@@ -470,6 +483,9 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
         throw new Error(data?.error || 'MFA স্ট্যাটাস যাচাই ব্যর্থ হয়েছে।');
       }
       setMfaClaimed(Boolean(data.claimed));
+      setRecoveryCodesRemaining(
+        typeof data.recoveryCodesRemaining === 'number' ? data.recoveryCodesRemaining : null,
+      );
       if (data.mfaVerified) {
         setMfaVerified(true);
         void loadDashboardData();
@@ -486,6 +502,10 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
   const handleClaimMfa = async (e: React.FormEvent) => {
     e.preventDefault();
     if (mfaSubmitting) return;
+    if (mfaPasscode !== mfaConfirmPasscode) {
+      setMfaError('দুই ঘরে দেওয়া মাস্টার পাসকোড একই হতে হবে।');
+      return;
+    }
     setMfaSubmitting(true);
     setMfaError('');
     try {
@@ -501,9 +521,16 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
       setInMemorySuperAdminMfaToken(data.mfaToken || '');
       setSetupTotpSecret(data.totpSecret || '');
       setSetupOtpauthUrl(data.otpauthUrl || '');
+      const codes = Array.isArray(data.recoveryCodes) ? (data.recoveryCodes as string[]) : [];
+      setSetupRecoveryCodes(codes);
+      setSetupBackupConfirmed(false);
+      setSecretCopied(false);
+      setRecoveryCopied(false);
+      setRecoveryCodesRemaining(codes.length);
       setMfaPasscode('');
+      setMfaConfirmPasscode('');
       setMfaClaimed(true);
-      if (!data.totpSecret) {
+      if (!data.totpSecret && codes.length === 0) {
         setMfaVerified(true);
         void loadDashboardData();
       }
@@ -523,7 +550,9 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
       const payload =
         mfaMethodTab === 'totp'
           ? { totpCode: mfaTotpCode }
-          : { passcode: mfaPasscode };
+          : mfaMethodTab === 'recovery'
+            ? { recoveryCode: mfaRecoveryCode }
+            : { passcode: mfaPasscode };
       const res = await optionalAuthFetch('/api/platform/super-admin/mfa/verify', {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -536,6 +565,10 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
       setInMemorySuperAdminMfaToken(data.mfaToken || '');
       setMfaPasscode('');
       setMfaTotpCode('');
+      setMfaRecoveryCode('');
+      if (typeof data.recoveryCodesRemaining === 'number') {
+        setRecoveryCodesRemaining(data.recoveryCodesRemaining);
+      }
       setMfaVerified(true);
       void loadDashboardData();
     } catch {
@@ -544,6 +577,71 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
       setMfaSubmitting(false);
     }
   };
+
+  const handleCopySecret = async () => {
+    if (!setupTotpSecret) return;
+    try {
+      await navigator.clipboard.writeText(setupTotpSecret);
+      setSecretCopied(true);
+      window.setTimeout(() => setSecretCopied(false), 2200);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const handleCopyRecoveryCodes = async () => {
+    if (setupRecoveryCodes.length === 0) return;
+    try {
+      await navigator.clipboard.writeText(setupRecoveryCodes.join('\n'));
+      setRecoveryCopied(true);
+      window.setTimeout(() => setRecoveryCopied(false), 2200);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const handleDownloadRecoveryCodes = () => {
+    if (setupRecoveryCodes.length === 0) return;
+    const lines = [
+      'PRACHIN CARE LTD / PRACHIN 360 - SUPER ADMIN RECOVERY CODES',
+      `Account: ${fbUser?.email || 'Super Admin'}`,
+      `Generated At: ${new Date().toISOString()}`,
+      '',
+      'WARNING: Keep this file strictly OFFLINE and PRIVATE.',
+      'Never share these codes in WhatsApp, email, or AI chat.',
+      'Each recovery code is SINGLE-USE only.',
+      '',
+      ...setupRecoveryCodes.map((code, idx) => `${idx + 1}. ${code}`),
+      '',
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'prachin360-super-admin-recovery-codes.txt';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  useEffect(() => {
+    if (!setupOtpauthUrl) {
+      setSetupQrDataUrl('');
+      return;
+    }
+    let cancelled = false;
+    QRCode.toDataURL(setupOtpauthUrl, { width: 200, margin: 1 })
+      .then((url) => {
+        if (!cancelled) setSetupQrDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setSetupQrDataUrl('');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [setupOtpauthUrl]);
 
   useEffect(() => {
     document.title = 'প্রাচীন ৩৬০ অমিনিকেয়ার এআই (Super Admin) • আমার বাজার কন্ট্রোল';
@@ -560,6 +658,13 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
         setMfaVerified(false);
         setSetupTotpSecret('');
         setSetupOtpauthUrl('');
+        setSetupQrDataUrl('');
+        setSetupRecoveryCodes([]);
+        setSetupBackupConfirmed(false);
+        setMfaPasscode('');
+        setMfaConfirmPasscode('');
+        setMfaTotpCode('');
+        setMfaRecoveryCode('');
       }
       setAuthReady(true);
     });
@@ -728,28 +833,40 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
     );
   }
 
-  if (mfaStatusLoading || !mfaVerified || setupTotpSecret) {
+  if (mfaStatusLoading || !mfaVerified || setupTotpSecret || setupRecoveryCodes.length > 0) {
+    const isSetupCompletion = Boolean(setupTotpSecret || setupRecoveryCodes.length > 0);
     return (
-      <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex items-center justify-center p-6">
-        <div className="bg-white border border-slate-200 rounded-3xl p-8 max-w-md w-full space-y-5 shadow-xl">
+      <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex items-center justify-center p-4 sm:p-6">
+        <div
+          className={`bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 w-full space-y-5 shadow-xl ${
+            isSetupCompletion ? 'max-w-lg' : 'max-w-md'
+          }`}
+        >
           <div className="text-center space-y-2">
             <div className="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center bg-amber-50 border border-amber-200 text-amber-800">
-              <ShieldCheck className="w-8 h-8" />
+              {isSetupCompletion ? <QrCode className="w-8 h-8" /> : <ShieldCheck className="w-8 h-8" />}
             </div>
             <h1 className="text-lg font-extrabold text-slate-900">
-              {setupTotpSecret
-                ? 'অথেনটিকেটর TOTP সিক্রেট সংরক্ষণ করুন'
+              {isSetupCompletion
+                ? 'অথেনটিকেটর (TOTP) ও Recovery Code সংরক্ষণ করুন'
                 : !mfaClaimed
                   ? 'প্রথমবার সুপার অ্যাডমিন MFA সেটআপ'
                   : 'সুপার অ্যাডমিন ২য় ধাপ (MFA) যাচাই'}
             </h1>
             <p className="text-xs text-slate-600 leading-relaxed">
-              {setupTotpSecret
-                ? 'নিচের গোপন কী-টি আপনার Google Authenticator বা Authy অ্যাপে যোগ করুন। এটি আর কখনো দেখানো হবে না।'
+              {isSetupCompletion
+                ? 'QR কোড স্ক্যান করে Authenticator অ্যাপ যুক্ত করুন এবং ৮টি সিঙ্গেল-ইউজ Recovery Code অফলাইনে নিরাপদ স্থানে সংরক্ষণ করুন। এগুলো পোর্টালে প্রবেশের পর আর দেখানো হবে না।'
                 : !mfaClaimed
                   ? 'ট্রেজারি, মালিকানা ও অ্যাডমিন প্যানেল সুরক্ষিত রাখতে একটি শক্তিশালী মাস্টার পাসকোড সেট করুন (ন্যূনতম ৬ অক্ষর)। হোয়াটসঅ্যাপ ওটিপি থেকে সম্পূর্ণ আলাদা।'
-                  : 'Google সাইন-ইন সম্পন্ন হয়েছে। এখন আপনার সুপার অ্যাডমিন মাস্টার পাসকোড বা ৬-সংখ্যার TOTP কোড দিন।'}
+                  : 'Google সাইন-ইন সম্পন্ন হয়েছে। এখন আপনার সুপার অ্যাডমিন মাস্টার পাসকোড, ৬-সংখ্যার TOTP কোড অথবা Recovery Code দিন।'}
             </p>
+          </div>
+
+          <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 flex items-start gap-2.5 text-[11px] text-rose-900 font-medium leading-relaxed">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <span>
+              <strong>বিশেষ সতর্কতা:</strong> আপনার Master Passcode, Authenticator Secret বা Recovery Code কখনোই এই চ্যাটে, WhatsApp-এ বা অন্য কারও সাথে শেয়ার করবেন না।
+            </span>
           </div>
 
           {mfaError && (
@@ -762,28 +879,114 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
             <div className="py-6 text-center text-xs font-semibold text-slate-500">
               নিরাপত্তা নীতি ও MFA স্ট্যাটাস যাচাই হচ্ছে...
             </div>
-          ) : setupTotpSecret ? (
+          ) : isSetupCompletion ? (
             <div className="space-y-4">
-              <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 space-y-2 text-left">
-                <div className="text-[11px] font-bold text-amber-900">Authenticator Secret Key (Manual Entry)</div>
-                <div className="font-mono text-xs break-all bg-white border border-amber-200 rounded-xl p-2.5 text-slate-900 select-all">
-                  {setupTotpSecret}
-                </div>
-                {setupOtpauthUrl && (
-                  <div className="text-[10px] text-amber-800 break-all font-mono">
-                    {setupOtpauthUrl}
+              {setupTotpSecret && (
+                <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 space-y-3 text-left">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-amber-950">
+                      ১. Authenticator অ্যাপ যুক্ত করুন (Google Authenticator / Authy)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopySecret()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                    >
+                      {secretCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                      {secretCopied ? 'কপি হয়েছে' : 'সিক্রেট কপি'}
+                    </button>
                   </div>
-                )}
-              </div>
+
+                  {setupQrDataUrl && (
+                    <div className="flex justify-center py-1">
+                      <div className="p-2.5 bg-white rounded-2xl border border-amber-200 shadow-xs">
+                        <img
+                          src={setupQrDataUrl}
+                          alt="Super Admin Authenticator QR Code"
+                          className="w-40 h-40 object-contain"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-bold text-amber-900">Manual Entry Secret Key</div>
+                    <div className="font-mono text-xs break-all bg-white border border-amber-200 rounded-xl p-2.5 text-slate-900 select-all text-center font-bold tracking-wider">
+                      {setupTotpSecret}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {setupRecoveryCodes.length > 0 && (
+                <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-3 text-left">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-extrabold text-slate-900">
+                        ২. অফলাইন Recovery Codes (৮টি • প্রতিটি ১ বার ব্যবহারযোগ্য)
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        পাসকোড বা ফোন হারালে পোর্টাল আনলক করতে এগুলো কাজে লাগবে।
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyRecoveryCodes()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-bold text-slate-800 hover:bg-slate-100"
+                      >
+                        {recoveryCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                        {recoveryCopied ? 'কপি হয়েছে' : 'সব কপি'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDownloadRecoveryCodes}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 text-[11px] font-bold text-white hover:bg-slate-800"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        ডাউনলোড (.txt)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    {setupRecoveryCodes.map((code) => (
+                      <div
+                        key={code}
+                        className="bg-white border border-slate-200 rounded-xl py-2 px-3 text-center font-mono text-xs font-bold text-slate-900 tracking-wider select-all"
+                      >
+                        {code}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <label className="flex items-start gap-2.5 rounded-xl bg-emerald-50 border border-emerald-200 p-3 cursor-pointer text-xs text-emerald-950 font-medium">
+                <input
+                  type="checkbox"
+                  checked={setupBackupConfirmed}
+                  onChange={(e) => setSetupBackupConfirmed(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-emerald-700 shrink-0"
+                />
+                <span>
+                  আমি Authenticator অ্যাপে QR/সিক্রেট যুক্ত করেছি এবং Recovery Code অফলাইনে নিরাপদ স্থানে সংরক্ষণ করেছি।
+                </span>
+              </label>
+
               <button
                 type="button"
+                disabled={!setupBackupConfirmed}
                 onClick={() => {
                   setSetupTotpSecret('');
                   setSetupOtpauthUrl('');
+                  setSetupQrDataUrl('');
+                  setSetupRecoveryCodes([]);
+                  setSetupBackupConfirmed(false);
                   setMfaVerified(true);
                   void loadDashboardData();
                 }}
-                className="w-full py-3 rounded-xl text-white text-sm font-bold shadow-md transition hover:opacity-90"
+                className="w-full py-3 rounded-xl text-white text-sm font-bold shadow-md transition hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
                 style={{ backgroundColor: themeColors.primary }}
               >
                 সংরক্ষণ করেছি — সুপার অ্যাডমিন পোর্টালে প্রবেশ করুন
@@ -797,7 +1000,20 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
                   type="password"
                   value={mfaPasscode}
                   onChange={(e) => setMfaPasscode(e.target.value)}
-                  placeholder="শক্তিশালী পাসকোড লিখুন"
+                  placeholder="শক্তিশালী মাস্টার পাসকোড লিখুন"
+                  minLength={6}
+                  maxLength={64}
+                  required
+                  className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white text-sm font-mono outline-none"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700">পাসকোড নিশ্চিত করুন (আবার লিখুন)</label>
+                <input
+                  type="password"
+                  value={mfaConfirmPasscode}
+                  onChange={(e) => setMfaConfirmPasscode(e.target.value)}
+                  placeholder="একই পাসকোড পুনরায় লিখুন"
                   minLength={6}
                   maxLength={64}
                   required
@@ -810,16 +1026,16 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
                 className="w-full py-3 rounded-xl text-white text-sm font-bold shadow-md transition hover:opacity-90 disabled:opacity-60"
                 style={{ backgroundColor: themeColors.primary }}
               >
-                {mfaSubmitting ? 'সেটআপ হচ্ছে...' : 'MFA পাসকোড সেট করে প্রবেশ করুন'}
+                {mfaSubmitting ? 'সেটআপ হচ্ছে...' : 'মাস্টার পাসকোড, Authenticator ও Recovery Code তৈরি করুন'}
               </button>
             </form>
           ) : (
             <form onSubmit={handleVerifyMfa} className="space-y-4">
-              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 text-xs font-bold">
+              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 text-[11px] font-bold">
                 <button
                   type="button"
                   onClick={() => setMfaMethodTab('passcode')}
-                  className={`py-2 rounded-lg transition ${
+                  className={`py-2 px-1 rounded-lg transition ${
                     mfaMethodTab === 'passcode' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                   }`}
                 >
@@ -828,11 +1044,20 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
                 <button
                   type="button"
                   onClick={() => setMfaMethodTab('totp')}
-                  className={`py-2 rounded-lg transition ${
+                  className={`py-2 px-1 rounded-lg transition ${
                     mfaMethodTab === 'totp' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                   }`}
                 >
-                  TOTP কোড (৬-সংখ্যা)
+                  TOTP (৬-সংখ্যা)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMfaMethodTab('recovery')}
+                  className={`py-2 px-1 rounded-lg transition ${
+                    mfaMethodTab === 'recovery' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  Recovery Code
                 </button>
               </div>
 
@@ -846,7 +1071,7 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
                   maxLength={64}
                   className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white text-sm font-mono outline-none"
                 />
-              ) : (
+              ) : mfaMethodTab === 'totp' ? (
                 <input
                   type="text"
                   inputMode="numeric"
@@ -858,6 +1083,22 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
                   maxLength={6}
                   className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white text-sm font-mono tracking-widest text-center outline-none"
                 />
+              ) : (
+                <div className="space-y-1.5">
+                  <input
+                    type="text"
+                    value={mfaRecoveryCode}
+                    onChange={(e) => setMfaRecoveryCode(e.target.value.toUpperCase().slice(0, 16))}
+                    placeholder="রিকভারি কোড লিখুন (যেমন ABCD-EF12)"
+                    required
+                    maxLength={16}
+                    className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white text-sm font-mono tracking-wider text-center uppercase outline-none"
+                  />
+                  <div className="text-[11px] text-slate-500 text-center">
+                    প্রতিটি রিকভারি কোড কেবল একবার ব্যবহারযোগ্য
+                    {recoveryCodesRemaining !== null ? ` • অবশিষ্ট কোড: ${recoveryCodesRemaining}টি` : ''}
+                  </div>
+                </div>
               )}
 
               <button

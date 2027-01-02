@@ -76,6 +76,7 @@ import {
 import {
   claimSuperAdminMfa,
   getSuperAdminMfaStatus,
+  regenerateSuperAdminRecoveryCodes,
   verifyMasterSecurityPin,
   verifySuperAdminMfaChallenge,
   verifySuperAdminMfaToken,
@@ -322,6 +323,30 @@ platformRouter.post('/super-admin/mfa/verify', optionalAuth, requireSuperAdmin, 
     res.status(500).json({ ok: false, error: 'MFA যাচাই সম্পন্ন করা যায়নি।' });
   }
 });
+
+platformRouter.post(
+  '/super-admin/mfa/recovery-codes/regenerate',
+  optionalAuth,
+  requireSuperAdminMfa,
+  async (req: AuthRequest, res) => {
+    try {
+      const result = await regenerateSuperAdminRecoveryCodes({
+        actorUid: req.user!.uid,
+        actorEmail: req.user!.email || '',
+        passcode: String(req.body?.passcode ?? req.body?.pin ?? '').trim(),
+        totpCode: String(req.body?.totpCode ?? '').trim(),
+      });
+      if (!result.ok) {
+        res.status(result.status).json(result);
+        return;
+      }
+      res.json(result);
+    } catch (err) {
+      console.error('POST /super-admin/mfa/recovery-codes/regenerate error:', err);
+      res.status(500).json({ ok: false, error: 'নতুন রিকভারি কোড তৈরি করা যায়নি।' });
+    }
+  },
+);
 
 function resolveConfinedUploadPath(filename: string): string | null {
   const base = path.basename(filename);

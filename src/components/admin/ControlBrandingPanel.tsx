@@ -4,6 +4,7 @@ import {
   Check,
   CheckCircle2,
   Cross,
+  Download,
   History,
   ImagePlus,
   Lock,
@@ -50,6 +51,9 @@ export function ControlBrandingPanel({
   const [secPin, setSecPin] = useState('');
   const [secChangeReqId, setSecChangeReqId] = useState('');
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  const [regenPasscode, setRegenPasscode] = useState('');
+  const [regenTotp, setRegenTotp] = useState('');
+  const [regenBusy, setRegenBusy] = useState(false);
   const [tests, setTests] = useState<TestResult | null>(null);
   const [uploadingField, setUploadingField] = useState<string>('');
   const [savingBranding, setSavingBranding] = useState(false);
@@ -294,6 +298,57 @@ export function ControlBrandingPanel({
     setSecurity(d.settings);
     if (Array.isArray(d.recoveryCodes)) setRecoveryCodes(d.recoveryCodes);
     setMsg(setupMfa ? 'MFA / TOTP সিক্রেট ও রিকভারি কোড তৈরি হয়েছে (সুরক্ষিতভাবে সংরক্ষণ করুন)।' : 'ডুয়াল-কন্ট্রোল অনুমোদন সহ সিকিউরিটি সেটিংস সেভ হয়েছে।');
+  };
+
+  const handleRegenerateRecoveryCodes = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (regenBusy) return;
+    setRegenBusy(true);
+    setErr('');
+    setMsg('');
+    try {
+      const res = await optionalAuthFetch('/api/platform/super-admin/mfa/recovery-codes/regenerate', {
+        method: 'POST',
+        body: JSON.stringify({
+          passcode: regenPasscode.trim(),
+          totpCode: regenTotp.trim(),
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.ok) {
+        setErr(d.error || 'নতুন রিকভারি কোড তৈরি করা যায়নি।');
+        return;
+      }
+      setRecoveryCodes(Array.isArray(d.recoveryCodes) ? d.recoveryCodes : []);
+      setRegenPasscode('');
+      setRegenTotp('');
+      setMsg('নতুন ৮টি সিঙ্গেল-ইউজ রিকভারি কোড তৈরি হয়েছে (আগের কোডগুলো বাতিল হয়েছে)। অফলাইনে সংরক্ষণ করুন।');
+      await loadData();
+    } finally {
+      setRegenBusy(false);
+    }
+  };
+
+  const handleDownloadRecoveryTxt = () => {
+    if (recoveryCodes.length === 0) return;
+    const lines = [
+      'PRACHIN CARE LTD / PRACHIN 360 - SUPER ADMIN RECOVERY CODES',
+      `Generated At: ${new Date().toISOString()}`,
+      '',
+      'WARNING: Keep strictly OFFLINE. Never share in WhatsApp, email, or chat.',
+      '',
+      ...recoveryCodes.map((c, idx) => `${idx + 1}. ${c}`),
+      '',
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'prachin360-super-admin-recovery-codes.txt';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   };
 
   const handleRunTests = async () => {
@@ -895,13 +950,58 @@ export function ControlBrandingPanel({
               </button>
             </div>
             {recoveryCodes.length > 0 && (
-              <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 space-y-2">
-                <div className="text-xs font-bold text-amber-950">রিকভারি কোড (এগুলো শুধু একবারই দেখানো হবে — নিরাপদ স্থানে সংরক্ষণ করুন):</div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono text-xs font-bold">
-                  {recoveryCodes.map((c) => <div key={c} className="bg-white border border-amber-200 rounded-lg px-2 py-1 text-center">{c}</div>)}
+              <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-amber-950">রিকভারি কোড (এগুলো শুধু একবারই দেখানো হবে — নিরাপদ স্থানে সংরক্ষণ করুন):</div>
+                  <button
+                    type="button"
+                    onClick={handleDownloadRecoveryTxt}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold"
+                  >
+                    <Download className="w-3.5 h-3.5" /> ডাউনলোড (.txt)
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-xs font-bold">
+                  {recoveryCodes.map((c) => <div key={c} className="bg-white border border-amber-200 rounded-lg px-2 py-1 text-center select-all">{c}</div>)}
                 </div>
               </div>
             )}
+
+            <form onSubmit={handleRegenerateRecoveryCodes} className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-slate-900">সুপার অ্যাডমিন Recovery Code পুনরায় তৈরি করুন</div>
+                  <div className="text-[11px] text-slate-500">
+                    বর্তমান অবশিষ্ট রিকভারি কোড: <strong className="text-slate-800">{security.recoveryCodesCount}টি</strong> • নতুন ব্যাচ তৈরি করলে পুরোনো অব্যবহৃত কোড বাতিল হয়ে যাবে।
+                  </div>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <input
+                  type="password"
+                  value={regenPasscode}
+                  onChange={(e) => setRegenPasscode(e.target.value)}
+                  placeholder="মাস্টার পাসকোড দিন (অথবা ডানে TOTP)"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono"
+                />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={regenTotp}
+                  onChange={(e) => setRegenTotp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="৬-সংখ্যার Authenticator কোড"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={regenBusy || (!regenPasscode.trim() && regenTotp.trim().length !== 6)}
+                className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold disabled:opacity-50"
+              >
+                {regenBusy ? 'তৈরি হচ্ছে...' : 'নতুন ৮টি Recovery Code তৈরি করুন'}
+              </button>
+            </form>
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">

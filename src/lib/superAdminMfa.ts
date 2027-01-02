@@ -2,12 +2,15 @@ import crypto from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { adminSecuritySettings } from '../db/platformSchema.ts';
+import { ensurePlatformSeed } from '../db/platformSeed.ts';
 import { kvGet, kvSet } from './kvStore.ts';
+import { encryptCredential } from './saas/crypto.ts';
 import { logPlatformAudit } from './saas/tenantContext.ts';
 
 const MFA_CREDENTIAL_KEY = 'sys.super_admin_mfa_credential';
 const MFA_HMAC_KEY = 'sys.super_admin_mfa_hmac_secret';
 const MFA_TOKEN_TTL_MS = 60 * 60 * 1000; // 60 minutes
+const RECOVERY_CODES_COUNT = 8;
 
 const WEAK_DISALLOWED_PASSCODES = new Set([
   '360360',
@@ -24,6 +27,7 @@ export interface SuperAdminMfaCredentialRecord {
   passcodeSalt: string;
   passcodeHash: string;
   totpSecret: string;
+  recoveryCodesHash?: string[];
   claimedByUid: string;
   claimedByEmail: string;
   claimedAt: string;
@@ -59,6 +63,37 @@ function timingSafeStrEq(aRaw: string, bRaw: string): boolean {
   const b = Buffer.from(String(bRaw || ''), 'utf8');
   if (a.length === 0 || a.length !== b.length) return false;
   return crypto.timingSafeEqual(a, b);
+}
+
+export function normalizeRecoveryCode(raw: unknown): string {
+  return String(raw || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .trim();
+}
+
+function hashRecoveryCode(normalizedCode: string): string {
+  return crypto.createHash('sha256').update(normalizedCode).digest('hex');
+}
+
+function generateRecoveryCodeBatch(count = RECOVERY_CODES_COUNT): {
+  displayCodes: string[];
+  hashes: string[];
+} {
+  const seen = new Set<string>();
+  const displayCodes: string[] = [];
+  const hashes: string[] = [];
+
+  while (displayCodes.length < count) {
+    const rawHex = crypto.randomBytes(4).toString('hex').toUpperCase();
+    if (seen.has(rawHex)) continue;
+    seen.add(rawHex);
+    const formatted = `${rawHex.slice(0, 4)}-${rawHex.slice(4, 8)}`;
+    displayCodes.push(formatted);
+    hashes.push(hashRecoveryCode(rawHex));
+  }
+
+  return { displayCodes, hashes };
 }
 
 async function getMfaHmacSecret(): Promise<string> {
@@ -167,14 +202,32 @@ export async function getSuperAdminMfaStatus(): Promise<{
   envPinConfigured: boolean;
   claimed: boolean;
   totpConfigured: boolean;
+  recoveryCodesRemaining: number;
   claimedAt: string | null;
 }> {
   const envPinConfigured = Boolean((process.env.FINANCIAL_SECURITY_PIN || '').trim());
   const stored = await getStoredMfaCredential();
+  let dbRecoveryCount = 0;
+  try {
+    const [sec] = await db
+      .select({ recoveryCodesHash: adminSecuritySettings.recoveryCodesHash })
+      .from(adminSecuritySettings)
+      .where(eq(adminSecuritySettings.configKey, 'global'))
+      .limit(1);
+    if (sec && Array.isArray(sec.recoveryCodesHash)) {
+      dbRecoveryCount = sec.recoveryCodesHash.length;
+    }
+  } catch {
+    dbRecoveryCount = 0;
+  }
+  const kvRecoveryCount = Array.isArray(stored?.recoveryCodesHash)
+    ? stored.recoveryCodesHash.length
+    : 0;
   return {
     envPinConfigured,
     claimed: envPinConfigured || Boolean(stored),
     totpConfigured: Boolean(stored?.totpSecret),
+    recoveryCodesRemaining: dbRecoveryCount > 0 ? dbRecoveryCount : kvRecoveryCount,
     claimedAt: stored?.claimedAt || null,
   };
 }
@@ -202,6 +255,7 @@ export async function claimSuperAdminMfa(input: {
       expiresAt: string;
       totpSecret: string;
       otpauthUrl: string;
+      recoveryCodes: string[];
     }
   | { ok: false; status: number; code: string; error: string }
 > {
@@ -236,18 +290,32 @@ export async function claimSuperAdminMfa(input: {
   const passcodeSalt = crypto.randomBytes(16).toString('hex');
   const passcodeHash = hashPasscodeScrypt(passcode, passcodeSalt);
   const totpSecret = encodeBase32(crypto.randomBytes(20));
+  const recoveryBatch = generateRecoveryCodeBatch(RECOVERY_CODES_COUNT);
   const nowIso = new Date().toISOString();
 
   const record: SuperAdminMfaCredentialRecord = {
     passcodeSalt,
     passcodeHash,
     totpSecret,
+    recoveryCodesHash: recoveryBatch.hashes,
     claimedByUid: input.actorUid,
     claimedByEmail: input.actorEmail,
     claimedAt: nowIso,
   };
 
   await kvSet(MFA_CREDENTIAL_KEY, record, 'Super Admin MFA Credential', input.actorUid);
+
+  await ensurePlatformSeed();
+  await db
+    .update(adminSecuritySettings)
+    .set({
+      mfaEnabled: true,
+      totpSecretEncrypted: encryptCredential(totpSecret),
+      recoveryCodesHash: recoveryBatch.hashes,
+      updatedByUid: input.actorUid,
+      updatedAt: new Date(),
+    })
+    .where(eq(adminSecuritySettings.configKey, 'global'));
 
   const signed = await signSuperAdminMfaToken({
     uid: input.actorUid,
@@ -261,7 +329,7 @@ export async function claimSuperAdminMfa(input: {
     eventType: 'SECURITY:SUPER_ADMIN_MFA_CLAIMED',
     resourceType: 'super_admin_mfa',
     resourceId: input.actorUid,
-    summary: `Super Admin MFA credential initialized and TOTP secret provisioned for ${input.actorEmail}`,
+    summary: `Super Admin MFA credential, TOTP secret, and ${recoveryBatch.displayCodes.length} single-use recovery codes initialized for ${input.actorEmail}`,
   });
 
   const label = encodeURIComponent(`Prachin360:${input.actorEmail}`);
@@ -273,6 +341,7 @@ export async function claimSuperAdminMfa(input: {
     expiresAt: new Date(signed.exp).toISOString(),
     totpSecret,
     otpauthUrl,
+    recoveryCodes: recoveryBatch.displayCodes,
   };
 }
 
@@ -338,7 +407,13 @@ export async function verifySuperAdminMfaChallenge(input: {
   actorUid: string;
   actorEmail: string;
 }): Promise<
-  | { ok: true; method: 'passcode' | 'totp' | 'recovery_code'; mfaToken: string; expiresAt: string }
+  | {
+      ok: true;
+      method: 'passcode' | 'totp' | 'recovery_code';
+      mfaToken: string;
+      expiresAt: string;
+      recoveryCodesRemaining?: number;
+    }
   | { ok: false; status: number; code: string; error: string }
 > {
   const rateKey = `mfa_verify:${input.actorUid}`;
@@ -353,7 +428,7 @@ export async function verifySuperAdminMfaChallenge(input: {
 
   const passcode = String(input.passcode || '').trim();
   const totpCode = String(input.totpCode || '').replace(/\s+/g, '').trim();
-  const recoveryCode = String(input.recoveryCode || '').trim().toUpperCase();
+  const recoveryCodeNorm = normalizeRecoveryCode(input.recoveryCode);
 
   const status = await getSuperAdminMfaStatus();
   if (!status.claimed) {
@@ -366,6 +441,7 @@ export async function verifySuperAdminMfaChallenge(input: {
   }
 
   let matchedMethod: 'passcode' | 'totp' | 'recovery_code' | null = null;
+  let recoveryCodesRemaining: number | undefined;
 
   if (passcode && (await verifyMasterSecurityPin(passcode))) {
     matchedMethod = 'passcode';
@@ -374,7 +450,8 @@ export async function verifySuperAdminMfaChallenge(input: {
     if (stored?.totpSecret && verifyTotpCode(stored.totpSecret, totpCode)) {
       matchedMethod = 'totp';
     }
-  } else if (recoveryCode) {
+  } else if (recoveryCodeNorm) {
+    const codeHash = hashRecoveryCode(recoveryCodeNorm);
     const [sec] = await db
       .select({
         id: adminSecuritySettings.id,
@@ -384,16 +461,34 @@ export async function verifySuperAdminMfaChallenge(input: {
       .where(eq(adminSecuritySettings.configKey, 'global'))
       .limit(1);
 
-    if (sec && Array.isArray(sec.recoveryCodesHash) && sec.recoveryCodesHash.length > 0) {
-      const codeHash = crypto.createHash('sha256').update(recoveryCode).digest('hex');
-      if (sec.recoveryCodesHash.includes(codeHash)) {
-        const remaining = sec.recoveryCodesHash.filter((h) => h !== codeHash);
+    const stored = await getStoredMfaCredential();
+    const inDb = Boolean(sec && Array.isArray(sec.recoveryCodesHash) && sec.recoveryCodesHash.includes(codeHash));
+    const inKv = Boolean(
+      stored && Array.isArray(stored.recoveryCodesHash) && stored.recoveryCodesHash.includes(codeHash),
+    );
+
+    if (inDb || inKv) {
+      if (inDb && sec) {
+        const remainingDb = sec.recoveryCodesHash.filter((h) => h !== codeHash);
         await db
           .update(adminSecuritySettings)
-          .set({ recoveryCodesHash: remaining, updatedAt: new Date() })
+          .set({ recoveryCodesHash: remainingDb, updatedAt: new Date() })
           .where(eq(adminSecuritySettings.id, sec.id));
-        matchedMethod = 'recovery_code';
+        recoveryCodesRemaining = remainingDb.length;
       }
+      if (inKv && stored) {
+        const remainingKv = (stored.recoveryCodesHash || []).filter((h) => h !== codeHash);
+        await kvSet(
+          MFA_CREDENTIAL_KEY,
+          { ...stored, recoveryCodesHash: remainingKv },
+          'Super Admin MFA Credential',
+          input.actorUid,
+        );
+        if (recoveryCodesRemaining === undefined) {
+          recoveryCodesRemaining = remainingKv.length;
+        }
+      }
+      matchedMethod = 'recovery_code';
     }
   }
 
@@ -412,7 +507,7 @@ export async function verifySuperAdminMfaChallenge(input: {
       ok: false,
       status: 403,
       code: 'INVALID_MFA',
-      error: 'পাসকোড বা ৬-সংখ্যার অথেনটিকেটর কোড সঠিক নয়।',
+      error: 'পাসকোড, ৬-সংখ্যার অথেনটিকেটর কোড অথবা রিকভারি কোড সঠিক নয়।',
     };
   }
 
@@ -430,7 +525,10 @@ export async function verifySuperAdminMfaChallenge(input: {
     resourceType: 'super_admin_mfa',
     resourceId: input.actorUid,
     summary: `Super Admin MFA verified via ${matchedMethod}`,
-    metadata: { method: matchedMethod },
+    metadata: {
+      method: matchedMethod,
+      ...(recoveryCodesRemaining !== undefined ? { recoveryCodesRemaining } : {}),
+    },
   });
 
   return {
@@ -438,5 +536,84 @@ export async function verifySuperAdminMfaChallenge(input: {
     method: matchedMethod,
     mfaToken: signed.token,
     expiresAt: new Date(signed.exp).toISOString(),
+    ...(recoveryCodesRemaining !== undefined ? { recoveryCodesRemaining } : {}),
   };
 }
+
+export async function regenerateSuperAdminRecoveryCodes(input: {
+  actorUid: string;
+  actorEmail: string;
+  passcode?: string;
+  totpCode?: string;
+}): Promise<
+  | { ok: true; recoveryCodes: string[]; recoveryCodesRemaining: number }
+  | { ok: false; status: number; code: string; error: string }
+> {
+  const status = await getSuperAdminMfaStatus();
+  if (!status.claimed) {
+    return {
+      ok: false,
+      status: 428,
+      code: 'MFA_SETUP_REQUIRED',
+      error: 'MFA এখনো সেটআপ করা হয়নি।',
+    };
+  }
+
+  const passcode = String(input.passcode || '').trim();
+  const totpCode = String(input.totpCode || '').replace(/\s+/g, '').trim();
+  const stored = await getStoredMfaCredential();
+
+  let verified = false;
+  if (passcode && (await verifyMasterSecurityPin(passcode))) {
+    verified = true;
+  } else if (totpCode && stored?.totpSecret && verifyTotpCode(stored.totpSecret, totpCode)) {
+    verified = true;
+  }
+
+  if (!verified) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'INVALID_MFA',
+      error: 'নতুন রিকভারি কোড তৈরি করতে সঠিক মাস্টার পাসকোড বা TOTP কোড দিন।',
+    };
+  }
+
+  const batch = generateRecoveryCodeBatch(RECOVERY_CODES_COUNT);
+
+  if (stored) {
+    await kvSet(
+      MFA_CREDENTIAL_KEY,
+      { ...stored, recoveryCodesHash: batch.hashes },
+      'Super Admin MFA Credential',
+      input.actorUid,
+    );
+  }
+
+  await ensurePlatformSeed();
+  await db
+    .update(adminSecuritySettings)
+    .set({
+      recoveryCodesHash: batch.hashes,
+      updatedByUid: input.actorUid,
+      updatedAt: new Date(),
+    })
+    .where(eq(adminSecuritySettings.configKey, 'global'));
+
+  await logPlatformAudit({
+    actorUid: input.actorUid,
+    actorEmail: input.actorEmail,
+    actorRole: 'super_admin',
+    eventType: 'SECURITY:SUPER_ADMIN_RECOVERY_CODES_REGENERATED',
+    resourceType: 'super_admin_mfa',
+    resourceId: input.actorUid,
+    summary: `Generated ${batch.displayCodes.length} fresh single-use Super Admin recovery codes for ${input.actorEmail}`,
+  });
+
+  return {
+    ok: true,
+    recoveryCodes: batch.displayCodes,
+    recoveryCodesRemaining: batch.hashes.length,
+  };
+}
+
