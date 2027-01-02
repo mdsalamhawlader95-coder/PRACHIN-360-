@@ -10,7 +10,6 @@ import {
   PhoneCall,
   Play,
   Search,
-  Settings2,
   ShoppingBag,
   X,
   ZoomIn,
@@ -34,7 +33,6 @@ interface SupplementsViewProps {
   onBack: () => void;
   onOrderProduct: (product: ProductDTO) => void;
   onLiveChat: (message: string) => void;
-  onOpenAdminSupplements: () => void;
 }
 
 const FORM_FILTERS = [
@@ -465,7 +463,6 @@ export function SupplementsView({
   onBack,
   onOrderProduct,
   onLiveChat,
-  onOpenAdminSupplements,
 }: SupplementsViewProps) {
   const [search, setSearch] = useState('');
   const [formFilter, setFormFilter] = useState<string>('সব');
@@ -615,14 +612,6 @@ export function SupplementsView({
                 </button>
               ))}
             </div>
-
-            <button
-              type="button"
-              onClick={onOpenAdminSupplements}
-              className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-[#8E1B31] text-white text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
-            >
-              <Settings2 className="w-4 h-4" /> সুপার অ্যাডমিন কন্ট্রোল
-            </button>
           </div>
         </div>
 

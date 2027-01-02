@@ -45,7 +45,6 @@ import {
   Search,
   Send,
   Settings,
-  Shield,
   ShieldCheck,
   ShoppingBag,
   Smartphone,
@@ -191,7 +190,6 @@ export interface BkashChatBookShellProps {
   onFundsUpdated?: (newWalletBalance: number) => void;
   onOpenCompanySignupQr?: () => void;
   onOpenCustomerQr?: () => void;
-  onOpenBalancePermissionPanel?: () => void;
 }
 
 export function BkashChatBookShell(props: BkashChatBookShellProps) {
@@ -206,7 +204,7 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
     lang,
     onChangeLang,
     isSignedIn,
-    isAdmin,
+    isAdmin: _isAdmin,
     userName,
     userPhone,
     userSubtitle,
@@ -664,9 +662,6 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
               ...(props.onOpenCustomerQr
                 ? [{ icon: QrCode, label: 'আমার ব্যক্তিগত QR কোড', onClick: () => props.onOpenCustomerQr?.() }]
                 : []),
-              ...(isAdmin && props.onOpenBalancePermissionPanel
-                ? [{ icon: Users, label: 'কাস্টমার অ্যাকাউন্ট (Admin)', onClick: () => props.onOpenBalancePermissionPanel?.() }]
-                : []),
               { icon: Bot, label: 'ভার্চুয়াল অ্যাসিস্টেন্ট', onClick: () => openNoteItem('virtual_assistant') },
             ].map((row) => {
               const Icon = row.icon;
@@ -685,16 +680,6 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
                 </button>
               );
             })}
-
-            {isAdmin && (
-              <a
-                href="/admin/prachin-unified"
-                onClick={() => setMenuOpen(false)}
-                className="mx-2 my-1.5 px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-bold text-xs flex items-center gap-2 hover:bg-amber-100"
-              >
-                <Shield className="w-4 h-4 shrink-0" /> সুপার অ্যাডমিন পোর্টাল
-              </a>
-            )}
 
             <div className="border-t border-slate-100 mt-1 pt-1">
               {isSignedIn ? (
@@ -2177,15 +2162,6 @@ export function BkashChatBookShell(props: BkashChatBookShellProps) {
                       className="px-3.5 py-2 rounded-xl border border-sky-200 bg-sky-50 text-xs font-bold text-sky-900 hover:bg-sky-100 inline-flex items-center gap-1.5"
                     >
                       <QrCode className="w-3.5 h-3.5" /> আমার ব্যক্তিগত QR কোড
-                    </button>
-                  )}
-                  {isAdmin && props.onOpenBalancePermissionPanel && (
-                    <button
-                      type="button"
-                      onClick={props.onOpenBalancePermissionPanel}
-                      className="px-3.5 py-2 rounded-xl border border-amber-200 bg-amber-50 text-xs font-bold text-amber-900 hover:bg-amber-100 inline-flex items-center gap-1.5"
-                    >
-                      <Users className="w-3.5 h-3.5" /> কাস্টমার অ্যাকাউন্ট (Admin)
                     </button>
                   )}
                   {props.onOpenCompanySignupQr && (

@@ -44,8 +44,8 @@ export const DEFAULT_ROLE_OTP_POLICIES: Record<UserRole, RoleOtpPolicyConfig> = 
   },
   divisional: {
     role: 'divisional',
-    allowedChannels: ['whatsapp', 'gmail', 'totp'],
-    defaultChannel: 'whatsapp',
+    allowedChannels: ['totp', 'gmail'],
+    defaultChannel: 'totp',
     requiresBiometric: true,
     requiresPasskey: true,
     maxDailyTransferLimit: 10000000,
@@ -53,8 +53,8 @@ export const DEFAULT_ROLE_OTP_POLICIES: Record<UserRole, RoleOtpPolicyConfig> = 
   },
   owner: {
     role: 'owner',
-    allowedChannels: ['whatsapp', 'gmail', 'totp'],
-    defaultChannel: 'whatsapp',
+    allowedChannels: ['totp', 'gmail'],
+    defaultChannel: 'totp',
     requiresBiometric: true,
     requiresPasskey: true,
     maxDailyTransferLimit: 50000000,
@@ -62,8 +62,8 @@ export const DEFAULT_ROLE_OTP_POLICIES: Record<UserRole, RoleOtpPolicyConfig> = 
   },
   super_admin: {
     role: 'super_admin',
-    allowedChannels: ['whatsapp', 'gmail', 'totp'],
-    defaultChannel: 'whatsapp',
+    allowedChannels: ['totp', 'gmail'],
+    defaultChannel: 'totp',
     requiresBiometric: true,
     requiresPasskey: true,
     maxDailyTransferLimit: 200000000,
@@ -91,9 +91,30 @@ export const DEFAULT_SUPER_ADMIN_ROOMS: SuperAdminRoomConfig[] = [
   { roomId: 'audit_logs', iconName: 'History', labelBn: 'সিকিউরিটি ও অডিট লগ', labelEn: 'Security & Audit Logs', routePath: 'audit', enabled: true, requiredRole: 'super_admin' },
 ];
 
+const PRIVILEGED_ROLES = new Set<UserRole>(['divisional', 'owner', 'super_admin']);
+
+function enforceWhatsAppIsolation(cfg: RoleOtpPolicyConfig): RoleOtpPolicyConfig {
+  if (!PRIVILEGED_ROLES.has(cfg.role)) return cfg;
+  const filtered = (cfg.allowedChannels || []).filter((ch) => ch !== 'whatsapp');
+  const allowedChannels: OtpChannel[] = filtered.length > 0 ? filtered : ['totp', 'gmail'];
+  const defaultChannel: OtpChannel =
+    cfg.defaultChannel === 'whatsapp' || !allowedChannels.includes(cfg.defaultChannel)
+      ? allowedChannels[0]
+      : cfg.defaultChannel;
+  return { ...cfg, allowedChannels, defaultChannel };
+}
+
 export async function getRoleOtpPolicies(): Promise<Record<UserRole, RoleOtpPolicyConfig>> {
   const stored = await kvGet<Record<UserRole, RoleOtpPolicyConfig>>(KV_KEYS.ROLE_OTP_POLICIES || 'sys.role_otp_policies', DEFAULT_ROLE_OTP_POLICIES);
-  return { ...DEFAULT_ROLE_OTP_POLICIES, ...(stored || {}) };
+  const merged = { ...DEFAULT_ROLE_OTP_POLICIES, ...(stored || {}) };
+  return {
+    customer: merged.customer,
+    user: merged.user,
+    marketing: merged.marketing,
+    divisional: enforceWhatsAppIsolation(merged.divisional),
+    owner: enforceWhatsAppIsolation(merged.owner),
+    super_admin: enforceWhatsAppIsolation(merged.super_admin),
+  };
 }
 
 export async function saveRoleOtpPolicy(role: UserRole, patch: Partial<RoleOtpPolicyConfig>, actorUid: string): Promise<Record<UserRole, RoleOtpPolicyConfig>> {
@@ -101,7 +122,7 @@ export async function saveRoleOtpPolicy(role: UserRole, patch: Partial<RoleOtpPo
   if (!policies[role]) {
     throw new Error(`Invalid role: ${role}`);
   }
-  policies[role] = { ...policies[role], ...patch };
+  policies[role] = enforceWhatsAppIsolation({ ...policies[role], ...patch, role });
   await kvSet(KV_KEYS.ROLE_OTP_POLICIES || 'sys.role_otp_policies', policies, 'Role OTP Policy Update', actorUid);
   await logPlatformAudit({
     actorUid,

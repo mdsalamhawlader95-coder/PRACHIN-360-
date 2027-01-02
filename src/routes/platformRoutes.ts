@@ -69,9 +69,17 @@ import {
   isSuperAdminUser,
   optionalAuth,
   requireAuth,
+  requireSuperAdminMfa,
   requireTenantAdmin,
   type AuthRequest,
 } from '../middleware/auth.ts';
+import {
+  claimSuperAdminMfa,
+  getSuperAdminMfaStatus,
+  verifyMasterSecurityPin,
+  verifySuperAdminMfaChallenge,
+  verifySuperAdminMfaToken,
+} from '../lib/superAdminMfa.ts';
 import { orgOperationsRouter } from './orgOperationsRoutes.ts';
 import { orgUnitRouter } from './orgUnitRoutes.ts';
 import { brandConfigRouter, adminRbacRouter } from './adminRbacRoutes.ts';
@@ -251,6 +259,69 @@ function requireSuperAdmin(
   }
   next();
 }
+
+// ==================== SUPER ADMIN MFA STEP-UP ENDPOINTS ====================
+platformRouter.get('/super-admin/mfa/status', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+  try {
+    const status = await getSuperAdminMfaStatus();
+    const mfaHeader = String(req.headers['x-super-admin-mfa'] || '').trim();
+    const verified = mfaHeader
+      ? Boolean(
+          await verifySuperAdminMfaToken(mfaHeader, {
+            uid: req.user?.uid,
+            email: req.user?.email,
+          }),
+        )
+      : false;
+    res.json({
+      ok: true,
+      ...status,
+      mfaVerified: verified,
+    });
+  } catch (err) {
+    console.error('GET /super-admin/mfa/status error:', err);
+    res.status(500).json({ ok: false, error: 'MFA স্ট্যাটাস যাচাই করা যায়নি।' });
+  }
+});
+
+platformRouter.post('/super-admin/mfa/claim', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+  try {
+    const passcode = String(req.body?.passcode ?? req.body?.pin ?? '').trim();
+    const result = await claimSuperAdminMfa({
+      passcode,
+      actorUid: req.user!.uid,
+      actorEmail: req.user!.email || '',
+    });
+    if (!result.ok) {
+      res.status(result.status).json(result);
+      return;
+    }
+    res.status(201).json(result);
+  } catch (err) {
+    console.error('POST /super-admin/mfa/claim error:', err);
+    res.status(500).json({ ok: false, error: 'MFA পাসকোড সেটআপ সম্পন্ন করা যায়নি।' });
+  }
+});
+
+platformRouter.post('/super-admin/mfa/verify', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+  try {
+    const result = await verifySuperAdminMfaChallenge({
+      passcode: String(req.body?.passcode ?? req.body?.pin ?? '').trim(),
+      totpCode: String(req.body?.totpCode ?? '').trim(),
+      recoveryCode: String(req.body?.recoveryCode ?? '').trim(),
+      actorUid: req.user!.uid,
+      actorEmail: req.user!.email || '',
+    });
+    if (!result.ok) {
+      res.status(result.status).json(result);
+      return;
+    }
+    res.json(result);
+  } catch (err) {
+    console.error('POST /super-admin/mfa/verify error:', err);
+    res.status(500).json({ ok: false, error: 'MFA যাচাই সম্পন্ন করা যায়নি।' });
+  }
+});
 
 function resolveConfinedUploadPath(filename: string): string | null {
   const base = path.basename(filename);
@@ -451,7 +522,7 @@ platformRouter.put('/admin/ui-3d-config', optionalAuth, requireSuperAdmin, async
 });
 
 // ==================== ADMIN OVERVIEW KPIs ====================
-platformRouter.get('/admin/overview', optionalAuth, requireSuperAdmin, async (_req: AuthRequest, res) => {
+platformRouter.get('/admin/overview', optionalAuth, requireSuperAdminMfa, async (_req: AuthRequest, res) => {
   try {
     await ensurePlatformSeed();
     const [
@@ -823,7 +894,7 @@ platformRouter.patch('/inventory/:id', optionalAuth, requireSuperAdmin, async (r
 });
 
 // ==================== 6 SEPARATE IMMUTABLE FINANCIAL LEDGERS ====================
-platformRouter.get('/ledgers', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+platformRouter.get('/ledgers', optionalAuth, requireSuperAdminMfa, async (req: AuthRequest, res) => {
   try {
     const ledgerType = String(req.query.type || '').trim();
     const rows =
@@ -870,7 +941,7 @@ platformRouter.get('/ledgers', optionalAuth, requireSuperAdmin, async (req: Auth
 });
 
 // Authorized Super Admin manual wallet adjustment (NEVER allowed for users/dealers)
-platformRouter.post('/wallet/adjust', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+platformRouter.post('/wallet/adjust', optionalAuth, requireSuperAdminMfa, async (req: AuthRequest, res) => {
   try {
     const targetUserUid = String(req.body.userUid || req.body.targetUid || '').trim();
     const rawDelta = Number(req.body.deltaPoints);
@@ -950,6 +1021,9 @@ platformRouter.post('/wallet/adjust', optionalAuth, requireSuperAdmin, async (re
         .where(eq(users.uid, targetUserUid));
 
       const entryRef = idempotencyHeader || `ADJ-${crypto.randomUUID().slice(0, 12).toUpperCase()}`;
+      const counterRef = `${entryRef}-COUNTER`;
+      const counterDirection = direction === 'credit' ? 'debit' : 'credit';
+
       const [entry] = await tx
         .insert(financialLedgers)
         .values({
@@ -964,24 +1038,36 @@ platformRouter.post('/wallet/adjust', optionalAuth, requireSuperAdmin, async (re
           reason,
           adminUid: req.user!.uid,
           status: 'verified',
-          metaJson: { adjustmentType: 'super_admin_manual', ...(verifiedProof ? { sourceProof: verifiedProof } : {}) },
+          metaJson: {
+            currency: 'BDT',
+            idempotencyKey: entryRef,
+            adjustmentType: 'super_admin_manual',
+            pairedEntryRef: counterRef,
+            ...(verifiedProof ? { sourceProof: verifiedProof } : {}),
+          },
         })
         .returning();
 
-      // Mirror in refund_adjustment ledger for full reconciliation
+      // Balanced double-entry clearing counter-entry so Debits == Credits always
       await tx.insert(financialLedgers).values({
-        ledgerType: 'refund_adjustment',
-        entryRef: `RADJ-${entryRef}`,
-        userUid: targetUserUid,
-        direction,
+        ledgerType: 'wallet_adjustment_clearing',
+        entryRef: counterRef,
+        userUid: 'platform',
+        direction: counterDirection,
         amount,
-        previousBalance: prev,
-        newBalance: next,
+        previousBalance: 0,
+        newBalance: 0,
         paymentGatewayRef: verifiedProof?.referenceNo || '',
-        reason,
+        reason: `Wallet adjustment clearing counter-entry for ${entryRef}: ${reason}`,
         adminUid: req.user!.uid,
         status: 'verified',
-        metaJson: { pairedRef: entryRef, ...(verifiedProof ? { sourceProof: verifiedProof } : {}) },
+        metaJson: {
+          currency: 'BDT',
+          idempotencyKey: entryRef,
+          pairedEntryRef: entryRef,
+          targetUserUid,
+          ...(verifiedProof ? { sourceProof: verifiedProof } : {}),
+        },
       });
 
       return { user: { ...user, walletBalance: next }, entry };
@@ -1021,7 +1107,7 @@ platformRouter.post('/wallet/adjust', optionalAuth, requireSuperAdmin, async (re
 });
 
 // Immutable reversal entry (never deletes original ledger rows)
-platformRouter.post('/ledgers/:id/reverse', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+platformRouter.post('/ledgers/:id/reverse', optionalAuth, requireSuperAdminMfa, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
     const reason = String(req.body.reason || '').trim().slice(0, 300);
@@ -1504,7 +1590,7 @@ platformRouter.post('/withdrawals', optionalAuth, async (req: AuthRequest, res) 
   }
 });
 
-platformRouter.patch('/withdrawals/:id', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+platformRouter.patch('/withdrawals/:id', optionalAuth, requireSuperAdminMfa, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
     const nextStatus = String(req.body.status || '').trim();
@@ -1576,31 +1662,84 @@ platformRouter.patch('/withdrawals/:id', optionalAuth, requireSuperAdmin, async 
               })
               .where(eq(users.uid, wd.userUid));
           }
-          await tx.insert(financialLedgers).values({
-            ledgerType: 'point_settlement',
-            entryRef: `PSET-${wd.requestCode}`,
+          await tx.insert(financialLedgers).values([
+            {
+              ledgerType: 'point_settlement',
+              entryRef: `PSET-${wd.requestCode}`,
+              userUid: wd.userUid,
+              direction: 'debit',
+              amount: wd.netAmount,
+              paymentGatewayRef: payoutReference,
+              reason: `Point-to-Cash Settlement confirmed via ${wd.method.toUpperCase()} (${payoutReference})`,
+              adminUid: req.user!.uid,
+              status: 'verified',
+              metaJson: {
+                currency: 'BDT',
+                idempotencyKey: `PSET-${wd.requestCode}`,
+                requestCode: wd.requestCode,
+                method: wd.method,
+                pairedEntryRef: `PSET-${wd.requestCode}-CR`,
+              },
+            },
+            {
+              ledgerType: 'point_treasury_clearing',
+              entryRef: `PSET-${wd.requestCode}-CR`,
+              userUid: 'company_treasury',
+              direction: 'credit',
+              amount: wd.netAmount,
+              paymentGatewayRef: payoutReference,
+              reason: `Point settlement clearing counter-entry (${wd.requestCode})`,
+              adminUid: req.user!.uid,
+              status: 'verified',
+              metaJson: {
+                currency: 'BDT',
+                idempotencyKey: `PSET-${wd.requestCode}`,
+                requestCode: wd.requestCode,
+                pairedEntryRef: `PSET-${wd.requestCode}`,
+              },
+            },
+          ]);
+        }
+        await tx.insert(financialLedgers).values([
+          {
+            ledgerType: 'withdrawal_payout',
+            entryRef: `PAY-${wd.requestCode}`,
             userUid: wd.userUid,
             direction: 'debit',
             amount: wd.netAmount,
             paymentGatewayRef: payoutReference,
-            reason: `Point-to-Cash Settlement confirmed via ${wd.method.toUpperCase()} (${payoutReference})`,
+            reason: `Payout paid via ${wd.method.toUpperCase()} to ${wd.accountNumber}`,
             adminUid: req.user!.uid,
             status: 'verified',
-            metaJson: { requestCode: wd.requestCode, method: wd.method },
-          });
-        }
-        await tx.insert(financialLedgers).values({
-          ledgerType: 'withdrawal_payout',
-          entryRef: `PAY-${wd.requestCode}`,
-          userUid: wd.userUid,
-          direction: 'debit',
-          amount: wd.netAmount,
-          paymentGatewayRef: payoutReference,
-          reason: `Payout paid via ${wd.method.toUpperCase()} to ${wd.accountNumber}`,
-          adminUid: req.user!.uid,
-          status: 'verified',
-          metaJson: { requestCode: wd.requestCode, sourceType: wd.sourceType, method: wd.method },
-        });
+            metaJson: {
+              currency: 'BDT',
+              idempotencyKey: `PAY-${wd.requestCode}`,
+              requestCode: wd.requestCode,
+              sourceType: wd.sourceType,
+              method: wd.method,
+              pairedEntryRef: `PAY-${wd.requestCode}-CR`,
+            },
+          },
+          {
+            ledgerType: 'external_settlement_clearing',
+            entryRef: `PAY-${wd.requestCode}-CR`,
+            userUid: 'platform',
+            direction: 'credit',
+            amount: wd.netAmount,
+            paymentGatewayRef: payoutReference,
+            reason: `External payout clearing counter-entry (${wd.requestCode})`,
+            adminUid: req.user!.uid,
+            status: 'verified',
+            metaJson: {
+              currency: 'BDT',
+              idempotencyKey: `PAY-${wd.requestCode}`,
+              requestCode: wd.requestCode,
+              sourceType: wd.sourceType,
+              method: wd.method,
+              pairedEntryRef: `PAY-${wd.requestCode}`,
+            },
+          },
+        ]);
       } else if (nextStatus === 'rejected') {
         // Return reserved funds
         if (wd.sourceType === 'referral_commission') {
@@ -1631,18 +1770,42 @@ platformRouter.patch('/withdrawals/:id', optionalAuth, requireSuperAdmin, async 
                 updatedAt: new Date(),
               })
               .where(eq(users.uid, wd.userUid));
-            await tx.insert(financialLedgers).values({
-              ledgerType: 'point_treasury',
-              entryRef: `PT-REV-${wd.requestCode}`,
-              userUid: wd.userUid,
-              direction: 'debit',
-              amount: wd.amount,
-              previousBalance: u.availablePoints,
-              newBalance: nextAvail,
-              reason: `Rejected point settlement ${wd.requestCode}: ${reviewNote || 'Returned from Treasury to Point Account'}`,
-              adminUid: req.user!.uid,
-              status: 'verified',
-            });
+            await tx.insert(financialLedgers).values([
+              {
+                ledgerType: 'point_treasury',
+                entryRef: `PT-REV-${wd.requestCode}`,
+                userUid: wd.userUid,
+                direction: 'debit',
+                amount: wd.amount,
+                previousBalance: u.availablePoints,
+                newBalance: nextAvail,
+                reason: `Rejected point settlement ${wd.requestCode}: ${reviewNote || 'Returned from Treasury to Point Account'}`,
+                adminUid: req.user!.uid,
+                status: 'verified',
+                metaJson: {
+                  currency: 'BDT',
+                  idempotencyKey: `PT-REV-${wd.requestCode}`,
+                  pairedEntryRef: `PT-REV-${wd.requestCode}-CR`,
+                },
+              },
+              {
+                ledgerType: 'point_treasury_clearing',
+                entryRef: `PT-REV-${wd.requestCode}-CR`,
+                userUid: 'company_treasury',
+                direction: 'credit',
+                amount: wd.amount,
+                previousBalance: 0,
+                newBalance: 0,
+                reason: `Rejected point settlement clearing (${wd.requestCode})`,
+                adminUid: req.user!.uid,
+                status: 'verified',
+                metaJson: {
+                  currency: 'BDT',
+                  idempotencyKey: `PT-REV-${wd.requestCode}`,
+                  pairedEntryRef: `PT-REV-${wd.requestCode}`,
+                },
+              },
+            ]);
           }
         } else {
           const [u] = await tx.select().from(users).where(eq(users.uid, wd.userUid)).limit(1);
@@ -1652,18 +1815,42 @@ platformRouter.patch('/withdrawals/:id', optionalAuth, requireSuperAdmin, async 
               .update(users)
               .set({ walletBalance: nextBal, updatedAt: new Date() })
               .where(eq(users.uid, wd.userUid));
-            await tx.insert(financialLedgers).values({
-              ledgerType: 'refund_adjustment',
-              entryRef: `WDREJ-${wd.requestCode}`,
-              userUid: wd.userUid,
-              direction: 'credit',
-              amount: wd.amount,
-              previousBalance: u.walletBalance,
-              newBalance: nextBal,
-              reason: `Rejected withdrawal ${wd.requestCode}: ${reviewNote || 'Returned to wallet'}`,
-              adminUid: req.user!.uid,
-              status: 'verified',
-            });
+            await tx.insert(financialLedgers).values([
+              {
+                ledgerType: 'refund_adjustment',
+                entryRef: `WDREJ-${wd.requestCode}`,
+                userUid: wd.userUid,
+                direction: 'credit',
+                amount: wd.amount,
+                previousBalance: u.walletBalance,
+                newBalance: nextBal,
+                reason: `Rejected withdrawal ${wd.requestCode}: ${reviewNote || 'Returned to wallet'}`,
+                adminUid: req.user!.uid,
+                status: 'verified',
+                metaJson: {
+                  currency: 'BDT',
+                  idempotencyKey: `WDREJ-${wd.requestCode}`,
+                  pairedEntryRef: `WDREJ-${wd.requestCode}-DR`,
+                },
+              },
+              {
+                ledgerType: 'withdrawal_clearing',
+                entryRef: `WDREJ-${wd.requestCode}-DR`,
+                userUid: 'platform',
+                direction: 'debit',
+                amount: wd.amount,
+                previousBalance: 0,
+                newBalance: 0,
+                reason: `Rejected withdrawal clearing (${wd.requestCode})`,
+                adminUid: req.user!.uid,
+                status: 'verified',
+                metaJson: {
+                  currency: 'BDT',
+                  idempotencyKey: `WDREJ-${wd.requestCode}`,
+                  pairedEntryRef: `WDREJ-${wd.requestCode}`,
+                },
+              },
+            ]);
           }
         }
       }
@@ -2273,7 +2460,7 @@ platformRouter.post('/branding/rollback/:id', optionalAuth, requireSuperAdmin, a
 });
 
 // ==================== SECURITY, MFA READINESS & SEPARATE ADMIN PORTAL SETTINGS ====================
-platformRouter.get('/security', optionalAuth, requireSuperAdmin, async (_req: AuthRequest, res) => {
+platformRouter.get('/security', optionalAuth, requireSuperAdminMfa, async (_req: AuthRequest, res) => {
   try {
     await ensurePlatformSeed();
     const [sec] = await db
@@ -2303,7 +2490,7 @@ platformRouter.get('/security', optionalAuth, requireSuperAdmin, async (_req: Au
   }
 });
 
-platformRouter.put('/security', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+platformRouter.put('/security', optionalAuth, requireSuperAdminMfa, async (req: AuthRequest, res) => {
   try {
     await ensurePlatformSeed();
     const authz = await authorizeAndConsumeSensitiveConfigChange({
@@ -4684,7 +4871,7 @@ platformRouter.get('/admin/points/rate', optionalAuth, requireSuperAdmin, async 
   }
 });
 
-platformRouter.put('/admin/points/rate', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+platformRouter.put('/admin/points/rate', optionalAuth, requireSuperAdminMfa, async (req: AuthRequest, res) => {
   try {
     await ensurePlatformSeed();
     const authz = await authorizeAndConsumeSensitiveConfigChange({
@@ -4758,7 +4945,7 @@ platformRouter.put('/admin/points/rate', optionalAuth, requireSuperAdmin, async 
   }
 });
 
-platformRouter.get('/admin/points/reconciliation', optionalAuth, requireSuperAdmin, async (_req: AuthRequest, res) => {
+platformRouter.get('/admin/points/reconciliation', optionalAuth, requireSuperAdminMfa, async (_req: AuthRequest, res) => {
   try {
     await ensurePlatformSeed();
     const todayStr = new Date().toISOString().slice(0, 10);
@@ -4836,7 +5023,7 @@ platformRouter.get('/admin/points/reconciliation', optionalAuth, requireSuperAdm
   }
 });
 
-platformRouter.get('/admin/company-financial-security/status', optionalAuth, requireSuperAdmin, async (_req: AuthRequest, res) => {
+platformRouter.get('/admin/company-financial-security/status', optionalAuth, requireSuperAdminMfa, async (_req: AuthRequest, res) => {
   try {
     const status = await getCompanyFinancialSecurityStatus();
     res.json(status);
@@ -4846,7 +5033,7 @@ platformRouter.get('/admin/company-financial-security/status', optionalAuth, req
   }
 });
 
-platformRouter.post('/admin/company-financial-security/freeze-account', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+platformRouter.post('/admin/company-financial-security/freeze-account', optionalAuth, requireSuperAdminMfa, async (req: AuthRequest, res) => {
   try {
     const targetUid = String(req.body?.targetUid || req.body?.accountId || '').trim();
     const freeze = req.body?.freeze !== undefined ? Boolean(req.body?.freeze) : Boolean(req.body?.frozen);
@@ -4902,7 +5089,7 @@ platformRouter.post('/admin/company-financial-security/approvals/:id/decide', op
   }
 });
 
-platformRouter.post('/admin/company-financial-security/emergency-freeze', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+platformRouter.post('/admin/company-financial-security/emergency-freeze', optionalAuth, requireSuperAdminMfa, async (req: AuthRequest, res) => {
   try {
     const freeze = req.body?.freeze !== undefined ? Boolean(req.body?.freeze) : Boolean(req.body?.enabled);
     const reason = String(req.body?.reason || '').trim().slice(0, 300);
@@ -4931,8 +5118,8 @@ platformRouter.post('/admin/company-financial-security/emergency-freeze', option
       return;
     }
 
-    const expectedPin = (process.env.FINANCIAL_SECURITY_PIN || '360360').trim();
-    if (!pin || !timingSafeStringMatch(pin, expectedPin)) {
+    const pinValid = pin ? await verifyMasterSecurityPin(pin) : false;
+    if (!pinValid) {
       await logSecurityAlertViolation({
         actorUid,
         actorEmail: req.user?.email,
@@ -4991,7 +5178,7 @@ platformRouter.get('/admin/security-change-requests', optionalAuth, requireTenan
   }
 });
 
-platformRouter.post('/admin/security-change-requests', optionalAuth, requireSuperAdmin, async (req: AuthRequest, res) => {
+platformRouter.post('/admin/security-change-requests', optionalAuth, requireSuperAdminMfa, async (req: AuthRequest, res) => {
   try {
     const changeType = String(req.body?.changeType || '').trim() as SecurityConfigChangeType;
     const endpointMap: Record<string, string> = {

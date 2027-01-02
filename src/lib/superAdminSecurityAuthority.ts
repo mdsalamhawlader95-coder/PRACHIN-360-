@@ -9,6 +9,7 @@ import {
   buildIdentityFingerprint,
   isSamePersonIdentity,
 } from './companyFinancialSecurity.ts';
+import { verifyMasterSecurityPin } from './superAdminMfa.ts';
 
 export type SecurityConfigChangeType =
   | 'tier_limits'
@@ -154,9 +155,8 @@ export async function verifySecurityPinOrMfa(input: {
 }): Promise<{ ok: true; method: 'pin' | 'recovery_code' } | { ok: false; code: 'SECURITY_PIN_OR_MFA_REQUIRED'; error: string }> {
   const pin = String(input.pin || '').trim();
   const recoveryCode = String(input.recoveryCode || '').trim().toUpperCase();
-  const expectedPin = (process.env.FINANCIAL_SECURITY_PIN || '360360').trim();
 
-  if (pin && timingSafeStringMatch(pin, expectedPin)) {
+  if (pin && (await verifyMasterSecurityPin(pin))) {
     return { ok: true, method: 'pin' };
   }
 

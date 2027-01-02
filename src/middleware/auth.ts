@@ -8,6 +8,7 @@ import {
   type AdminScopeContext,
 } from '../lib/adminRbac.ts';
 import { verifyGateSessionToken } from '../lib/gateToken.ts';
+import { verifySuperAdminMfaToken } from '../lib/superAdminMfa.ts';
 
 export interface AuthRequest extends Request {
   user?: DecodedIdToken;
@@ -127,6 +128,34 @@ export const requireSuperAdmin = (
   }
   if (!isSuperAdminUser(req.user)) {
     res.status(403).json({ error: 'এই অংশে কেবল অনুমোদিত Super Admin (আমার বাজার কন্ট্রোল) প্রবেশ করতে পারবেন।' });
+    return;
+  }
+  next();
+};
+
+export const requireSuperAdminMfa = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  if (!req.user) {
+    res.status(401).json({ error: 'অনুগ্রহ করে আগে Super Admin অ্যাকাউন্টে সাইন ইন করুন।', code: 'AUTH_REQUIRED' });
+    return;
+  }
+  if (!isSuperAdminUser(req.user)) {
+    res.status(403).json({ error: 'এই অংশে কেবল অনুমোদিত Super Admin প্রবেশ করতে পারবেন।', code: 'SUPER_ADMIN_DENIED' });
+    return;
+  }
+  const mfaHeader = String(req.headers['x-super-admin-mfa'] || '').trim();
+  const verified = await verifySuperAdminMfaToken(mfaHeader, {
+    uid: req.user.uid,
+    email: req.user.email,
+  });
+  if (!verified) {
+    res.status(403).json({
+      code: 'MFA_REQUIRED',
+      error: 'সুপার অ্যাডমিন ২য় ধাপ (MFA পাসকোড / TOTP) যাচাই সম্পন্ন করা বাধ্যতামূলক।',
+    });
     return;
   }
   next();

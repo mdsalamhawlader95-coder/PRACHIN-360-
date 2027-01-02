@@ -71,7 +71,12 @@ import {
 } from './src/lib/accountOpeningService.ts';
 import { findGradePoolCard } from './src/lib/gradeCardPool.ts';
 import { startPeriodicAccountingScheduler } from './src/lib/treasuryService.ts';
-import { accrueSafeMoneyFee, SAFE_MONEY_FUND_UID } from './src/lib/dpsAndSafeMoneyService.ts';
+import {
+  accrueSafeMoneyFee,
+  recordSettlementEntry,
+  SAFE_MONEY_FUND_UID,
+  type SourceChannel,
+} from './src/lib/dpsAndSafeMoneyService.ts';
 import { paymentRouter } from './src/routes/paymentRoutes.ts';
 import { masterCatalogRouter } from './src/routes/masterCatalogRoutes.ts';
 import { bkashAuthWalletRouter } from './src/routes/bkashAuthWalletRoutes.ts';
@@ -2085,6 +2090,11 @@ app.patch('/api/orders/:id', requireAuth, requireSuperAdmin, async (req: AuthReq
         ? req.body.trackingId.trim().slice(0, 80)
         : existing.trackingId;
 
+    const actorAdminUid = req.user?.uid || 'super_admin';
+    const orderSourceChannel: SourceChannel = existing.paymentMethod.includes('ক্যাশ') || existing.paymentMethod.toLowerCase().includes('cash')
+      ? 'CASH'
+      : 'MFS';
+
     const updated = await db.transaction(async (tx) => {
       // Restore inventory stock when transitioning into Cancelled from a non-cancelled order
       if (requestedStatus === 'Cancelled' && existing.status !== 'Cancelled' && existing.productId) {
@@ -2096,6 +2106,65 @@ app.patch('/api/orders/:id', requireAuth, requireSuperAdmin, async (req: AuthReq
           })
           .where(eq(products.id, existing.productId));
       }
+
+      // Record balanced double-entry revenue & collection pair when order transitions to Delivered (cash/MFS collected)
+      if (requestedStatus === 'Delivered' && existing.status !== 'Delivered' && existing.totalPrice > 0) {
+        const [alreadyLedgered] = await tx
+          .select({ id: financialLedgers.id })
+          .from(financialLedgers)
+          .where(and(eq(financialLedgers.orderId, existing.id), eq(financialLedgers.ledgerType, 'company_payment')))
+          .limit(1);
+        if (!alreadyLedgered) {
+          const ordRef = `ORD-SETTLE-${existing.orderCode}`;
+          await tx.insert(financialLedgers).values([
+            {
+              tenantId: existing.tenantId,
+              ledgerType: 'order_collection_clearing',
+              entryRef: `${ordRef}-DR`,
+              userUid: existing.userUid,
+              direction: 'debit',
+              amount: existing.totalPrice,
+              previousBalance: 0,
+              newBalance: 0,
+              orderId: existing.id,
+              paymentGatewayRef: existing.trackingId || existing.orderCode,
+              reason: `Order ${existing.orderCode} (${existing.paymentMethod}) collection clearing`,
+              adminUid: actorAdminUid,
+              status: 'verified',
+              metaJson: {
+                currency: 'BDT',
+                idempotencyKey: ordRef,
+                sourceChannel: orderSourceChannel,
+                orderCode: existing.orderCode,
+                pairedEntryRef: `${ordRef}-CR`,
+              },
+            },
+            {
+              tenantId: existing.tenantId,
+              ledgerType: 'company_payment',
+              entryRef: `${ordRef}-CR`,
+              userUid: 'platform',
+              direction: 'credit',
+              amount: existing.totalPrice,
+              previousBalance: 0,
+              newBalance: 0,
+              orderId: existing.id,
+              paymentGatewayRef: existing.trackingId || existing.orderCode,
+              reason: `Order ${existing.orderCode} delivered & settled (${existing.productName})`,
+              adminUid: actorAdminUid,
+              status: 'verified',
+              metaJson: {
+                currency: 'BDT',
+                idempotencyKey: ordRef,
+                sourceChannel: orderSourceChannel,
+                orderCode: existing.orderCode,
+                pairedEntryRef: `${ordRef}-DR`,
+              },
+            },
+          ]);
+        }
+      }
+
       const [row] = await tx
         .update(orders)
         .set({
@@ -2109,8 +2178,22 @@ app.patch('/api/orders/:id', requireAuth, requireSuperAdmin, async (req: AuthReq
       return row;
     });
 
+    if (requestedStatus === 'Delivered' && existing.status !== 'Delivered' && existing.totalPrice > 0) {
+      recordSettlementEntry({
+        txRef: `ORD-SETTLE-${existing.orderCode}`,
+        userUid: existing.userUid,
+        ledgerType: 'company_payment',
+        sourceChannel: orderSourceChannel,
+        gatewayTxnId: existing.trackingId || existing.orderCode,
+        idempotencyKey: `ORD-SETTLE-${existing.orderCode}`,
+        amountBdt: existing.totalPrice,
+        status: 'SETTLED',
+        counterparty: existing.customerPhone || existing.customerName,
+      }).catch(() => {});
+    }
+
     if (requestedStatus === 'Courier Booked') {
-      await setCourierState(id, 'booked', '', req.user?.uid || 'super_admin');
+      await setCourierState(id, 'booked', '', actorAdminUid);
     }
 
     res.json({ order: updated, stockRestored: requestedStatus === 'Cancelled' && existing.status !== 'Cancelled' && Boolean(existing.productId) });
@@ -2294,6 +2377,14 @@ app.post('/api/wallet/tx', requireAuth, async (req: AuthRequest, res) => {
     }
     const counterparty = String(req.body?.counterparty || '').trim().slice(0, 100);
     const note = String(req.body?.note || '').trim().slice(0, 200);
+    const rawChannel = String(req.body?.sourceChannel || '').trim().toUpperCase();
+    const sourceChannel: SourceChannel =
+      txType === 'fund_transfer'
+        ? 'INTERNAL'
+        : rawChannel === 'CASH' || rawChannel === 'BANK' || rawChannel === 'MFS' || rawChannel === 'INTERNAL'
+          ? (rawChannel as SourceChannel)
+          : 'MFS';
+    const gatewayTxnId = String(req.body?.gatewayTxnId || req.body?.paymentGatewayRef || '').trim().slice(0, 80);
 
     if (!isValidRecipientIdentifier(counterparty)) {
       res.status(400).json({
@@ -2311,9 +2402,10 @@ app.post('/api/wallet/tx', requireAuth, async (req: AuthRequest, res) => {
     );
 
     // 2. Block self-transfer on transfer/send/cash-out style operations
+    const selfRecipient = isSelfRecipient(senderProfile, counterparty);
     if (
       (txType === 'send_money' || txType === 'fund_transfer' || txType === 'cash_out') &&
-      isSelfRecipient(senderProfile, counterparty)
+      selfRecipient
     ) {
       res.status(400).json({
         error: 'নিজের অ্যাকাউন্টে লেনদেন/ট্রান্সফার করা যাবে না।',
@@ -2328,6 +2420,8 @@ app.post('/api/wallet/tx', requireAuth, async (req: AuthRequest, res) => {
       amount,
       counterparty,
       note,
+      sourceChannel,
+      gatewayTxnId,
     });
     const idemCheck = await lookupIdempotencyRecord('wallet_tx', actorUid, idempotencyKey, payloadHash);
     if (idemCheck.state === 'CONFLICT') {
@@ -2432,27 +2526,16 @@ app.post('/api/wallet/tx', requireAuth, async (req: AuthRequest, res) => {
         }
         nextBalance = debited.walletBalance;
 
-        await tx.insert(financialLedgers).values({
-          ledgerType: 'customer_wallet',
-          entryRef: txRef,
-          userUid: actorUid,
-          direction: 'debit',
-          amount: requiredTotal,
-          previousBalance: lockedBalance,
-          newBalance: nextBalance,
-          reason: `${serviceName} (${txType}) to ${counterparty || 'counterparty'}${note ? `: ${note}` : ''}`,
-          adminUid: actorUid,
-          status: 'verified',
-          metaJson: {
-            txType,
-            baseAmount: amount,
-            fee,
-            counterparty,
-          },
-        });
+        type RecipientLockRow = {
+          uid: string;
+          wallet_balance: number;
+          display_name: string;
+          company_user_id: string | null;
+        };
+        let creditedRecipient = false;
+        let recipientRow: RecipientLockRow | null = null;
 
         // If sending money / merchant paying a registered PRACHIN user, atomically credit recipient
-        // so the recipient's account receives the funds and unlocks balance display immediately.
         if (txType === 'send_money' || txType === 'merchant_pay' || txType === 'fund_transfer') {
           const cleanCpDigits = counterparty.replace(/[\s-]/g, '');
           const matchedCard = await findGradePoolCard(counterparty);
@@ -2468,55 +2551,137 @@ app.post('/api/wallet/tx', requireAuth, async (req: AuthRequest, res) => {
                 LIMIT 1
                 FOR UPDATE`,
           );
-          const recipientRow = (recRes.rows?.[0] ?? null) as {
-            uid: string;
-            wallet_balance: number;
-            display_name: string;
-            company_user_id: string | null;
-          } | null;
-
+          recipientRow = (recRes.rows?.[0] ?? null) as RecipientLockRow | null;
           if (recipientRow && recipientRow.uid !== actorUid) {
-            const recPrev = Number(recipientRow.wallet_balance || 0);
-            const recNext = recPrev + amount;
-            await tx
-              .update(users)
-              .set({
-                walletBalance: recNext,
-                updatedAt: new Date(),
-              })
-              .where(eq(users.uid, recipientRow.uid));
+            creditedRecipient = true;
+          }
+        }
 
-            await tx.insert(walletTransactions).values({
-              txRef: `${txRef}-CR`,
-              userUid: recipientRow.uid,
+        const pairedCreditRef = creditedRecipient ? `${txRef}-CR` : `${txRef}-CLEARING-CR`;
+
+        await tx.insert(financialLedgers).values({
+          ledgerType: 'customer_wallet',
+          entryRef: txRef,
+          userUid: actorUid,
+          direction: 'debit',
+          amount: requiredTotal,
+          previousBalance: lockedBalance,
+          newBalance: nextBalance,
+          paymentGatewayRef: gatewayTxnId,
+          reason: `${serviceName} (${txType}) to ${counterparty || 'counterparty'}${note ? `: ${note}` : ''}`,
+          adminUid: actorUid,
+          status: 'verified',
+          metaJson: {
+            currency: 'BDT',
+            idempotencyKey,
+            sourceChannel,
+            gatewayTxnId,
+            txType,
+            baseAmount: amount,
+            fee,
+            counterparty,
+            pairedEntryRef: pairedCreditRef,
+          },
+        });
+
+        if (creditedRecipient && recipientRow) {
+          const recPrev = Number(recipientRow.wallet_balance || 0);
+          const recNext = recPrev + amount;
+          await tx
+            .update(users)
+            .set({
+              walletBalance: recNext,
+              updatedAt: new Date(),
+            })
+            .where(eq(users.uid, recipientRow.uid));
+
+          await tx.insert(walletTransactions).values({
+            txRef: `${txRef}-CR`,
+            userUid: recipientRow.uid,
+            txType: 'receive_money',
+            serviceName: `${serviceName} (প্রাপ্ত)`,
+            direction: 'credit',
+            amount,
+            fee: 0,
+            counterparty: senderProfile.companyUserId || senderProfile.displayName || 'প্রেরক',
+            note: note || `${senderProfile.displayName} থেকে প্রাপ্ত`,
+            status: 'Completed',
+          });
+
+          await tx.insert(financialLedgers).values({
+            ledgerType: 'customer_wallet',
+            entryRef: `${txRef}-CR`,
+            userUid: recipientRow.uid,
+            direction: 'credit',
+            amount,
+            previousBalance: recPrev,
+            newBalance: recNext,
+            paymentGatewayRef: gatewayTxnId,
+            reason: `Incoming ${txType} from ${senderProfile.companyUserId || actorUid}${note ? `: ${note}` : ''}`,
+            adminUid: actorUid,
+            status: 'verified',
+            metaJson: {
+              currency: 'BDT',
+              idempotencyKey,
+              sourceChannel,
+              gatewayTxnId,
               txType: 'receive_money',
-              serviceName: `${serviceName} (প্রাপ্ত)`,
-              direction: 'credit',
-              amount,
-              fee: 0,
-              counterparty: senderProfile.companyUserId || senderProfile.displayName || 'প্রেরক',
-              note: note || `${senderProfile.displayName} থেকে প্রাপ্ত`,
-              status: 'Completed',
-            });
+              senderUid: actorUid,
+              baseAmount: amount,
+              pairedEntryRef: txRef,
+            },
+          });
 
+          if (fee > 0) {
             await tx.insert(financialLedgers).values({
-              ledgerType: 'customer_wallet',
-              entryRef: `${txRef}-CR`,
-              userUid: recipientRow.uid,
+              ledgerType: 'platform_fee_clearing',
+              entryRef: `${txRef}-FEE-CR`,
+              userUid: 'platform',
               direction: 'credit',
-              amount,
-              previousBalance: recPrev,
-              newBalance: recNext,
-              reason: `Incoming ${txType} from ${senderProfile.companyUserId || actorUid}${note ? `: ${note}` : ''}`,
+              amount: fee,
+              previousBalance: 0,
+              newBalance: 0,
+              paymentGatewayRef: gatewayTxnId,
+              reason: `Platform service fee (${txType}) from ${txRef}`,
               adminUid: actorUid,
               status: 'verified',
               metaJson: {
-                txType: 'receive_money',
-                senderUid: actorUid,
-                baseAmount: amount,
+                currency: 'BDT',
+                idempotencyKey,
+                sourceChannel,
+                gatewayTxnId,
+                txType,
+                fee,
+                pairedEntryRef: txRef,
               },
             });
           }
+        } else {
+          // External clearing counter-entry so every wallet outflow stays double-entry balanced (Debits == Credits)
+          await tx.insert(financialLedgers).values({
+            ledgerType: 'external_settlement_clearing',
+            entryRef: pairedCreditRef,
+            userUid: 'platform',
+            direction: 'credit',
+            amount: requiredTotal,
+            previousBalance: 0,
+            newBalance: 0,
+            paymentGatewayRef: gatewayTxnId,
+            reason: `Settlement clearing for ${txType} (${sourceChannel}) to ${counterparty || 'external'}`,
+            adminUid: actorUid,
+            status: 'verified',
+            metaJson: {
+              currency: 'BDT',
+              idempotencyKey,
+              sourceChannel,
+              gatewayTxnId,
+              txType,
+              baseAmount: amount,
+              fee,
+              counterparty,
+              pairedEntryRef: txRef,
+            },
+          });
         }
       }
 
@@ -2553,17 +2718,42 @@ app.post('/api/wallet/tx', requireAuth, async (req: AuthRequest, res) => {
       transaction: txOutcome.transaction,
       balance: txOutcome.balance,
       fee,
+      sourceChannel,
       deduplicated: txOutcome.deduplicated,
     };
 
     if (!txOutcome.deduplicated) {
       await storeIdempotencyRecord('wallet_tx', actorUid, idempotencyKey, payloadHash, 201, responsePayload);
 
-      // Accrue 4 BDT per 1,000 BDT into Company Safe Money Fund for debit transactions
-      if (direction === 'debit' && actorUid !== SAFE_MONEY_FUND_UID && amount > 0) {
-        accrueSafeMoneyFee(amount, txRef, actorUid).catch((e) =>
-          console.error('Safe money fee accrual error:', e),
-        );
+      // Record separated settlement record (Settled vs Pending, Channel separation)
+      recordSettlementEntry({
+        txRef,
+        userUid: actorUid,
+        ledgerType: txType,
+        sourceChannel,
+        gatewayTxnId,
+        idempotencyKey,
+        amountBdt: amount,
+        status: txOutcome.transaction.status === 'Pending Verification' ? 'PENDING' : 'SETTLED',
+        counterparty,
+      }).catch(() => {});
+
+      // Accrue configurable Safe Money fee ONLY for settled non-internal external transactions
+      if (
+        direction === 'debit' &&
+        txOutcome.transaction.status !== 'Pending Verification' &&
+        actorUid !== SAFE_MONEY_FUND_UID &&
+        amount > 0 &&
+        sourceChannel !== 'INTERNAL' &&
+        !selfRecipient &&
+        txType !== 'fund_transfer'
+      ) {
+        accrueSafeMoneyFee(amount, txRef, actorUid, {
+          sourceChannel,
+          isSelfOrInternal: false,
+          idempotencyKey,
+          gatewayTxnId,
+        }).catch((e) => console.error('Safe money fee accrual error:', e));
       }
     }
 

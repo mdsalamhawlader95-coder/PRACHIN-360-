@@ -18,7 +18,7 @@ import {
   getUnifiedPeriodicRollups,
   type SmartFamilyCardEntry,
 } from '../lib/treasuryService.ts';
-import { requireAuth, requireRootOwner, isRootOwnerUser, type AuthRequest } from '../middleware/auth.ts';
+import { requireAuth, requireRootOwner, requireSuperAdminMfa, isRootOwnerUser, type AuthRequest } from '../middleware/auth.ts';
 import { recordAdminAuditLog } from '../lib/adminRbac.ts';
 import {
   GRADE_CARD_BANDS,
@@ -73,8 +73,8 @@ treasuryRouter.get('/policy', async (_req, res) => {
   });
 });
 
-// 2. Central Treasury Vault Overview (Root Owner only)
-treasuryRouter.get('/vault', requireAuth, requireRootOwner, async (req: AuthRequest, res) => {
+// 2. Central Treasury Vault Overview (Root Owner + MFA)
+treasuryRouter.get('/vault', requireAuth, requireRootOwner, requireSuperAdminMfa, async (req: AuthRequest, res) => {
   try {
     const treasury = await ensureCompanyTreasury();
     const [userCount] = await db.select({ c: sql<number>`count(*)::int` }).from(users);
@@ -98,8 +98,8 @@ treasuryRouter.get('/vault', requireAuth, requireRootOwner, async (req: AuthRequ
   }
 });
 
-// 3. Unfreeze Customer Points (Root Owner Only + Row-Level Lock + Idempotency-Key)
-treasuryRouter.post('/unfreeze-account', requireAuth, requireRootOwner, async (req: AuthRequest, res) => {
+// 3. Unfreeze Customer Points (Root Owner + MFA + Row-Level Lock + Idempotency-Key)
+treasuryRouter.post('/unfreeze-account', requireAuth, requireRootOwner, requireSuperAdminMfa, async (req: AuthRequest, res) => {
   const freezeState = await getEmergencyFreezeState();
   if (freezeState.active) {
     return res.status(403).json({
@@ -510,7 +510,7 @@ treasuryRouter.get('/smart-card/lookup/:identifier', requireAuth, async (req: Au
 });
 
 // 6. Update Card Status (Freeze / Block / Revoke / Reactivate)
-treasuryRouter.patch('/smart-card/:identifier/status', requireAuth, requireRootOwner, async (req: AuthRequest, res) => {
+treasuryRouter.patch('/smart-card/:identifier/status', requireAuth, requireRootOwner, requireSuperAdminMfa, async (req: AuthRequest, res) => {
   try {
     const identifier = decodeURIComponent(req.params.identifier || '').trim();
     const newStatus = req.body?.status;
@@ -587,7 +587,7 @@ treasuryRouter.post('/smart-card/issue', requireAuth, async (req: AuthRequest, r
 });
 
 // 8. Inactive Accounts & Point Refund Audit (365 days inactivity policy)
-treasuryRouter.get('/inactive-accounts', requireAuth, requireRootOwner, async (_req: AuthRequest, res) => {
+treasuryRouter.get('/inactive-accounts', requireAuth, requireRootOwner, requireSuperAdminMfa, async (_req: AuthRequest, res) => {
   try {
     const allUsers = await db.select().from(users).limit(200);
     const now = Date.now();
@@ -642,8 +642,8 @@ treasuryRouter.post('/grade-cards/validate', requireAuth, (req: AuthRequest, res
   });
 });
 
-// 11. List Grade Card Pool (Root Owner Only)
-treasuryRouter.get('/grade-cards/pool', requireAuth, requireRootOwner, async (_req: AuthRequest, res) => {
+// 11. List Grade Card Pool (Root Owner + MFA)
+treasuryRouter.get('/grade-cards/pool', requireAuth, requireRootOwner, requireSuperAdminMfa, async (_req: AuthRequest, res) => {
   try {
     const poolList = await getGradeCardPool();
     res.json({
@@ -659,8 +659,8 @@ treasuryRouter.get('/grade-cards/pool', requireAuth, requireRootOwner, async (_r
   }
 });
 
-// 12. Idempotently Seed 10 Pre-Generated Divisional Ownership Cards (Root Owner Only)
-treasuryRouter.post('/grade-cards/seed', requireAuth, requireRootOwner, async (req: AuthRequest, res) => {
+// 12. Idempotently Seed 10 Pre-Generated Divisional Ownership Cards (Root Owner + MFA)
+treasuryRouter.post('/grade-cards/seed', requireAuth, requireRootOwner, requireSuperAdminMfa, async (req: AuthRequest, res) => {
   try {
     const seeded = await seedDivisionalCardPool(req.user?.uid || 'root_owner');
     await recordAdminAuditLog({
@@ -684,7 +684,7 @@ treasuryRouter.post('/grade-cards/seed', requireAuth, requireRootOwner, async (r
 });
 
 // 13. Server-Side RBAC Assignment of Pre-Generated Divisional Card (Never Client Self-Selected)
-treasuryRouter.post('/grade-cards/assign', requireAuth, requireRootOwner, async (req: AuthRequest, res) => {
+treasuryRouter.post('/grade-cards/assign', requireAuth, requireRootOwner, requireSuperAdminMfa, async (req: AuthRequest, res) => {
   const cardNumber = String(req.body?.cardNumber || '').trim();
   const targetUid = String(req.body?.targetUid || '').trim();
   const divisionName = String(req.body?.divisionName || '').trim().slice(0, 60);
@@ -757,7 +757,7 @@ treasuryRouter.post('/grade-cards/assign', requireAuth, requireRootOwner, async 
 });
 
 // 14. Treasury-Backed Mint / Adjustment Ledger Entry (Mandatory Source Proof + Idempotency-Key + FOR UPDATE)
-treasuryRouter.post('/mint-adjustment', requireAuth, requireRootOwner, async (req: AuthRequest, res) => {
+treasuryRouter.post('/mint-adjustment', requireAuth, requireRootOwner, requireSuperAdminMfa, async (req: AuthRequest, res) => {
   const freezeState = await getEmergencyFreezeState();
   if (freezeState.active) {
     return res.status(403).json({
@@ -891,10 +891,42 @@ treasuryRouter.post('/mint-adjustment', requireAuth, requireRootOwner, async (re
         `${sourceProof.sourceType} | ${sourceProof.businessUnit}: ${reason}`,
         actorUid,
         JSON.stringify({
+          currency: 'BDT',
+          idempotencyKey,
           companyUserId: targetUser.company_user_id,
           treasuryRemaining,
           adjustmentType: direction === 'credit' ? 'TREASURY_MINT' : 'TREASURY_CLAWBACK',
           sourceProof,
+          pairedEntryRef: `${idempotencyKey}-COUNTER`,
+        }),
+      ],
+    );
+
+    const counterDir = direction === 'credit' ? 'debit' : 'credit';
+    const prevTreasury = direction === 'credit' ? treasuryRemaining + rawPoints : Math.max(0, treasuryRemaining - rawPoints);
+    await client.query(
+      `INSERT INTO financial_ledgers (
+        tenant_id, ledger_type, entry_ref, user_uid, direction, amount,
+        previous_balance, new_balance, payment_gateway_ref, reason, admin_uid, status, meta_json
+      ) VALUES (
+        1, 'point_treasury_clearing', $1, 'company_treasury', $2, $3,
+        $4, $5, $6, $7, $8, 'verified', $9
+      )`,
+      [
+        `${idempotencyKey}-COUNTER`,
+        counterDir,
+        rawPoints,
+        prevTreasury,
+        treasuryRemaining,
+        sourceProof.referenceNo,
+        `Treasury Vault counter-entry (${sourceProof.sourceType} | ${sourceProof.businessUnit}): ${reason}`,
+        actorUid,
+        JSON.stringify({
+          currency: 'BDT',
+          idempotencyKey,
+          companyUserId: targetUser.company_user_id,
+          treasuryRemaining,
+          pairedEntryRef: idempotencyKey,
         }),
       ],
     );
@@ -971,11 +1003,11 @@ async function handleGetPeriodicRollups(req: AuthRequest, res: express.Response)
   }
 }
 
-treasuryRouter.get('/income-summary', requireAuth, requireRootOwner, handleGetPeriodicRollups);
-treasuryRouter.get('/period-rollups', requireAuth, requireRootOwner, handleGetPeriodicRollups);
+treasuryRouter.get('/income-summary', requireAuth, requireRootOwner, requireSuperAdminMfa, handleGetPeriodicRollups);
+treasuryRouter.get('/period-rollups', requireAuth, requireRootOwner, requireSuperAdminMfa, handleGetPeriodicRollups);
 
 // 16. Low-Balance Replenishment Alerts & Capped Reserve-Pool Refill (No Unbacked Auto-Minting)
-treasuryRouter.get('/replenishment', requireAuth, requireRootOwner, async (req: AuthRequest, res) => {
+treasuryRouter.get('/replenishment', requireAuth, requireRootOwner, requireSuperAdminMfa, async (req: AuthRequest, res) => {
   try {
     const treasury = await ensureCompanyTreasury();
     const evalRes = await evaluateAndTriggerReplenishmentAlert(
@@ -1011,7 +1043,7 @@ treasuryRouter.get('/replenishment', requireAuth, requireRootOwner, async (req: 
   }
 });
 
-treasuryRouter.patch('/replenishment/config', requireAuth, requireRootOwner, async (req: AuthRequest, res) => {
+treasuryRouter.patch('/replenishment/config', requireAuth, requireRootOwner, requireSuperAdminMfa, async (req: AuthRequest, res) => {
   try {
     const rawThreshold = req.body?.thresholdPoints !== undefined ? Number(req.body.thresholdPoints) : undefined;
     const rawCap = req.body?.maxRefillCapPoints !== undefined ? Number(req.body.maxRefillCapPoints) : undefined;
@@ -1068,7 +1100,7 @@ treasuryRouter.patch('/replenishment/config', requireAuth, requireRootOwner, asy
   }
 });
 
-treasuryRouter.post('/replenishment/:id/approve', requireAuth, requireRootOwner, async (req: AuthRequest, res) => {
+treasuryRouter.post('/replenishment/:id/approve', requireAuth, requireRootOwner, requireSuperAdminMfa, async (req: AuthRequest, res) => {
   const idempotencyKey = String(req.headers['idempotency-key'] || '').trim();
   if (!idempotencyKey) {
     return res.status(400).json({

@@ -27,8 +27,8 @@ import {
 } from '../lib/saas/prachinAiChatService.ts';
 import { ai, DEFAULT_GEMINI_MODEL } from '../lib/gemini.ts';
 import {
-  isSuperAdminUser,
   optionalAuth,
+  requireSuperAdminMfa,
   type AuthRequest,
 } from '../middleware/auth.ts';
 
@@ -77,15 +77,7 @@ function parseTenantId(req: express.Request): number {
 }
 
 function requireSuperAdmin(req: AuthRequest, res: express.Response, next: express.NextFunction): void {
-  if (!req.user) {
-    res.status(401).json({ error: 'অনুগ্রহ করে আগে Super Admin অ্যাকাউন্টে সাইন ইন করুন।' });
-    return;
-  }
-  if (!isSuperAdminUser(req.user)) {
-    res.status(403).json({ error: 'এই অংশে কেবল অনুমোদিত Super Admin প্রবেশ করতে পারবেন।' });
-    return;
-  }
-  next();
+  void requireSuperAdminMfa(req, res, next);
 }
 
 export type StyleTag = 'HUMAN_STYLE_BN' | 'LIVE_HUMAN_AGENT' | 'AI_PROCESSING' | 'WAITING_FOR_HUMAN';

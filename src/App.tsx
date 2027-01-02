@@ -16,7 +16,6 @@ import {
   QrCode,
   Search,
   Settings,
-  Shield,
   Sparkles,
   Stethoscope,
   BookOpen,
@@ -88,7 +87,6 @@ import {
   DEFAULT_COMPANY_REF_ID,
 } from './components/CompanySignupQrModal.tsx';
 import { CustomerQrModal } from './components/CustomerQrModal.tsx';
-import { BalancePermissionModal } from './components/BalancePermissionModal.tsx';
 import { PrachinWhatsAppCardLock } from './components/PrachinWhatsAppCardLock.tsx';
 import { formatProfessionalName } from './lib/nameFormat.ts';
 import {
@@ -204,7 +202,6 @@ export default function App() {
   });
   const [showCustomerQr, setShowCustomerQr] = useState(false);
   const [customerQrLookupCode, setCustomerQrLookupCode] = useState('');
-  const [showBalancePermissionModal, setShowBalancePermissionModal] = useState(false);
   const [balanceDisplayAllowed, setBalanceDisplayAllowed] = useState(false);
   // Strict hard wall: whenever ANY QR link (?action=new-account or ?action=customer-qr) is opened,
   // force the fresh security gate FIRST so no device can auto-open an account or see a balance.
@@ -1411,7 +1408,6 @@ export default function App() {
             setCustomerQrLookupCode('');
             setShowCustomerQr(true);
           }}
-          onOpenBalancePermissionPanel={() => setShowBalancePermissionModal(true)}
           canAccessChat={canAccessChat}
           renderRealChatModule={() => (
             <ChatModule
@@ -1753,11 +1749,6 @@ export default function App() {
                   setChatSubTab('chats');
                   setView('chat');
                   setPendingChatMsg(msg);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                onOpenAdminSupplements={() => {
-                  setToolsTab('supplements');
-                  setView('tools');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
               />
@@ -2121,15 +2112,6 @@ export default function App() {
                 ভবিষ্যতে এই AI সেটিংটি অন্য কোথাও সরানো হতে পারে—অ্যাপসের ভেতরেও থাকতে পারে, আবার অ্যাপসের বাইরেও নেওয়া হতে পারে; চূড়ান্ত অবস্থান এখনো নির্ধারিত হয়নি।
               </p>
             </div>
-
-            {isAdmin && (
-              <a
-                href="/admin/prachin-unified"
-                className="w-full p-3 rounded-2xl bg-[#FFF1C9] border border-[#E8B23A]/70 text-[#5A4200] text-xs font-bold flex items-center justify-center gap-2 hover:bg-[#ffe8a3]"
-              >
-                <Shield className="w-4 h-4" /> আমার বাজার কন্ট্রোল (Super Admin)
-              </a>
-            )}
           </div>
         </ModalFrame>
       )}
@@ -2235,14 +2217,6 @@ export default function App() {
               initialCounterparty: targetCode,
             });
           }}
-        />
-      )}
-
-      {showBalancePermissionModal && (
-        <BalancePermissionModal
-          gateToken={gateToken}
-          themeColor={chatBookColor}
-          onClose={() => setShowBalancePermissionModal(false)}
         />
       )}
 

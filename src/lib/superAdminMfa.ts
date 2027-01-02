@@ -1,0 +1,442 @@
+import crypto from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { db } from '../db/index.ts';
+import { adminSecuritySettings } from '../db/platformSchema.ts';
+import { kvGet, kvSet } from './kvStore.ts';
+import { logPlatformAudit } from './saas/tenantContext.ts';
+
+const MFA_CREDENTIAL_KEY = 'sys.super_admin_mfa_credential';
+const MFA_HMAC_KEY = 'sys.super_admin_mfa_hmac_secret';
+const MFA_TOKEN_TTL_MS = 60 * 60 * 1000; // 60 minutes
+
+const WEAK_DISALLOWED_PASSCODES = new Set([
+  '360360',
+  '123456',
+  '000000',
+  '111111',
+  '654321',
+  '12345678',
+  'password',
+  'admin123',
+]);
+
+export interface SuperAdminMfaCredentialRecord {
+  passcodeSalt: string;
+  passcodeHash: string;
+  totpSecret: string;
+  claimedByUid: string;
+  claimedByEmail: string;
+  claimedAt: string;
+}
+
+const mfaFailureTracker = new Map<string, { count: number; resetAt: number }>();
+
+function checkMfaRateLimit(key: string): boolean {
+  const now = Date.now();
+  const cur = mfaFailureTracker.get(key);
+  if (!cur || now > cur.resetAt) {
+    return true;
+  }
+  return cur.count < 8;
+}
+
+function recordMfaFailure(key: string): void {
+  const now = Date.now();
+  const cur = mfaFailureTracker.get(key);
+  if (!cur || now > cur.resetAt) {
+    mfaFailureTracker.set(key, { count: 1, resetAt: now + 10 * 60 * 1000 });
+    return;
+  }
+  cur.count += 1;
+}
+
+function clearMfaFailures(key: string): void {
+  mfaFailureTracker.delete(key);
+}
+
+function timingSafeStrEq(aRaw: string, bRaw: string): boolean {
+  const a = Buffer.from(String(aRaw || ''), 'utf8');
+  const b = Buffer.from(String(bRaw || ''), 'utf8');
+  if (a.length === 0 || a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+async function getMfaHmacSecret(): Promise<string> {
+  const envSecret = (
+    process.env.SUPER_ADMIN_MFA_SECRET ||
+    process.env.SESSION_SECRET ||
+    process.env.CREDENTIAL_ENCRYPTION_KEY ||
+    ''
+  ).trim();
+  if (envSecret.length >= 16) return envSecret;
+
+  const stored = await kvGet<{ secret?: string }>(MFA_HMAC_KEY, {});
+  if (stored?.secret && stored.secret.length >= 32) {
+    return stored.secret;
+  }
+  const generated = crypto.randomBytes(32).toString('hex');
+  await kvSet(MFA_HMAC_KEY, { secret: generated }, 'Super Admin MFA HMAC Secret', 'system');
+  return generated;
+}
+
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+function encodeBase32(buf: Buffer): string {
+  let bits = 0;
+  let value = 0;
+  let output = '';
+  for (let i = 0; i < buf.length; i += 1) {
+    value = (value << 8) | buf[i];
+    bits += 8;
+    while (bits >= 5) {
+      output += BASE32_ALPHABET[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) {
+    output += BASE32_ALPHABET[(value << (5 - bits)) & 31];
+  }
+  return output;
+}
+
+function decodeBase32(input: string): Buffer {
+  const cleaned = String(input || '').toUpperCase().replace(/[^A-Z2-7]/g, '');
+  let bits = 0;
+  let value = 0;
+  const bytes: number[] = [];
+  for (let i = 0; i < cleaned.length; i += 1) {
+    const idx = BASE32_ALPHABET.indexOf(cleaned[i]);
+    if (idx === -1) continue;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(bytes);
+}
+
+function computeTotp(secretBase32: string, stepOffset = 0): string {
+  const key = decodeBase32(secretBase32);
+  if (key.length === 0) return '';
+  const counter = Math.floor(Date.now() / 1000 / 30) + stepOffset;
+  const buf = Buffer.alloc(8);
+  buf.writeBigUInt64BE(BigInt(counter));
+  const hmac = crypto.createHmac('sha1', key).update(buf).digest();
+  const offset = hmac[hmac.length - 1] & 0x0f;
+  const binary =
+    ((hmac[offset] & 0x7f) << 24) |
+    ((hmac[offset + 1] & 0xff) << 16) |
+    ((hmac[offset + 2] & 0xff) << 8) |
+    (hmac[offset + 3] & 0xff);
+  return String(binary % 1_000_000).padStart(6, '0');
+}
+
+export function verifyTotpCode(secretBase32: string, code: string): boolean {
+  const normalized = String(code || '').replace(/\s+/g, '');
+  if (!/^\d{6}$/.test(normalized)) return false;
+  for (const offset of [-1, 0, 1]) {
+    const expected = computeTotp(secretBase32, offset);
+    if (expected && timingSafeStrEq(normalized, expected)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hashPasscodeScrypt(passcode: string, saltHex: string): string {
+  return crypto.scryptSync(passcode, Buffer.from(saltHex, 'hex'), 32).toString('hex');
+}
+
+function verifyPasscodeScrypt(passcode: string, saltHex: string, expectedHex: string): boolean {
+  if (!passcode || !saltHex || !expectedHex) return false;
+  const actual = Buffer.from(hashPasscodeScrypt(passcode, saltHex), 'hex');
+  const expected = Buffer.from(expectedHex, 'hex');
+  if (actual.length === 0 || actual.length !== expected.length) return false;
+  return crypto.timingSafeEqual(actual, expected);
+}
+
+export async function getStoredMfaCredential(): Promise<SuperAdminMfaCredentialRecord | null> {
+  const rec = await kvGet<SuperAdminMfaCredentialRecord | null>(MFA_CREDENTIAL_KEY, null);
+  if (!rec || !rec.passcodeHash || !rec.passcodeSalt) return null;
+  return rec;
+}
+
+export async function getSuperAdminMfaStatus(): Promise<{
+  envPinConfigured: boolean;
+  claimed: boolean;
+  totpConfigured: boolean;
+  claimedAt: string | null;
+}> {
+  const envPinConfigured = Boolean((process.env.FINANCIAL_SECURITY_PIN || '').trim());
+  const stored = await getStoredMfaCredential();
+  return {
+    envPinConfigured,
+    claimed: envPinConfigured || Boolean(stored),
+    totpConfigured: Boolean(stored?.totpSecret),
+    claimedAt: stored?.claimedAt || null,
+  };
+}
+
+export async function verifyMasterSecurityPin(pinInput: string): Promise<boolean> {
+  const pin = String(pinInput || '').trim();
+  if (!pin) return false;
+  const envPin = (process.env.FINANCIAL_SECURITY_PIN || '').trim();
+  if (envPin) {
+    return timingSafeStrEq(pin, envPin);
+  }
+  const stored = await getStoredMfaCredential();
+  if (!stored) return false;
+  return verifyPasscodeScrypt(pin, stored.passcodeSalt, stored.passcodeHash);
+}
+
+export async function claimSuperAdminMfa(input: {
+  passcode: string;
+  actorUid: string;
+  actorEmail: string;
+}): Promise<
+  | {
+      ok: true;
+      mfaToken: string;
+      expiresAt: string;
+      totpSecret: string;
+      otpauthUrl: string;
+    }
+  | { ok: false; status: number; code: string; error: string }
+> {
+  const passcode = String(input.passcode || '').trim();
+  if (passcode.length < 6 || passcode.length > 64) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'INVALID_PASSCODE',
+      error: 'সুপার অ্যাডমিন মাস্টার পাসকোড কমপক্ষে ৬ অক্ষরের হতে হবে।',
+    };
+  }
+  if (WEAK_DISALLOWED_PASSCODES.has(passcode.toLowerCase())) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'WEAK_PASSCODE',
+      error: 'সহজ বা অনুমানযোগ্য পাসকোড (যেমন 360360 বা 123456) অনুমোদিত নয়। অনুগ্রহ করে শক্তিশালী পাসকোড দিন।',
+    };
+  }
+
+  const status = await getSuperAdminMfaStatus();
+  if (status.claimed) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'ALREADY_CLAIMED',
+      error: 'সুপার অ্যাডমিন MFA ইতিমধ্যে সেটআপ করা আছে। দ্বিতীয়বার সেটআপ অনুমোদিত নয়।',
+    };
+  }
+
+  const passcodeSalt = crypto.randomBytes(16).toString('hex');
+  const passcodeHash = hashPasscodeScrypt(passcode, passcodeSalt);
+  const totpSecret = encodeBase32(crypto.randomBytes(20));
+  const nowIso = new Date().toISOString();
+
+  const record: SuperAdminMfaCredentialRecord = {
+    passcodeSalt,
+    passcodeHash,
+    totpSecret,
+    claimedByUid: input.actorUid,
+    claimedByEmail: input.actorEmail,
+    claimedAt: nowIso,
+  };
+
+  await kvSet(MFA_CREDENTIAL_KEY, record, 'Super Admin MFA Credential', input.actorUid);
+
+  const signed = await signSuperAdminMfaToken({
+    uid: input.actorUid,
+    email: input.actorEmail,
+  });
+
+  await logPlatformAudit({
+    actorUid: input.actorUid,
+    actorEmail: input.actorEmail,
+    actorRole: 'super_admin',
+    eventType: 'SECURITY:SUPER_ADMIN_MFA_CLAIMED',
+    resourceType: 'super_admin_mfa',
+    resourceId: input.actorUid,
+    summary: `Super Admin MFA credential initialized and TOTP secret provisioned for ${input.actorEmail}`,
+  });
+
+  const label = encodeURIComponent(`Prachin360:${input.actorEmail}`);
+  const otpauthUrl = `otpauth://totp/${label}?secret=${totpSecret}&issuer=Prachin360`;
+
+  return {
+    ok: true,
+    mfaToken: signed.token,
+    expiresAt: new Date(signed.exp).toISOString(),
+    totpSecret,
+    otpauthUrl,
+  };
+}
+
+export async function signSuperAdminMfaToken(input: {
+  uid: string;
+  email: string;
+}): Promise<{ token: string; exp: number }> {
+  const secret = await getMfaHmacSecret();
+  const iat = Date.now();
+  const exp = iat + MFA_TOKEN_TTL_MS;
+  const payload = {
+    uid: input.uid,
+    email: input.email.toLowerCase(),
+    iat,
+    exp,
+    purpose: 'super_admin_mfa',
+  };
+  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', secret).update(body).digest('hex');
+  return { token: `samfa1.${body}.${sig}`, exp };
+}
+
+export async function verifySuperAdminMfaToken(
+  rawToken: unknown,
+  expectedActor: { uid?: string; email?: string },
+): Promise<{ uid: string; email: string; iat: number; exp: number } | null> {
+  const token = String(rawToken || '').trim();
+  const parts = token.split('.');
+  if (parts.length !== 3 || parts[0] !== 'samfa1') return null;
+  const [, body, sig] = parts;
+  if (!body || !sig) return null;
+
+  const secret = await getMfaHmacSecret();
+  const expectedSig = crypto.createHmac('sha256', secret).update(body).digest('hex');
+  const a = Buffer.from(sig, 'hex');
+  const b = Buffer.from(expectedSig, 'hex');
+  if (a.length === 0 || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as {
+      uid: string;
+      email: string;
+      iat: number;
+      exp: number;
+      purpose?: string;
+    };
+    if (parsed.purpose !== 'super_admin_mfa') return null;
+    if (!parsed.uid || !parsed.email || Date.now() > Number(parsed.exp || 0)) return null;
+    if (!expectedActor.uid || parsed.uid !== expectedActor.uid) return null;
+    if (!expectedActor.email || parsed.email.toLowerCase() !== expectedActor.email.toLowerCase()) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export async function verifySuperAdminMfaChallenge(input: {
+  passcode?: string;
+  totpCode?: string;
+  recoveryCode?: string;
+  actorUid: string;
+  actorEmail: string;
+}): Promise<
+  | { ok: true; method: 'passcode' | 'totp' | 'recovery_code'; mfaToken: string; expiresAt: string }
+  | { ok: false; status: number; code: string; error: string }
+> {
+  const rateKey = `mfa_verify:${input.actorUid}`;
+  if (!checkMfaRateLimit(rateKey)) {
+    return {
+      ok: false,
+      status: 429,
+      code: 'MFA_RATE_LIMITED',
+      error: 'অনেকবার ভুল MFA কোড দেওয়া হয়েছে। ১০ মিনিট পর আবার চেষ্টা করুন।',
+    };
+  }
+
+  const passcode = String(input.passcode || '').trim();
+  const totpCode = String(input.totpCode || '').replace(/\s+/g, '').trim();
+  const recoveryCode = String(input.recoveryCode || '').trim().toUpperCase();
+
+  const status = await getSuperAdminMfaStatus();
+  if (!status.claimed) {
+    return {
+      ok: false,
+      status: 428,
+      code: 'MFA_SETUP_REQUIRED',
+      error: 'সুপার অ্যাডমিন MFA এখনো সেটআপ করা হয়নি। প্রথমবার মাস্টার পাসকোড সেট করুন।',
+    };
+  }
+
+  let matchedMethod: 'passcode' | 'totp' | 'recovery_code' | null = null;
+
+  if (passcode && (await verifyMasterSecurityPin(passcode))) {
+    matchedMethod = 'passcode';
+  } else if (totpCode) {
+    const stored = await getStoredMfaCredential();
+    if (stored?.totpSecret && verifyTotpCode(stored.totpSecret, totpCode)) {
+      matchedMethod = 'totp';
+    }
+  } else if (recoveryCode) {
+    const [sec] = await db
+      .select({
+        id: adminSecuritySettings.id,
+        recoveryCodesHash: adminSecuritySettings.recoveryCodesHash,
+      })
+      .from(adminSecuritySettings)
+      .where(eq(adminSecuritySettings.configKey, 'global'))
+      .limit(1);
+
+    if (sec && Array.isArray(sec.recoveryCodesHash) && sec.recoveryCodesHash.length > 0) {
+      const codeHash = crypto.createHash('sha256').update(recoveryCode).digest('hex');
+      if (sec.recoveryCodesHash.includes(codeHash)) {
+        const remaining = sec.recoveryCodesHash.filter((h) => h !== codeHash);
+        await db
+          .update(adminSecuritySettings)
+          .set({ recoveryCodesHash: remaining, updatedAt: new Date() })
+          .where(eq(adminSecuritySettings.id, sec.id));
+        matchedMethod = 'recovery_code';
+      }
+    }
+  }
+
+  if (!matchedMethod) {
+    recordMfaFailure(rateKey);
+    await logPlatformAudit({
+      actorUid: input.actorUid,
+      actorEmail: input.actorEmail,
+      actorRole: 'super_admin',
+      eventType: 'SECURITY_ALERT:SUPER_ADMIN_MFA_FAILED',
+      resourceType: 'super_admin_mfa',
+      resourceId: input.actorUid,
+      summary: `Failed Super Admin MFA verification attempt for ${input.actorEmail}`,
+    });
+    return {
+      ok: false,
+      status: 403,
+      code: 'INVALID_MFA',
+      error: 'পাসকোড বা ৬-সংখ্যার অথেনটিকেটর কোড সঠিক নয়।',
+    };
+  }
+
+  clearMfaFailures(rateKey);
+  const signed = await signSuperAdminMfaToken({
+    uid: input.actorUid,
+    email: input.actorEmail,
+  });
+
+  await logPlatformAudit({
+    actorUid: input.actorUid,
+    actorEmail: input.actorEmail,
+    actorRole: 'super_admin',
+    eventType: 'SECURITY:SUPER_ADMIN_MFA_VERIFIED',
+    resourceType: 'super_admin_mfa',
+    resourceId: input.actorUid,
+    summary: `Super Admin MFA verified via ${matchedMethod}`,
+    metadata: { method: matchedMethod },
+  });
+
+  return {
+    ok: true,
+    method: matchedMethod,
+    mfaToken: signed.token,
+    expiresAt: new Date(signed.exp).toISOString(),
+  };
+}

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { users, walletTransactions } from '../db/schema.ts';
+import { financialLedgers } from '../db/platformSchema.ts';
 import { KV_KEYS, kvGet, kvSet } from './kvStore.ts';
 
 export interface WelcomeBonusPolicy {
@@ -331,7 +332,9 @@ export async function maybeGrantWelcomeBonusToNewUser(
 
   const inserted = await db.transaction(async (tx) => {
     // Row-level lock prevents concurrent double-claim race
-    await tx.execute(sql`SELECT id FROM users WHERE uid = ${userUid} FOR UPDATE`);
+    const lockedRes = await tx.execute(sql`SELECT id, available_points FROM users WHERE uid = ${userUid} FOR UPDATE`);
+    const lockedRow = (lockedRes.rows?.[0] ?? null) as { id?: number; available_points?: number } | null;
+    const prevPoints = Number(lockedRow?.available_points ?? 0);
 
     const existingTx = await tx
       .select({ id: walletTransactions.id })
@@ -361,6 +364,51 @@ export async function maybeGrantWelcomeBonusToNewUser(
         updatedAt: new Date(),
       })
       .where(eq(users.uid, userUid));
+
+    // Balanced double-entry pair so future welcome bonuses never cause Trial Balance variance
+    await tx.insert(financialLedgers).values([
+      {
+        tenantId: 1,
+        ledgerType: 'point_treasury_clearing',
+        entryRef: `${txRef}-DR`,
+        userUid: 'company_treasury',
+        direction: 'debit',
+        amount: evalResult.grantPoints,
+        previousBalance: 0,
+        newBalance: 0,
+        paymentGatewayRef: userUid,
+        reason: `Welcome Bonus treasury allocation debit for ${userUid}`,
+        adminUid: 'system',
+        status: 'verified',
+        metaJson: {
+          currency: 'BDT',
+          idempotencyKey: txRef,
+          sourceChannel: 'INTERNAL',
+          recipientUid: userUid,
+          pairedEntryRef: `${txRef}-CR`,
+        },
+      },
+      {
+        tenantId: 1,
+        ledgerType: 'point_treasury',
+        entryRef: `${txRef}-CR`,
+        userUid,
+        direction: 'credit',
+        amount: evalResult.grantPoints,
+        previousBalance: prevPoints,
+        newBalance: prevPoints + evalResult.grantPoints,
+        paymentGatewayRef: userUid,
+        reason: `Welcome Bonus credited to ${userUid} (${evalResult.grantPoints} pts)`,
+        adminUid: 'system',
+        status: 'verified',
+        metaJson: {
+          currency: 'BDT',
+          idempotencyKey: txRef,
+          sourceChannel: 'INTERNAL',
+          pairedEntryRef: `${txRef}-DR`,
+        },
+      },
+    ]);
 
     return true;
   });

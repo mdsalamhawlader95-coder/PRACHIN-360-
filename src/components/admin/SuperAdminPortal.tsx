@@ -43,7 +43,15 @@ import {
   X,
 } from 'lucide-react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { auth, logOut, optionalAuthFetch, signInWithGoogle } from '../../lib/firebase.ts';
+import {
+  auth,
+  clearSuperAdminMfaToken,
+  getSuperAdminMfaToken,
+  logOut,
+  optionalAuthFetch,
+  setInMemorySuperAdminMfaToken,
+  signInWithGoogle,
+} from '../../lib/firebase.ts';
 import type { OrderDTO } from '../../data/services.ts';
 import type { BrandingConfigDTO } from './adminTypes.ts';
 import { resolveBrandingColors } from '../../lib/themePresets.ts';
@@ -318,6 +326,16 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showCustomerAccountsModal, setShowCustomerAccountsModal] = useState(false);
   const [accessError, setAccessError] = useState('');
+  const [mfaStatusLoading, setMfaStatusLoading] = useState(false);
+  const [mfaClaimed, setMfaClaimed] = useState(false);
+  const [mfaVerified, setMfaVerified] = useState(() => Boolean(getSuperAdminMfaToken()));
+  const [mfaError, setMfaError] = useState('');
+  const [mfaSubmitting, setMfaSubmitting] = useState(false);
+  const [mfaPasscode, setMfaPasscode] = useState('');
+  const [mfaTotpCode, setMfaTotpCode] = useState('');
+  const [mfaMethodTab, setMfaMethodTab] = useState<'passcode' | 'totp'>('passcode');
+  const [setupTotpSecret, setSetupTotpSecret] = useState('');
+  const [setupOtpauthUrl, setSetupOtpauthUrl] = useState('');
 
   const [overview, setOverview] = useState<Record<string, number> | null>(null);
   const [lowStockProducts, setLowStockProducts] = useState<
@@ -436,6 +454,97 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
     }
   }, []);
 
+  const checkMfaAndLoad = useCallback(async () => {
+    setMfaStatusLoading(true);
+    setAccessError('');
+    setMfaError('');
+    try {
+      const res = await optionalAuthFetch('/api/platform/super-admin/mfa/status');
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401 || res.status === 403) {
+        setAccessError(data?.error || 'শুধুমাত্র অনুমোদিত সুপার অ্যাডমিন প্রবেশ করতে পারবেন।');
+        setMfaVerified(false);
+        return;
+      }
+      if (!res.ok) {
+        throw new Error(data?.error || 'MFA স্ট্যাটাস যাচাই ব্যর্থ হয়েছে।');
+      }
+      setMfaClaimed(Boolean(data.claimed));
+      if (data.mfaVerified) {
+        setMfaVerified(true);
+        void loadDashboardData();
+      } else {
+        setMfaVerified(false);
+      }
+    } catch (e) {
+      setAccessError(e instanceof Error ? e.message : 'অ্যাক্সেস যাচাই ব্যর্থ');
+    } finally {
+      setMfaStatusLoading(false);
+    }
+  }, [loadDashboardData]);
+
+  const handleClaimMfa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (mfaSubmitting) return;
+    setMfaSubmitting(true);
+    setMfaError('');
+    try {
+      const res = await optionalAuthFetch('/api/platform/super-admin/mfa/claim', {
+        method: 'POST',
+        body: JSON.stringify({ passcode: mfaPasscode }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        setMfaError(data?.error || 'মাস্টার পাসকোড সেটআপ করা যায়নি।');
+        return;
+      }
+      setInMemorySuperAdminMfaToken(data.mfaToken || '');
+      setSetupTotpSecret(data.totpSecret || '');
+      setSetupOtpauthUrl(data.otpauthUrl || '');
+      setMfaPasscode('');
+      setMfaClaimed(true);
+      if (!data.totpSecret) {
+        setMfaVerified(true);
+        void loadDashboardData();
+      }
+    } catch {
+      setMfaError('সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে।');
+    } finally {
+      setMfaSubmitting(false);
+    }
+  };
+
+  const handleVerifyMfa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (mfaSubmitting) return;
+    setMfaSubmitting(true);
+    setMfaError('');
+    try {
+      const payload =
+        mfaMethodTab === 'totp'
+          ? { totpCode: mfaTotpCode }
+          : { passcode: mfaPasscode };
+      const res = await optionalAuthFetch('/api/platform/super-admin/mfa/verify', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        setMfaError(data?.error || 'MFA যাচাই ব্যর্থ হয়েছে।');
+        return;
+      }
+      setInMemorySuperAdminMfaToken(data.mfaToken || '');
+      setMfaPasscode('');
+      setMfaTotpCode('');
+      setMfaVerified(true);
+      void loadDashboardData();
+    } catch {
+      setMfaError('সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে।');
+    } finally {
+      setMfaSubmitting(false);
+    }
+  };
+
   useEffect(() => {
     document.title = 'প্রাচীন ৩৬০ অমিনিকেয়ার এআই (Super Admin) • আমার বাজার কন্ট্রোল';
     optionalAuthFetch('/api/platform/public-config')
@@ -446,6 +555,12 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
       .catch(() => {});
     const unsub = onAuthStateChanged(auth, (u) => {
       setFbUser(u);
+      if (!u) {
+        clearSuperAdminMfaToken();
+        setMfaVerified(false);
+        setSetupTotpSecret('');
+        setSetupOtpauthUrl('');
+      }
       setAuthReady(true);
     });
     return () => unsub();
@@ -453,11 +568,11 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
 
   useEffect(() => {
     if (!fbUser) return;
-    void loadDashboardData();
-  }, [fbUser, loadDashboardData]);
+    void checkMfaAndLoad();
+  }, [fbUser, checkMfaAndLoad]);
 
   const loadVendorCrmData = useCallback(() => {
-    if (!fbUser) return;
+    if (!fbUser || !mfaVerified) return;
     optionalAuthFetch('/api/platform/admin/crm')
       .then((r) => r.json())
       .then((d) => {
@@ -577,7 +692,7 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
               অমিনিকেয়ার এআই • Super Admin
             </p>
             <p className="text-xs text-slate-600">
-              পৃথক ও সুরক্ষিত প্রশাসনিক ওয়েব পোর্টাল। প্রাচীন বাজার (কাস্টমার সাইটে) কোনো অ্যাডমিন অ্যাক্সেস নেই।
+              পৃথক ও সুরক্ষিত প্রশাসনিক ওয়েব পোর্টাল। হোয়াটসঅ্যাপ ও কাস্টমার অ্যাপে কোনো অ্যাডমিন অ্যাক্সেস নেই।
             </p>
           </div>
           {accessError && (
@@ -606,6 +721,166 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
             )}
             <a href="/" className="text-xs text-slate-500 hover:text-slate-900 pt-2 font-medium">
               কাস্টমার অ্যাপে ফিরে যান
+            </a>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (mfaStatusLoading || !mfaVerified || setupTotpSecret) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex items-center justify-center p-6">
+        <div className="bg-white border border-slate-200 rounded-3xl p-8 max-w-md w-full space-y-5 shadow-xl">
+          <div className="text-center space-y-2">
+            <div className="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center bg-amber-50 border border-amber-200 text-amber-800">
+              <ShieldCheck className="w-8 h-8" />
+            </div>
+            <h1 className="text-lg font-extrabold text-slate-900">
+              {setupTotpSecret
+                ? 'অথেনটিকেটর TOTP সিক্রেট সংরক্ষণ করুন'
+                : !mfaClaimed
+                  ? 'প্রথমবার সুপার অ্যাডমিন MFA সেটআপ'
+                  : 'সুপার অ্যাডমিন ২য় ধাপ (MFA) যাচাই'}
+            </h1>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {setupTotpSecret
+                ? 'নিচের গোপন কী-টি আপনার Google Authenticator বা Authy অ্যাপে যোগ করুন। এটি আর কখনো দেখানো হবে না।'
+                : !mfaClaimed
+                  ? 'ট্রেজারি, মালিকানা ও অ্যাডমিন প্যানেল সুরক্ষিত রাখতে একটি শক্তিশালী মাস্টার পাসকোড সেট করুন (ন্যূনতম ৬ অক্ষর)। হোয়াটসঅ্যাপ ওটিপি থেকে সম্পূর্ণ আলাদা।'
+                  : 'Google সাইন-ইন সম্পন্ন হয়েছে। এখন আপনার সুপার অ্যাডমিন মাস্টার পাসকোড বা ৬-সংখ্যার TOTP কোড দিন।'}
+            </p>
+          </div>
+
+          {mfaError && (
+            <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800 font-semibold text-center">
+              {mfaError}
+            </div>
+          )}
+
+          {mfaStatusLoading ? (
+            <div className="py-6 text-center text-xs font-semibold text-slate-500">
+              নিরাপত্তা নীতি ও MFA স্ট্যাটাস যাচাই হচ্ছে...
+            </div>
+          ) : setupTotpSecret ? (
+            <div className="space-y-4">
+              <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 space-y-2 text-left">
+                <div className="text-[11px] font-bold text-amber-900">Authenticator Secret Key (Manual Entry)</div>
+                <div className="font-mono text-xs break-all bg-white border border-amber-200 rounded-xl p-2.5 text-slate-900 select-all">
+                  {setupTotpSecret}
+                </div>
+                {setupOtpauthUrl && (
+                  <div className="text-[10px] text-amber-800 break-all font-mono">
+                    {setupOtpauthUrl}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSetupTotpSecret('');
+                  setSetupOtpauthUrl('');
+                  setMfaVerified(true);
+                  void loadDashboardData();
+                }}
+                className="w-full py-3 rounded-xl text-white text-sm font-bold shadow-md transition hover:opacity-90"
+                style={{ backgroundColor: themeColors.primary }}
+              >
+                সংরক্ষণ করেছি — সুপার অ্যাডমিন পোর্টালে প্রবেশ করুন
+              </button>
+            </div>
+          ) : !mfaClaimed ? (
+            <form onSubmit={handleClaimMfa} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700">নতুন মাস্টার পাসকোড (কমপক্ষে ৬ অক্ষর)</label>
+                <input
+                  type="password"
+                  value={mfaPasscode}
+                  onChange={(e) => setMfaPasscode(e.target.value)}
+                  placeholder="শক্তিশালী পাসকোড লিখুন"
+                  minLength={6}
+                  maxLength={64}
+                  required
+                  className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white text-sm font-mono outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={mfaSubmitting}
+                className="w-full py-3 rounded-xl text-white text-sm font-bold shadow-md transition hover:opacity-90 disabled:opacity-60"
+                style={{ backgroundColor: themeColors.primary }}
+              >
+                {mfaSubmitting ? 'সেটআপ হচ্ছে...' : 'MFA পাসকোড সেট করে প্রবেশ করুন'}
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleVerifyMfa} className="space-y-4">
+              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => setMfaMethodTab('passcode')}
+                  className={`py-2 rounded-lg transition ${
+                    mfaMethodTab === 'passcode' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  মাস্টার পাসকোড
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMfaMethodTab('totp')}
+                  className={`py-2 rounded-lg transition ${
+                    mfaMethodTab === 'totp' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  TOTP কোড (৬-সংখ্যা)
+                </button>
+              </div>
+
+              {mfaMethodTab === 'passcode' ? (
+                <input
+                  type="password"
+                  value={mfaPasscode}
+                  onChange={(e) => setMfaPasscode(e.target.value)}
+                  placeholder="সুপার অ্যাডমিন মাস্টার পাসকোড লিখুন"
+                  required
+                  maxLength={64}
+                  className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white text-sm font-mono outline-none"
+                />
+              ) : (
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="\d{6}"
+                  value={mfaTotpCode}
+                  onChange={(e) => setMfaTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="৬-সংখ্যার অথেনটিকেটর কোড (যেমন 123456)"
+                  required
+                  maxLength={6}
+                  className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white text-sm font-mono tracking-widest text-center outline-none"
+                />
+              )}
+
+              <button
+                type="submit"
+                disabled={mfaSubmitting}
+                className="w-full py-3 rounded-xl text-white text-sm font-bold shadow-md transition hover:opacity-90 disabled:opacity-60"
+                style={{ backgroundColor: themeColors.primary }}
+              >
+                {mfaSubmitting ? 'যাচাই হচ্ছে...' : 'MFA যাচাই করে আনলক করুন'}
+              </button>
+            </form>
+          )}
+
+          <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+            <button
+              type="button"
+              onClick={() => void logOut()}
+              className="text-rose-600 hover:text-rose-800 font-bold"
+            >
+              সাইন আউট
+            </button>
+            <a href="/" className="text-slate-500 hover:text-slate-900 font-medium">
+              কাস্টমার সাইটে যান
             </a>
           </div>
         </div>
@@ -755,12 +1030,16 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
         {/* Bottom Store Link + Sign Out + AI Router Status Pill */}
         <div className="p-4 border-t border-slate-200 space-y-3 bg-slate-50/70">
           <div className="grid grid-cols-2 gap-2">
-            <a
-              href="/"
-              className="text-center py-2 px-2 rounded-xl bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 transition border border-slate-200"
+            <button
+              type="button"
+              onClick={() => {
+                clearSuperAdminMfaToken();
+                setMfaVerified(false);
+              }}
+              className="py-2 px-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-[11px] font-bold text-amber-800 border border-amber-200 flex items-center justify-center gap-1 transition"
             >
-              কাস্টমার সাইট
-            </a>
+              <Lock className="w-3 h-3" /> MFA লক
+            </button>
             <button
               type="button"
               onClick={() => void logOut()}
@@ -769,6 +1048,12 @@ export function SuperAdminPortal({ initialSection = 'overview' }: { initialSecti
               <LogOut className="w-3 h-3" /> সাইন আউট
             </button>
           </div>
+          <a
+            href="/"
+            className="block text-center py-2 px-2 rounded-xl bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 transition border border-slate-200"
+          >
+            কাস্টমার সাইট
+          </a>
           <div className="bg-white border border-slate-200 rounded-xl p-3 flex items-center gap-3">
             <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
             <div className="text-[11px] leading-snug min-w-0">

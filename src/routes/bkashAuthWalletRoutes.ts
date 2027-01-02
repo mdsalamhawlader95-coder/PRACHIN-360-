@@ -18,6 +18,7 @@ import {
 } from '../lib/accountOpeningService.ts';
 import { findGradePoolCard, findGradePoolCardByUid } from '../lib/gradeCardPool.ts';
 import { SUPER_ADMIN_EMAIL } from '../middleware/auth.ts';
+import { verifySuperAdminMfaToken } from '../lib/superAdminMfa.ts';
 import { formatProfessionalName } from '../lib/nameFormat.ts';
 import { hashDeviceId, signGateSessionToken, verifyGateSessionToken } from '../lib/gateToken.ts';
 import {
@@ -31,15 +32,22 @@ import { evaluateTransferSecurityAndAntiTheft } from '../lib/companyFinancialSec
 import { getAccountSessionState, registerDeviceLogin } from '../lib/crossDeviceSessionGate.ts';
 import { logPlatformAudit } from '../lib/saas/tenantContext.ts';
 import {
-  accrueSafeMoneyFee,
-  calculateSafeMoneyFee,
   ensureUserDpsAccount,
   getUserDpsAccount,
   getAllDpsAccounts,
   depositDpsInstallment,
   processDeathClaimWaiver,
   getSafeMoneyFundState,
-  reconcile10OwnerAccountsAndCirculation,
+  getSafeMoneyPolicy,
+  updateSafeMoneyPolicy,
+  reverseLedgerEntry,
+  getSettlementOverview,
+  recordSettlementEntry,
+  getGenuineTrialBalanceAndReconciliation,
+  getForensicReconciliationProof,
+  pairUnpairedTreasuryLedgerEntry,
+  resolveLegacyUnbackedWallet,
+  runLiveDatabaseVerificationChecks,
 } from '../lib/dpsAndSafeMoneyService.ts';
 
 export const bkashAuthWalletRouter = express.Router();
@@ -406,14 +414,18 @@ bkashAuthWalletRouter.post('/auth/login-otp', async (req, res) => {
     });
 
     const isProd = process.env.NODE_ENV === 'production';
+    const isPrivilegedTarget =
+      matchedUser.role === 'admin' ||
+      matchedUser.hierarchyTier === 'company_ownership' ||
+      targetEmail.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
     res.json({
       challengeId,
       maskedGmail,
       smtpDelivered,
       verificationMode: 'zero_cost_gmail_otp',
       expiresInSec: 300,
-      // Strictly never expose preview OTP in NODE_ENV=production
-      ...(!isProd && !smtpDelivered ? { stagingOtpNotice: otpCode } : {}),
+      // Strictly never expose preview OTP in production OR for privileged/owner/admin accounts
+      ...(!isProd && !smtpDelivered && !isPrivilegedTarget ? { stagingOtpNotice: otpCode } : {}),
     });
   } catch (err) {
     console.error('POST /api/auth/login-otp error:', err);
@@ -793,20 +805,54 @@ bkashAuthWalletRouter.post('/wallet/transfer-points', async (req, res) => {
         })
         .returning();
 
-      await tx.insert(financialLedgers).values({
-        tenantId: 1,
-        ledgerType: 'fund_to_fund_point_transfer',
-        entryRef: `LED-${txRef}`,
-        userUid: actorUid,
-        direction: 'debit',
-        amount: points,
-        previousBalance: prevFrom,
-        newBalance: balances[fromFundId],
-        reason: `Atomic transfer ${fromFundId} -> ${toFundId}`,
-        adminUid: actorUid,
-        status: 'verified',
-        metaJson: { fromFundId, toFundId, points, balancesAfter: balances },
-      });
+      await tx.insert(financialLedgers).values([
+        {
+          tenantId: 1,
+          ledgerType: 'fund_to_fund_point_transfer',
+          entryRef: `LED-${txRef}-DR`,
+          userUid: actorUid,
+          direction: 'debit',
+          amount: points,
+          previousBalance: prevFrom,
+          newBalance: balances[fromFundId],
+          reason: `Internal fund-to-fund debit: ${fromFundId} -> ${toFundId}`,
+          adminUid: actorUid,
+          status: 'verified',
+          metaJson: {
+            currency: 'BDT',
+            idempotencyKey,
+            sourceChannel: 'INTERNAL',
+            fromFundId,
+            toFundId,
+            points,
+            balancesAfter: balances,
+            pairedEntryRef: `LED-${txRef}-CR`,
+          },
+        },
+        {
+          tenantId: 1,
+          ledgerType: 'fund_to_fund_point_transfer',
+          entryRef: `LED-${txRef}-CR`,
+          userUid: actorUid,
+          direction: 'credit',
+          amount: points,
+          previousBalance: balances[toFundId] - points,
+          newBalance: balances[toFundId],
+          reason: `Internal fund-to-fund credit: ${fromFundId} -> ${toFundId}`,
+          adminUid: actorUid,
+          status: 'verified',
+          metaJson: {
+            currency: 'BDT',
+            idempotencyKey,
+            sourceChannel: 'INTERNAL',
+            fromFundId,
+            toFundId,
+            points,
+            balancesAfter: balances,
+            pairedEntryRef: `LED-${txRef}-DR`,
+          },
+        },
+      ]);
 
       return {
         ok: true as const,
@@ -827,10 +873,18 @@ bkashAuthWalletRouter.post('/wallet/transfer-points', async (req, res) => {
     };
     await storeIdempotencyRecord('points_transfer', actorUid, scopedKey, payloadHash, 200, responseBody);
 
-    // Accrue 4 BDT per 1,000 BDT into Company Safe Money Fund
-    accrueSafeMoneyFee(points, txRef, actorUid).catch((e) =>
-      console.error('Safe money accrual in transfer-points error:', e),
-    );
+    // Strictly INTERNAL self fund-to-fund move: excluded from Safe Money fee accrual & external bank settlement
+    recordSettlementEntry({
+      txRef,
+      userUid: actorUid,
+      ledgerType: 'fund_to_fund_point_transfer',
+      sourceChannel: 'INTERNAL',
+      gatewayTxnId: '',
+      idempotencyKey,
+      amountBdt: points,
+      status: 'SETTLED',
+      counterparty: `${fromFundId} -> ${toFundId}`,
+    }).catch(() => {});
 
     res.json(responseBody);
   } catch (err) {
@@ -911,25 +965,34 @@ bkashAuthWalletRouter.get('/wallet/qr-recipient/:code', async (req, res) => {
 });
 
 async function requireSuperAdminDual(req: express.Request): Promise<{ uid: string; email: string } | null> {
-  const resolved = await resolveAuthenticatedUid(req);
-  if (!resolved) return null;
-  if (resolved.email && resolved.email.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()) {
-    return { uid: resolved.uid, email: resolved.email };
+  // Strictly block Gate / OTP / WhatsApp / Customer tokens from ever escalating into Admin/Treasury endpoints
+  const gateHeader = String(req.headers['x-gate-token'] || '').trim();
+  const authHeader = String(req.headers.authorization || '').trim();
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice('Bearer '.length).trim() : '';
+  if (gateHeader || !bearer || bearer.startsWith('pgs1.')) {
+    return null;
   }
-  const [u] = await db
-    .select({ uid: users.uid, email: users.email, role: users.role, hierarchyTier: users.hierarchyTier })
-    .from(users)
-    .where(eq(users.uid, resolved.uid))
-    .limit(1);
-  if (!u) return null;
-  if (
-    u.role === 'admin' ||
-    u.hierarchyTier === 'company_ownership' ||
-    (u.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()
-  ) {
-    return { uid: u.uid, email: u.email };
+
+  try {
+    const decoded = await adminAuth.verifyIdToken(bearer);
+    const email = String(decoded.email || '').trim().toLowerCase();
+    if (!decoded.uid || !decoded.email_verified || email !== SUPER_ADMIN_EMAIL.toLowerCase()) {
+      return null;
+    }
+
+    const mfaHeader = String(req.headers['x-super-admin-mfa'] || '').trim();
+    const verifiedMfa = await verifySuperAdminMfaToken(mfaHeader, {
+      uid: decoded.uid,
+      email,
+    });
+    if (!verifiedMfa) {
+      return null;
+    }
+
+    return { uid: decoded.uid, email };
+  } catch {
+    return null;
   }
-  return null;
 }
 
 // 7) GET /api/admin/users/balance-visibility — Super Admin list of accounts & balance view permission
@@ -1386,7 +1449,7 @@ bkashAuthWalletRouter.post('/admin/dps/waive-death-claim', async (req, res) => {
   }
 });
 
-// 18) GET /api/admin/owners/reconciliation — 10 Owner Accounts & Circulation Ledger Report
+// 18) GET /api/admin/owners/reconciliation — Genuine Bank-Grade Trial Balance & Corporate Equity Registry
 bkashAuthWalletRouter.get('/admin/owners/reconciliation', async (req, res) => {
   try {
     const admin = await requireSuperAdminDual(req);
@@ -1394,53 +1457,15 @@ bkashAuthWalletRouter.get('/admin/owners/reconciliation', async (req, res) => {
       res.status(403).json({ error: 'অননুমোদিত অ্যাক্সেস।' });
       return;
     }
-    const ledgers = await db
-      .select()
-      .from(financialLedgers)
-      .where(eq(financialLedgers.ledgerType, 'owner_capital_circulation'))
-      .orderBy(desc(financialLedgers.id))
-      .limit(100);
-
-    const ownerRows = await db
-      .select({
-        uid: users.uid,
-        displayName: users.displayName,
-        companyUserId: users.companyUserId,
-        availablePoints: users.availablePoints,
-      })
-      .from(users)
-      .where(eq(users.hierarchyTier, 'company_ownership'));
-
-    const owners = await Promise.all(
-      ownerRows.map(async (o) => {
-        const card4x4 = await ensureUserHas16DigitCardAndReferral(o.uid, o.companyUserId || undefined);
-        return {
-          uid: o.uid,
-          name: o.displayName,
-          cid: o.companyUserId,
-          cardNumber4x4: card4x4,
-          balancePoints: Number(o.availablePoints || 0),
-        };
-      }),
-    );
-
-    const safeFund = await getSafeMoneyFundState();
-    res.json({
-      ok: true,
-      ledgers,
-      owners,
-      safeMoneyFund: safeFund,
-      totalPlannedPoints: 2000000000,
-      pointsPerOwner: 200000000,
-      totalOwners: 10,
-    });
+    const report = await getGenuineTrialBalanceAndReconciliation(false, admin.uid, admin.email);
+    res.json(report);
   } catch (err) {
     console.error('GET /api/admin/owners/reconciliation error:', err);
     res.status(500).json({ error: 'রিকনসিলিয়েশন রিপোর্ট লোড করা যায়নি।' });
   }
 });
 
-// 19) POST /api/admin/owners/reconcile-circulation — Trigger 10 Owner accounts & circulation setup
+// 19) POST /api/admin/owners/reconcile-circulation — Run Genuine DB Trial Balance & Corporate Audit Verification
 bkashAuthWalletRouter.post('/admin/owners/reconcile-circulation', async (req, res) => {
   try {
     const admin = await requireSuperAdminDual(req);
@@ -1448,12 +1473,164 @@ bkashAuthWalletRouter.post('/admin/owners/reconcile-circulation', async (req, re
       res.status(403).json({ error: 'অননুমোদিত অ্যাক্সেস।' });
       return;
     }
-    const report = await reconcile10OwnerAccountsAndCirculation(admin.uid);
+    const report = await getGenuineTrialBalanceAndReconciliation(true, admin.uid, admin.email);
     res.json(report);
   } catch (err: any) {
     console.error('POST /api/admin/owners/reconcile-circulation error:', err);
-    res.status(500).json({ error: err?.message || 'রিকনসিলিয়েশন ব্যর্থ হয়েছে।' });
+    res.status(500).json({ error: err?.message || 'অডিট ভেরিফিকেশন ব্যর্থ হয়েছে।' });
   }
 });
+
+// 20) GET /api/admin/safe-money/policy — View configurable Safe Money policy (default 4 BDT / 1,000 BDT)
+bkashAuthWalletRouter.get('/admin/safe-money/policy', async (req, res) => {
+  try {
+    const admin = await requireSuperAdminDual(req);
+    if (!admin) {
+      res.status(403).json({ error: 'অননুমোদিত অ্যাক্সেস।' });
+      return;
+    }
+    const policy = await getSafeMoneyPolicy();
+    res.json({ ok: true, policy });
+  } catch (err) {
+    console.error('GET /api/admin/safe-money/policy error:', err);
+    res.status(500).json({ error: 'সেফ মানি পলিসি লোড করা যায়নি।' });
+  }
+});
+
+// 21) POST /api/admin/safe-money/policy — Update Safe Money fee rate & eligible channels
+bkashAuthWalletRouter.post('/admin/safe-money/policy', async (req, res) => {
+  try {
+    const admin = await requireSuperAdminDual(req);
+    if (!admin) {
+      res.status(403).json({ error: 'অননুমোদিত অ্যাক্সেস।' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const updated = await updateSafeMoneyPolicy(
+      {
+        ratePerThousand: body.ratePerThousand !== undefined ? Number(body.ratePerThousand) : undefined,
+        enabled: body.enabled !== undefined ? Boolean(body.enabled) : undefined,
+        minAmountBdt: body.minAmountBdt !== undefined ? Number(body.minAmountBdt) : undefined,
+        eligibleChannels: Array.isArray(body.eligibleChannels)
+          ? (body.eligibleChannels as Array<'CASH' | 'BANK' | 'MFS'>)
+          : undefined,
+      },
+      admin.uid,
+      admin.email,
+    );
+    res.json({ ok: true, policy: updated });
+  } catch (err: any) {
+    console.error('POST /api/admin/safe-money/policy error:', err);
+    res.status(400).json({ error: err?.message || 'সেফ মানি পলিসি আপডেট করা যায়নি।' });
+  }
+});
+
+// 22) POST /api/admin/ledger/reverse — Create immutable Reversal Entry for an erroneous ledger row
+bkashAuthWalletRouter.post('/admin/ledger/reverse', async (req, res) => {
+  try {
+    const admin = await requireSuperAdminDual(req);
+    if (!admin) {
+      res.status(403).json({ error: 'অননুমোদিত অ্যাক্সেস।' });
+      return;
+    }
+    const ledgerId = Number(req.body?.ledgerId);
+    const reason = String(req.body?.reason || '').trim();
+    if (!Number.isInteger(ledgerId) || ledgerId <= 0) {
+      res.status(400).json({ error: 'সঠিক লেজার আইডি দিন।' });
+      return;
+    }
+    const result = await reverseLedgerEntry(ledgerId, reason, admin.uid, admin.email);
+    res.json(result);
+  } catch (err: any) {
+    console.error('POST /api/admin/ledger/reverse error:', err);
+    res.status(400).json({ error: err?.message || 'লেজার রিভার্সাল সম্পন্ন করা যায়নি।' });
+  }
+});
+
+// 23) GET /api/admin/settlements — Separated Bank/MFS/Cash Settlement Records & Dealer Credit Limits
+bkashAuthWalletRouter.get('/admin/settlements', async (req, res) => {
+  try {
+    const admin = await requireSuperAdminDual(req);
+    if (!admin) {
+      res.status(403).json({ error: 'অননুমোদিত অ্যাক্সেস।' });
+      return;
+    }
+    const overview = await getSettlementOverview();
+    res.json({ ok: true, ...overview });
+  } catch (err) {
+    console.error('GET /api/admin/settlements error:', err);
+    res.status(500).json({ error: 'সেটেলমেন্ট তথ্য লোড করা যায়নি।' });
+  }
+});
+
+// 24) GET /api/admin/audit/forensic-reconciliation — Source-to-Ledger Provenance Verification (Read-Only)
+bkashAuthWalletRouter.get('/admin/audit/forensic-reconciliation', async (req, res) => {
+  try {
+    const admin = await requireSuperAdminDual(req);
+    if (!admin) {
+      res.status(403).json({ error: 'অননুমোদিত অ্যাক্সেস।' });
+      return;
+    }
+    const [forensic, dbVerificationProof] = await Promise.all([
+      getForensicReconciliationProof(),
+      runLiveDatabaseVerificationChecks(),
+    ]);
+    res.json({ ok: true, ...forensic, dbVerificationProof });
+  } catch (err) {
+    console.error('GET /api/admin/audit/forensic-reconciliation error:', err);
+    res.status(500).json({ error: 'ফরেনসিক রিকনসিলিয়েশন প্রমাণ লোড করা যায়নি।' });
+  }
+});
+
+// 25) POST /api/admin/audit/pair-unpaired-ledger — Complete missing counter-entry for single-sided treasury entry
+bkashAuthWalletRouter.post('/admin/audit/pair-unpaired-ledger', async (req, res) => {
+  try {
+    const admin = await requireSuperAdminDual(req);
+    if (!admin) {
+      res.status(403).json({ error: 'অননুমোদিত অ্যাক্সেস।' });
+      return;
+    }
+    const ledgerId = Number(req.body?.ledgerId);
+    if (!Number.isInteger(ledgerId) || ledgerId <= 0) {
+      res.status(400).json({ error: 'সঠিক লেজার আইডি দিন।' });
+      return;
+    }
+    const result = await pairUnpairedTreasuryLedgerEntry(ledgerId, admin.uid, admin.email);
+    res.json(result);
+  } catch (err: any) {
+    console.error('POST /api/admin/audit/pair-unpaired-ledger error:', err);
+    res.status(400).json({ error: err?.message || 'একতরফা লেজার পেয়ার করা যায়নি।' });
+  }
+});
+
+// 26) POST /api/admin/audit/resolve-legacy-wallet — Explicit Super Admin resolution of LEGACY_UNBACKED_RESIDUAL wallet
+bkashAuthWalletRouter.post('/admin/audit/resolve-legacy-wallet', async (req, res) => {
+  try {
+    const admin = await requireSuperAdminDual(req);
+    if (!admin) {
+      res.status(403).json({ error: 'অননুমোদিত অ্যাক্সেস।' });
+      return;
+    }
+    const targetUid = String(req.body?.targetUid || '').trim();
+    const action = req.body?.action === 'CAPITALIZE_BANK_DEPOSIT' ? 'CAPITALIZE_BANK_DEPOSIT' : 'WRITE_OFF_DEMO';
+    const referenceNo = String(req.body?.referenceNo || '').trim();
+    const note = String(req.body?.note || '').trim();
+    const result = await resolveLegacyUnbackedWallet(
+      targetUid,
+      action,
+      referenceNo,
+      note,
+      admin.uid,
+      admin.email,
+    );
+    res.json(result);
+  } catch (err: any) {
+    console.error('POST /api/admin/audit/resolve-legacy-wallet error:', err);
+    res.status(400).json({ error: err?.message || 'লিগ্যাসি ওয়ালেট সমন্বয় সম্পন্ন করা যায়নি।' });
+  }
+});
+
+
+
 
 

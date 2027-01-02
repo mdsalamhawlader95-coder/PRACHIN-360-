@@ -18,7 +18,10 @@ export const auth = getAuth(app);
 export const googleAuthProvider = new GoogleAuthProvider();
 
 export const signInWithGoogle = () => signInWithPopup(auth, googleAuthProvider);
-export const logOut = () => signOut(auth);
+export const logOut = () => {
+  clearSuperAdminMfaToken();
+  return signOut(auth);
+};
 
 /**
  * Standard email/password registration on primary Firebase Auth instance.
@@ -80,6 +83,19 @@ export async function updateCurrentUserPassword(newPassword: string): Promise<bo
 }
 
 let inMemoryGateToken = '';
+let inMemorySuperAdminMfaToken = '';
+
+export function setInMemorySuperAdminMfaToken(token: string): void {
+  inMemorySuperAdminMfaToken = String(token || '').trim();
+}
+
+export function getSuperAdminMfaToken(): string {
+  return inMemorySuperAdminMfaToken;
+}
+
+export function clearSuperAdminMfaToken(): void {
+  inMemorySuperAdminMfaToken = '';
+}
 
 export function getClientDeviceId(): string {
   try {
@@ -125,6 +141,9 @@ export async function authFetch(input: string, init: RequestInit = {}): Promise<
   if (user) {
     const token = await user.getIdToken();
     headers.set('Authorization', `Bearer ${token}`);
+    if (inMemorySuperAdminMfaToken && !headers.has('X-Super-Admin-Mfa')) {
+      headers.set('X-Super-Admin-Mfa', inMemorySuperAdminMfaToken);
+    }
   } else {
     const gateToken = getSavedGateToken();
     if (!gateToken) {
@@ -146,6 +165,9 @@ export async function optionalAuthFetch(input: string, init: RequestInit = {}): 
   if (user) {
     const token = await user.getIdToken();
     headers.set('Authorization', `Bearer ${token}`);
+    if (inMemorySuperAdminMfaToken && !headers.has('X-Super-Admin-Mfa')) {
+      headers.set('X-Super-Admin-Mfa', inMemorySuperAdminMfaToken);
+    }
   } else {
     const gateToken = getSavedGateToken();
     if (gateToken) {

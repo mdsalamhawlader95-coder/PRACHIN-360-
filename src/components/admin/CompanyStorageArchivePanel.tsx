@@ -375,6 +375,7 @@ export function CompanyStorageArchivePanel() {
   const [pinInput, setPinInput] = useState('');
   const [attempts, setAttempts] = useState(0);
   const [lockedOut, setLockedOut] = useState(false);
+  const [verifyingPin, setVerifyingPin] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [activeDoc, setActiveDoc] = useState<CompanyDoc | null>(null);
@@ -382,25 +383,44 @@ export function CompanyStorageArchivePanel() {
     { time: '2026-12-31 04:30 AM', action: 'System Initialized Company Storage Archive', user: 'Root Owner' },
   ]);
 
-  const handleUnlock = (e: React.FormEvent) => {
+  const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (lockedOut) return;
-    // Default master archive security PIN: 360360
-    if (pinInput === '360360') {
-      setUnlocked(true);
-      setAttempts(0);
-      setAuditLogs((prev) => [
-        { time: new Date().toLocaleString('bn-BD'), action: 'Unlocked Company Storage Archive', user: 'Super Admin' },
-        ...prev,
-      ]);
-    } else {
+    if (lockedOut || verifyingPin) return;
+    const cleaned = pinInput.trim();
+    if (!cleaned) return;
+    setVerifyingPin(true);
+    try {
+      const { optionalAuthFetch } = await import('../../lib/firebase.ts');
+      const isTotp = /^\d{6}$/.test(cleaned);
+      const res = await optionalAuthFetch('/api/platform/super-admin/mfa/verify', {
+        method: 'POST',
+        body: JSON.stringify(isTotp ? { totpCode: cleaned, passcode: cleaned } : { passcode: cleaned }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        setUnlocked(true);
+        setAttempts(0);
+        setAuditLogs((prev) => [
+          { time: new Date().toLocaleString('bn-BD'), action: 'Unlocked Company Storage Archive (MFA Verified)', user: 'Super Admin' },
+          ...prev,
+        ]);
+      } else {
+        const nextAtt = attempts + 1;
+        setAttempts(nextAtt);
+        if (nextAtt >= 3) {
+          setLockedOut(true);
+          setTimeout(() => setLockedOut(false), 30000);
+        }
+        setAuditLogs((prev) => [
+          { time: new Date().toLocaleString('bn-BD'), action: `Failed Archive PIN/MFA attempt (${nextAtt}/3)`, user: 'Unknown' },
+          ...prev,
+        ]);
+      }
+    } catch {
       const nextAtt = attempts + 1;
       setAttempts(nextAtt);
-      if (nextAtt >= 3) {
-        setLockedOut(true);
-        setTimeout(() => setLockedOut(false), 30000); // 30s lockout
-      }
-      alert(`ভুল সিকিউরিটি পিন! অবশিষ্ট চেষ্টা: ${3 - nextAtt}টি।`);
+    } finally {
+      setVerifyingPin(false);
     }
   };
 
@@ -458,7 +478,7 @@ export function CompanyStorageArchivePanel() {
         <div className="space-y-1.5">
           <h2 className="text-xl font-bold text-slate-900">কোম্পানির স্টোরেজ ও জেনারেশনাল আর্কাইভ</h2>
           <p className="text-xs text-slate-600">
-            মেসার্স প্রাচীন কেয়ার লিমিটেডের স্থায়ী ও সুরক্ষিত কোম্পানির আর্কাইভ। প্রবেশ করতে আপনার ব্যক্তিগত সুপার অ্যাডমিন সিকিউরিটি পিন দিন।
+            মেসার্স প্রাচীন কেয়ার লিমিটেডের স্থায়ী ও সুরক্ষিত কোম্পানির আর্কাইভ। প্রবেশ করতে আপনার সার্ভার-যাচাইকৃত সুপার অ্যাডমিন MFA পাসকোড বা ৬-সংখ্যার অথেনটিকেটর কোড দিন।
           </p>
         </div>
 
@@ -469,10 +489,10 @@ export function CompanyStorageArchivePanel() {
               type="password"
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value)}
-              disabled={lockedOut}
-              placeholder="সিকিউরিটি পিন (যেমন: 360360)"
+              disabled={lockedOut || verifyingPin}
+              placeholder="সুপার অ্যাডমিন MFA পাসকোড বা TOTP কোড"
               className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:bg-white focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 outline-none font-mono"
-              maxLength={8}
+              maxLength={64}
             />
           </div>
           {lockedOut ? (
@@ -483,15 +503,16 @@ export function CompanyStorageArchivePanel() {
           ) : (
             <button
               type="submit"
-              className="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm rounded-xl shadow-md transition"
+              disabled={verifyingPin}
+              className="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm rounded-xl shadow-md transition disabled:opacity-60"
             >
-              নিরাপদ প্রবেশ অনুমোদন করুন
+              {verifyingPin ? 'সার্ভারে যাচাই হচ্ছে...' : 'নিরাপদ প্রবেশ অনুমোদন করুন'}
             </button>
           )}
         </form>
 
         <div className="pt-4 border-t border-slate-100 text-[11px] text-slate-500 leading-relaxed">
-          ডেমো সিকিউরিটি পিন: <strong className="font-mono text-slate-800">360360</strong> (বাস্তব উৎপাদনে সুপার অ্যাডমিন ব্যক্তিগত পিন ব্যবহার করবেন)।
+          নিরাপত্তা নীতি: আর্কাইভ পাসকোড সম্পূর্ণ সার্ভার-সাইড MFA দ্বারা যাচাইকৃত। কোনো ডিফল্ট বা হার্ডকোডেড পিন নেই।
         </div>
       </div>
     );

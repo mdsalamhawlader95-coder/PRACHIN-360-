@@ -88,7 +88,9 @@ export function createSecurityMiddleware(deps: SecurityDeps) {
 
     const authorized =
       Boolean(user) &&
-      (user?.role === "super_admin" || user?.role === "admin" || userEmail === boundEmail);
+      user?.role === "super_admin" &&
+      userEmail === boundEmail &&
+      Boolean(user?.mfa_verified);
 
     if (!authorized) {
       await deps.writeAuditLog({

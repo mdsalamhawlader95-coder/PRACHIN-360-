@@ -4,6 +4,7 @@ import { users } from '../db/schema.ts';
 import { financialLedgers } from '../db/platformSchema.ts';
 import { platformAuditLogs } from '../db/saasSchema.ts';
 import { kvGet, kvSet, KV_KEYS } from './kvStore.ts';
+import { verifyMasterSecurityPin } from './superAdminMfa.ts';
 
 export type VerificationLevel = 'tier_0_unverified' | 'tier_1_kyc_basic' | 'tier_2_verified' | 'tier_3_corporate';
 export type RiskLevel = 'low' | 'medium' | 'high' | 'critical';
@@ -870,8 +871,8 @@ export async function verifyEmergencyUnfreezeAuthorization(input: {
     return timingSafeEqual(ha, hb);
   };
 
-  const expectedPin = (process.env.FINANCIAL_SECURITY_PIN || '360360').trim();
-  if (!input.pin || !safeEq(input.pin.trim(), expectedPin)) {
+  const pinValid = input.pin ? await verifyMasterSecurityPin(input.pin.trim()) : false;
+  if (!pinValid) {
     try {
       await db.insert(platformAuditLogs).values({
         actorUid: input.actorUid,

@@ -11,12 +11,9 @@ import {
   EyeOff,
   FileCheck2,
   HeartHandshake,
-  IdCard,
   Landmark,
-  Mail,
-  Phone,
-  PiggyBank,
   RefreshCw,
+  RotateCcw,
   Search,
   Shield,
   ShieldAlert,
@@ -24,10 +21,9 @@ import {
   TrendingUp,
   User,
   Users,
-  Wallet,
   X,
 } from 'lucide-react';
-import { getClientDeviceId, optionalAuthFetch } from '../lib/firebase.ts';
+import { optionalAuthFetch } from '../lib/firebase.ts';
 import { formatProfessionalName } from '../lib/nameFormat.ts';
 
 interface AccountVisibilityRow {
@@ -93,6 +89,8 @@ interface OwnerPartnerData {
   roleTitle: string;
   equitySharePercent: number;
   paidUpCapitalBdt: number;
+  walletBalanceBdt?: number;
+  availablePoints?: number;
   kycStatus: string;
   nidNumberMasked: string;
   settlementBankAccount: {
@@ -105,6 +103,13 @@ interface OwnerPartnerData {
   cardToken: string;
   cardMasked: string;
   status: string;
+}
+
+interface SafeMoneyPolicyInfo {
+  ratePerThousand: number;
+  enabled: boolean;
+  minAmountBdt: number;
+  eligibleChannels: string[];
 }
 
 interface TrialBalanceData {
@@ -134,8 +139,111 @@ interface ReconciliationLedger {
   createdAt: string;
 }
 
+interface ForensicReconciliationProof {
+  generatedAt: string;
+  unpairedLedgerEntries: Array<{
+    id: number;
+    entryRef: string;
+    ledgerType: string;
+    userUid: string;
+    companyUserId: string;
+    direction: string;
+    amountBdt: number;
+    sourceHint: string;
+    destinationHint: string;
+    rootCauseBn: string;
+    createdAt: string;
+  }>;
+  walletBackingProof: {
+    totalCustomerWalletsBdt: number;
+    ledgerBackedTotalBdt: number;
+    unbackedLegacyTotalBdt: number;
+    accounts: Array<{
+      uid: string;
+      companyUserId: string;
+      displayName: string;
+      walletBalanceBdt: number;
+      ledgerNetBdt: number;
+      demoTxCount: number;
+      demoTxDebitBdt: number;
+      unbackedResidualBdt: number;
+      classification: 'LEDGER_BACKED' | 'PARTIALLY_BACKED' | 'LEGACY_UNBACKED_RESIDUAL';
+      provenanceBn: string;
+    }>;
+  };
+  pointsBackingProof: {
+    totalAvailablePoints: number;
+    accounts: Array<{
+      uid: string;
+      companyUserId: string;
+      displayName: string;
+      availablePoints: number;
+      ledgerPointsNet: number;
+      ledgerMatched: boolean;
+      provenanceBn: string;
+    }>;
+  };
+  pendingOrdersProof: {
+    pendingTotalBdt: number;
+    orders: Array<{
+      orderId: number;
+      orderCode: string;
+      userUid: string;
+      productName: string;
+      totalPriceBdt: number;
+      paymentMethod: string;
+      status: string;
+      trackingId: string;
+      ledgerMatchedBdt: number;
+      verificationStatus: 'COD_AWAITING_DELIVERY_COLLECTION' | 'GATEWAY_PENDING' | 'SETTLED_IN_LEDGER';
+      explanationBn: string;
+      createdAt: string;
+    }>;
+  };
+  unlinkedWalletTransactions: {
+    count: number;
+    totalAmountBdt: number;
+    transactions: Array<{
+      id: number;
+      txRef: string;
+      userUid: string;
+      txType: string;
+      direction: string;
+      amountBdt: number;
+      counterparty: string;
+      status: string;
+      createdAt: string;
+    }>;
+  };
+  bankGradeChecklist: {
+    trialBalanceZeroVariance: boolean;
+    allWalletsLedgerBacked: boolean;
+    allPendingOrdersAccountedFor: boolean;
+    zeroSyntheticReserves: boolean;
+    overallBankGradeReady: boolean;
+  };
+}
+
+interface LiveDbVerificationProof {
+  verifiedAt: string;
+  dbEngine: string;
+  ledgerRowCount: number;
+  verifiedDebitSumBdt: number;
+  verifiedCreditSumBdt: number;
+  varianceBdt: number;
+  dbTrialBalanceEqual: boolean;
+  safeMoneyLedgerBalanceBdt: number;
+  safeMoneyUserRowBalanceBdt: number;
+  safeMoneyParityOk: boolean;
+  customerWalletsSumBdt: number;
+  availablePointsSum: number;
+  pendingOrdersCount: number;
+  pendingOrdersSumBdt: number;
+  auditLogCount: number;
+  unpairedLedgerCount: number;
+}
+
 export function BalancePermissionModal({
-  gateToken = '',
   themeColor = '#0b4da2',
   onClose,
 }: {
@@ -168,23 +276,23 @@ export function BalancePermissionModal({
   const [ownersList, setOwnersList] = useState<OwnerPartnerData[]>([]);
   const [trialBalance, setTrialBalance] = useState<TrialBalanceData | null>(null);
   const [reconciliationLedgers, setReconciliationLedgers] = useState<ReconciliationLedger[]>([]);
+  const [safeMoneyPolicy, setSafeMoneyPolicy] = useState<SafeMoneyPolicyInfo | null>(null);
+  const [policyRateInput, setPolicyRateInput] = useState<string>('4');
+  const [policySaving, setPolicySaving] = useState(false);
+  const [reversingLedgerId, setReversingLedgerId] = useState<number | null>(null);
   const [revealedCards, setRevealedCards] = useState<Record<string, boolean>>({});
   const [reconciling, setReconciling] = useState(false);
-
-  const getHeaders = () => {
-    const headers: Record<string, string> = {};
-    if (gateToken) {
-      headers['x-gate-token'] = gateToken;
-      headers['x-device-id'] = getClientDeviceId();
-    }
-    return headers;
-  };
+  const [forensic, setForensic] = useState<ForensicReconciliationProof | null>(null);
+  const [dbProof, setDbProof] = useState<LiveDbVerificationProof | null>(null);
+  const [pairingLedgerId, setPairingLedgerId] = useState<number | null>(null);
+  const [resolvingWalletUid, setResolvingWalletUid] = useState<string>('');
+  const [legacyBankRefInput, setLegacyBankRefInput] = useState<string>('');
 
   const loadList = async () => {
     setLoading(true);
     setError('');
     try {
-      const res = await optionalAuthFetch('/api/admin/users/balance-visibility', { headers: getHeaders() });
+      const res = await optionalAuthFetch('/api/admin/users/balance-visibility');
       const data = await res.json();
       if (!res.ok || !Array.isArray(data?.accounts)) {
         setError(data?.error || 'কাস্টমার অ্যাকাউন্ট তালিকা লোড করা যায়নি।');
@@ -202,7 +310,7 @@ export function BalancePermissionModal({
     setLoading(true);
     setError('');
     try {
-      const res = await optionalAuthFetch('/api/admin/dps/all', { headers: getHeaders() });
+      const res = await optionalAuthFetch('/api/admin/dps/all');
       const data = await res.json();
       if (!res.ok || !data.ok) {
         setError(data?.error || 'ডিপিএস তালিকা লোড করা যায়নি।');
@@ -224,7 +332,7 @@ export function BalancePermissionModal({
     setLoading(true);
     setError('');
     try {
-      const res = await optionalAuthFetch('/api/admin/owners/reconciliation', { headers: getHeaders() });
+      const res = await optionalAuthFetch('/api/admin/owners/reconciliation');
       const data = await res.json();
       if (!res.ok || !data.ok) {
         setError(data?.error || 'রিকনসিলিয়েশন রিপোর্ট লোড করা যায়নি।');
@@ -236,11 +344,83 @@ export function BalancePermissionModal({
         setTrialBalance(data.trialBalance);
         setSafeFundBalance(data.trialBalance.safeMoneyFundBalanceBdt || 0);
       }
+      if (data.safeMoneyPolicy) {
+        setSafeMoneyPolicy(data.safeMoneyPolicy);
+        setPolicyRateInput(String(data.safeMoneyPolicy.ratePerThousand ?? 4));
+      }
       if (Array.isArray(data.recentLedgers)) setReconciliationLedgers(data.recentLedgers);
+      if (data.forensicReconciliation) setForensic(data.forensicReconciliation as ForensicReconciliationProof);
+      if (data.dbVerificationProof) setDbProof(data.dbVerificationProof as LiveDbVerificationProof);
     } catch {
       setError('ট্রেজারি ও অডিট রিপোর্ট লোড করতে ব্যর্থ হয়েছে।');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handlePairUnpairedLedger = async (ledgerId: number) => {
+    setPairingLedgerId(ledgerId);
+    setError('');
+    setMessage('');
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      const res = await optionalAuthFetch('/api/admin/audit/pair-unpaired-ledger', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ ledgerId }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setError(data?.error || 'কাউন্টার-এন্ট্রি যুক্ত করা যায়নি।');
+        return;
+      }
+      setMessage(`লেজার #${ledgerId}-এর বিপরীতে কাউন্টার-ডেবিট (${data.pairedEntryRef}) যুক্ত করে ডেবিট-ক্রেডিট সমতা ফেরানো হয়েছে।`);
+      await loadReconciliation();
+    } catch {
+      setError('সার্ভারে সংযোগ ব্যর্থ হয়েছে।');
+    } finally {
+      setPairingLedgerId(null);
+    }
+  };
+
+  const handleResolveLegacyWallet = async (
+    targetUid: string,
+    action: 'WRITE_OFF_DEMO' | 'CAPITALIZE_BANK_DEPOSIT',
+  ) => {
+    setResolvingWalletUid(targetUid);
+    setError('');
+    setMessage('');
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      const res = await optionalAuthFetch('/api/admin/audit/resolve-legacy-wallet', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          targetUid,
+          action,
+          referenceNo: legacyBankRefInput.trim(),
+          note:
+            action === 'CAPITALIZE_BANK_DEPOSIT'
+              ? 'Verified Bank Capitalization'
+              : 'Legacy Demo Residual Cleanup',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setError(data?.error || 'লিগ্যাসি ওয়ালেট সমন্বয় ব্যর্থ হয়েছে।');
+        return;
+      }
+      setLegacyBankRefInput('');
+      setMessage(
+        action === 'CAPITALIZE_BANK_DEPOSIT'
+          ? `৳${Number(data.amountBdt || 0).toLocaleString('en-US')} ব্যাংক রেফারেন্সের মাধ্যমে লেজার-সমর্থিত করা হয়েছে (${data.entryRef})।`
+          : `৳${Number(data.amountBdt || 0).toLocaleString('en-US')} পুরোনো ডেমো ব্যালেন্স অডিট রাইট-অফ করা হয়েছে (${data.entryRef})।`,
+      );
+      await loadReconciliation();
+    } catch {
+      setError('সার্ভারে সংযোগ ব্যর্থ হয়েছে।');
+    } finally {
+      setResolvingWalletUid('');
     }
   };
 
@@ -261,7 +441,6 @@ export function BalancePermissionModal({
     try {
       const res = await optionalAuthFetch('/api/admin/owners/reconcile-circulation', {
         method: 'POST',
-        headers: getHeaders(),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
@@ -281,13 +460,96 @@ export function BalancePermissionModal({
     setRevealedCards((prev) => ({ ...prev, [uid]: !prev[uid] }));
   };
 
+  const handleSaveSafeMoneyPolicy = async () => {
+    setPolicySaving(true);
+    setError('');
+    setMessage('');
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      const res = await optionalAuthFetch('/api/admin/safe-money/policy', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          ratePerThousand: Number(policyRateInput) || 0,
+          enabled: safeMoneyPolicy ? safeMoneyPolicy.enabled : true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setError(data?.error || 'সেফ মানি পলিসি আপডেট করা যায়নি।');
+        return;
+      }
+      setSafeMoneyPolicy(data.policy);
+      setPolicyRateInput(String(data.policy.ratePerThousand));
+      setMessage(`সেফ মানি ফি হার প্রতি হাজারে ৳${data.policy.ratePerThousand} হিসেবে সংরক্ষিত হয়েছে।`);
+    } catch {
+      setError('সার্ভারে সংযোগ ব্যর্থ হয়েছে।');
+    } finally {
+      setPolicySaving(false);
+    }
+  };
+
+  const handleToggleSafeMoneyEnabled = async () => {
+    if (!safeMoneyPolicy) return;
+    setPolicySaving(true);
+    setError('');
+    setMessage('');
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      const res = await optionalAuthFetch('/api/admin/safe-money/policy', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ enabled: !safeMoneyPolicy.enabled }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setError(data?.error || 'সেফ মানি স্ট্যাটাস পরিবর্তন করা যায়নি।');
+        return;
+      }
+      setSafeMoneyPolicy(data.policy);
+      setMessage(data.policy.enabled ? 'সেফ মানি রিজার্ভ জমা চালু করা হয়েছে।' : 'সেফ মানি রিজার্ভ জমা সাময়িকভাবে বন্ধ করা হয়েছে।');
+    } catch {
+      setError('সার্ভারে সংযোগ ব্যর্থ হয়েছে।');
+    } finally {
+      setPolicySaving(false);
+    }
+  };
+
+  const handleReverseLedger = async (ledger: ReconciliationLedger) => {
+    setReversingLedgerId(ledger.id);
+    setError('');
+    setMessage('');
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      const res = await optionalAuthFetch('/api/admin/ledger/reverse', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          ledgerId: ledger.id,
+          reason: `Super Admin reconciliation adjustment for ${ledger.entryRef}`,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setError(data?.error || 'লেজার রিভার্সাল সম্পন্ন করা যায়নি।');
+        return;
+      }
+      setMessage(`লেজার #${ledger.id} (${ledger.entryRef})-এর বিপরীতে রিভার্সাল এন্ট্রি তৈরি হয়েছে।`);
+      await loadReconciliation();
+    } catch {
+      setError('সার্ভারে সংযোগ ব্যর্থ হয়েছে।');
+    } finally {
+      setReversingLedgerId(null);
+    }
+  };
+
   const handleProcessWaiver = async () => {
     if (!waiverTarget) return;
     setWaiverSubmitting(true);
     setError('');
     setMessage('');
     try {
-      const headers = { ...getHeaders(), 'Content-Type': 'application/json' };
+      const headers = { 'Content-Type': 'application/json' };
       const res = await optionalAuthFetch('/api/admin/dps/waive-death-claim', {
         method: 'POST',
         headers,
@@ -349,7 +611,7 @@ export function BalancePermissionModal({
     setError('');
     setMessage('');
     try {
-      const headers = { ...getHeaders(), 'Content-Type': 'application/json' };
+      const headers = { 'Content-Type': 'application/json' };
       const res = await optionalAuthFetch('/api/admin/users/balance-permission', {
         method: 'POST',
         headers,
@@ -804,6 +1066,21 @@ export function BalancePermissionModal({
                 <span className="font-mono text-slate-500">মুদ্রা: BDT</span>
               </div>
 
+              {/* Variance Alert Banner if Debits != Credits */}
+              {trialBalance && !trialBalance.isBalanced && (
+                <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-300 text-rose-900 text-xs flex items-start gap-2.5">
+                  <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <div className="font-bold">
+                      হিসাব গরমিল সনাক্ত হয়েছে (Variance = ৳{Number(trialBalance.varianceBdt).toFixed(2)} BDT)
+                    </div>
+                    <p className="text-rose-800/90 leading-relaxed">
+                      ডেটাবেজের প্রকৃত ডেবিট (৳{trialBalance.totalDebitsBdt.toLocaleString('en-US')}) এবং ক্রেডিট (৳{trialBalance.totalCreditsBdt.toLocaleString('en-US')}) সমান নয়। কোনো কৃত্রিম ব্যালেন্স দিয়ে এটি ঢেকে দেওয়া হয়নি—নিচের অডিট লেজার থেকে একতরফা এন্ট্রি যাচাই বা রিভার্স (Reverse) করুন।
+                    </p>
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
                   <div className="text-[10px] font-bold text-slate-500 uppercase">মোট ডেবিট (Debits)</div>
@@ -856,8 +1133,53 @@ export function BalancePermissionModal({
                   <div className="text-base sm:text-lg font-black text-purple-900 mt-0.5">
                     ৳{Number(trialBalance?.safeMoneyFundBalanceBdt || 0).toLocaleString('en-US')}
                   </div>
-                  <div className="text-[10px] text-purple-700">হাজারে ৪ টাকা আসল জমা</div>
+                  <div className="text-[10px] text-purple-700">
+                    হাজারে {safeMoneyPolicy?.ratePerThousand ?? 4} টাকা (অভ্যন্তরীণ ট্রান্সফার বাদে)
+                  </div>
                 </div>
+              </div>
+            </div>
+
+            {/* Configurable Safe Money Policy Control */}
+            <div className="p-3.5 rounded-2xl bg-purple-50/70 border border-purple-200 text-xs flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="font-bold text-purple-950">
+                  সেফ মানি ফান্ড নীতিমালা (PC-SAFE-FUND-001)
+                </div>
+                <div className="text-[11px] text-purple-800">
+                  সার্কুলার/নিজস্ব (INTERNAL) ট্রান্সফারে ফি কাটা হয় না • শুধুমাত্র CASH/BANK/MFS সেটেল্ড লেনদেনে প্রযোজ্য
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="text-[11px] font-bold text-purple-900">হার (৳/১০০০):</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={50}
+                  value={policyRateInput}
+                  onChange={(e) => setPolicyRateInput(e.target.value)}
+                  className="w-16 px-2 py-1 rounded-lg border border-purple-300 bg-white text-center font-mono font-bold text-slate-900"
+                />
+                <button
+                  type="button"
+                  disabled={policySaving}
+                  onClick={handleSaveSafeMoneyPolicy}
+                  className="px-2.5 py-1 rounded-lg bg-purple-700 hover:bg-purple-800 text-white font-bold text-[11px] disabled:opacity-50"
+                >
+                  সংরক্ষণ
+                </button>
+                <button
+                  type="button"
+                  disabled={policySaving || !safeMoneyPolicy}
+                  onClick={handleToggleSafeMoneyEnabled}
+                  className={`px-2.5 py-1 rounded-lg font-bold text-[11px] border ${
+                    safeMoneyPolicy?.enabled
+                      ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                      : 'bg-slate-200 text-slate-700 border-slate-300'
+                  }`}
+                >
+                  {safeMoneyPolicy?.enabled ? 'চালু' : 'বন্ধ'}
+                </button>
               </div>
             </div>
 
@@ -867,27 +1189,269 @@ export function BalancePermissionModal({
                 <Coins className="w-4 h-4 text-amber-600" />
                 সেটেলমেন্ট ও লিকুইডিটি পৃথকীকরণ (Settlement Separation):
               </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-2.5 rounded-xl bg-white border border-slate-200">
-                  <span className="text-slate-500 block text-[11px]">প্রকৃত ব্যাংক/MFS জমা (Settled Balance):</span>
+                  <span className="text-slate-500 block text-[11px]">প্রকৃত ব্যাংক/MFS জমা (Settled):</span>
                   <span className="text-sm font-bold text-slate-900">
                     ৳{Number(trialBalance?.bankSettledBalanceBdt || 0).toLocaleString('en-US')}.00 BDT
                   </span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-white border border-slate-200">
-                  <span className="text-slate-500 block text-[11px]">অনিষ্পন্ন লেনদেন (Pending Settlements):</span>
+                  <span className="text-slate-500 block text-[11px]">গ্রাহক ওয়ালেট স্থিতি (User Ledgers):</span>
+                  <span className="text-sm font-bold text-emerald-700">
+                    ৳{Number(trialBalance?.customerWalletsTotalBdt || 0).toLocaleString('en-US')}.00 BDT
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border border-slate-200">
+                  <span className="text-slate-500 block text-[11px]">অনিষ্পন্ন লেনদেন (Pending):</span>
                   <span className="text-sm font-bold text-amber-700">
                     ৳{Number(trialBalance?.pendingSettlementsTotalBdt || 0).toLocaleString('en-US')}.00 BDT
                   </span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-white border border-slate-200">
-                  <span className="text-slate-500 block text-[11px]">ডিলার/পার্টনার ক্রেডিট লিমিট বরাদ্দ:</span>
+                  <span className="text-slate-500 block text-[11px]">ডিলার/পার্টনার ক্রেডিট লিমিট:</span>
                   <span className="text-sm font-bold text-blue-700">
                     ৳{Number(trialBalance?.dealerCreditLimitsTotalBdt || 0).toLocaleString('en-US')}.00 BDT
                   </span>
                 </div>
               </div>
             </div>
+
+            {/* Source-to-Ledger Forensic Provenance Panel (প্রতিটি টাকার উৎস, গন্তব্য ও ক্রস-লেজার ফরেনসিক প্রমাণ) */}
+            {forensic && (
+              <div className="p-4 rounded-2xl bg-slate-900 text-slate-100 border border-slate-700 space-y-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/80 pb-3">
+                  <div>
+                    <h4 className="font-extrabold text-sm text-white flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                      প্রতিটি টাকার উৎস, গন্তব্য ও ক্রস-লেজার ফরেনসিক প্রমাণ (Source-to-Ledger Provenance)
+                    </h4>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      কোনো ব্যালেন্স কৃত্রিমভাবে পরিবর্তন না করে সরাসরি PostgreSQL লেজার, ওয়ালেট ও অর্ডার টেবিল ক্রস-চেক করে প্রাপ্ত বাস্তব অডিট
+                    </p>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                      forensic.bankGradeChecklist.overallBankGradeReady
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                        : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                    }`}
+                  >
+                    {forensic.bankGradeChecklist.overallBankGradeReady
+                      ? 'ব্যাংক-গ্রেড প্রস্তুত (Ready)'
+                      : 'ব্যাংক-গ্রেড অডিট: ঐতিহাসিক গরমিল অনিষ্পন্ন'}
+                  </span>
+                </div>
+
+                {/* Bank-Grade Readiness Checklist */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700">
+                    <div className="text-[10px] text-slate-400">রেওয়ামিল ভেরিয়েন্স (০)</div>
+                    <div className={`font-bold mt-0.5 flex items-center gap-1 ${forensic.bankGradeChecklist.trialBalanceZeroVariance ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      {forensic.bankGradeChecklist.trialBalanceZeroVariance ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertCircle className="w-3.5 h-3.5" />}
+                      {forensic.bankGradeChecklist.trialBalanceZeroVariance ? 'সমতা মিলেছে' : 'অসমতা আছে'}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700">
+                    <div className="text-[10px] text-slate-400">গ্রাহক ওয়ালেট লেজার ব্যাকিং</div>
+                    <div className={`font-bold mt-0.5 flex items-center gap-1 ${forensic.bankGradeChecklist.allWalletsLedgerBacked ? 'text-emerald-400' : 'text-amber-400'}`}>
+                      {forensic.bankGradeChecklist.allWalletsLedgerBacked ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertCircle className="w-3.5 h-3.5" />}
+                      {forensic.bankGradeChecklist.allWalletsLedgerBacked ? '১০০% লেজার-সমর্থিত' : 'লিগ্যাসি ব্যালেন্স আছে'}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700">
+                    <div className="text-[10px] text-slate-400">অনিষ্পন্ন অর্ডার যাচাই</div>
+                    <div className={`font-bold mt-0.5 flex items-center gap-1 ${forensic.bankGradeChecklist.allPendingOrdersAccountedFor ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      {forensic.bankGradeChecklist.allPendingOrdersAccountedFor ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertCircle className="w-3.5 h-3.5" />}
+                      {forensic.bankGradeChecklist.allPendingOrdersAccountedFor ? 'সব অর্ডার হিসাবভুক্ত' : 'অমীমাংসিত অর্ডার'}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700">
+                    <div className="text-[10px] text-slate-400">কৃত্রিম/ডেমো রিজার্ভ</div>
+                    <div className="font-bold mt-0.5 flex items-center gap-1 text-emerald-400">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {forensic.bankGradeChecklist.zeroSyntheticReserves ? '০ (সম্পূর্ণ পরিচ্ছন্ন)' : 'সনাক্ত'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live PostgreSQL Verification Proof Strip */}
+                {dbProof && (
+                  <div className="p-2.5 rounded-xl bg-emerald-950/40 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="font-bold text-emerald-300">
+                      লাইভ PostgreSQL যাচাই: মোট লেজার {dbProof.ledgerRowCount}টি • ডেবিট ৳{dbProof.verifiedDebitSumBdt.toLocaleString('en-US')} / ক্রেডিট ৳{dbProof.verifiedCreditSumBdt.toLocaleString('en-US')} • ভেরিয়েন্স ৳{dbProof.varianceBdt}
+                    </span>
+                    <span className="font-mono text-slate-300">
+                      SafeMoney Parity: {dbProof.safeMoneyParityOk ? 'MATCH' : 'MISMATCH'} • Audit Logs: {dbProof.auditLogCount}
+                    </span>
+                  </div>
+                )}
+
+                {/* 1. Unpaired Ledger Entries (Variance Proof) */}
+                <div className="p-3 rounded-xl bg-slate-800/60 border border-slate-700 space-y-2">
+                  <div className="font-bold text-rose-300 flex items-center justify-between">
+                    <span>১) একতরফা লেজার এন্ট্রি (Variance উৎস প্রমাণ):</span>
+                    <span className="font-mono text-[11px]">{forensic.unpairedLedgerEntries.length} টি এন্ট্রি</span>
+                  </div>
+                  {forensic.unpairedLedgerEntries.length === 0 ? (
+                    <div className="text-[11px] text-emerald-300">কোনো একতরফা লেজার এন্ট্রি নেই — ডেবিট ও ক্রেডিট সম্পূর্ণ সমান (Variance = ৳০)।</div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {forensic.unpairedLedgerEntries.map((u) => (
+                        <div key={u.id} className="p-2.5 rounded-lg bg-slate-950/60 border border-rose-500/30 text-[11px] space-y-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-mono font-bold text-white">
+                              #{u.id} • {u.entryRef} ({u.ledgerType})
+                            </span>
+                            <span className="font-mono font-bold text-rose-300">
+                              {u.direction.toUpperCase()} ৳{u.amountBdt.toLocaleString('en-US')}
+                            </span>
+                          </div>
+                          <div className="text-slate-300">
+                            <strong>উৎস:</strong> {u.sourceHint} → <strong>গন্তব্য:</strong> {u.destinationHint}
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-amber-300">{u.rootCauseBn}</span>
+                            <button
+                              type="button"
+                              disabled={pairingLedgerId === u.id}
+                              onClick={() => void handlePairUnpairedLedger(u.id)}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] disabled:opacity-50"
+                            >
+                              {pairingLedgerId === u.id ? 'যুক্ত হচ্ছে...' : 'কাউন্টার-এন্ট্রি যুক্ত করে সমতা মেলাও'}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. Customer Wallets Provenance (৳11,500) */}
+                <div className="p-3 rounded-xl bg-slate-800/60 border border-slate-700 space-y-2">
+                  <div className="font-bold text-sky-300 flex flex-wrap items-center justify-between gap-2">
+                    <span>২) গ্রাহক ওয়ালেট স্থিতি উৎস (৳{forensic.walletBackingProof.totalCustomerWalletsBdt.toLocaleString('en-US')}):</span>
+                    <span className="font-mono text-[11px]">
+                      লেজার-সমর্থিত: ৳{forensic.walletBackingProof.ledgerBackedTotalBdt.toLocaleString('en-US')} • লিগ্যাসি অসমর্থিত: ৳{forensic.walletBackingProof.unbackedLegacyTotalBdt.toLocaleString('en-US')}
+                    </span>
+                  </div>
+                  {forensic.walletBackingProof.accounts.length === 0 ? (
+                    <div className="text-[11px] text-slate-400">কোনো অ-শূন্য গ্রাহক ওয়ালেট ব্যালেন্স নেই।</div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {forensic.walletBackingProof.accounts.map((a) => (
+                        <div key={a.uid} className="p-2.5 rounded-lg bg-slate-950/60 border border-slate-700 text-[11px] space-y-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold text-white">
+                              {a.companyUserId} — {a.displayName}
+                            </span>
+                            <span className="font-mono text-amber-300 font-bold">
+                              স্থিতি: ৳{a.walletBalanceBdt.toLocaleString('en-US')} (লেজার নেট: ৳{a.ledgerNetBdt.toLocaleString('en-US')})
+                            </span>
+                          </div>
+                          <div className="text-slate-300">{a.provenanceBn}</div>
+                          {a.unbackedResidualBdt > 0 && (
+                            <div className="pt-1 flex flex-wrap items-center gap-2 border-t border-slate-800">
+                              <input
+                                type="text"
+                                placeholder="ব্যাংক রেফারেন্স নং (ব্যাংক জমা হলে)"
+                                value={legacyBankRefInput}
+                                onChange={(e) => setLegacyBankRefInput(e.target.value)}
+                                className="px-2 py-1 rounded bg-slate-900 border border-slate-700 text-white text-[10px] w-48"
+                              />
+                              <button
+                                type="button"
+                                disabled={resolvingWalletUid === a.uid}
+                                onClick={() => void handleResolveLegacyWallet(a.uid, 'CAPITALIZE_BANK_DEPOSIT')}
+                                className="px-2 py-1 rounded bg-sky-700 hover:bg-sky-600 text-white font-bold text-[10px] disabled:opacity-50"
+                              >
+                                ব্যাংক রেফারেন্স দিয়ে সমর্থন করুন
+                              </button>
+                              <button
+                                type="button"
+                                disabled={resolvingWalletUid === a.uid}
+                                onClick={() => void handleResolveLegacyWallet(a.uid, 'WRITE_OFF_DEMO')}
+                                className="px-2 py-1 rounded bg-rose-700 hover:bg-rose-600 text-white font-bold text-[10px] disabled:opacity-50"
+                              >
+                                ডেমো ব্যালেন্স রাইট-অফ করুন
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* 3. Pending Orders Provenance (৳550) */}
+                <div className="p-3 rounded-xl bg-slate-800/60 border border-slate-700 space-y-2">
+                  <div className="font-bold text-amber-300 flex items-center justify-between">
+                    <span>৩) অনিষ্পন্ন অর্ডার হিসাব (৳{forensic.pendingOrdersProof.pendingTotalBdt.toLocaleString('en-US')}):</span>
+                    <span className="font-mono text-[11px]">{forensic.pendingOrdersProof.orders.length} টি অর্ডার</span>
+                  </div>
+                  {forensic.pendingOrdersProof.orders.length === 0 ? (
+                    <div className="text-[11px] text-emerald-300">কোনো অনিষ্পন্ন অর্ডার নেই।</div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {forensic.pendingOrdersProof.orders.map((o) => (
+                        <div key={o.orderId} className="p-2.5 rounded-lg bg-slate-950/60 border border-slate-700 text-[11px] space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-mono font-bold text-white">
+                              #{o.orderId} ({o.orderCode}) • {o.productName}
+                            </span>
+                            <span className="font-mono text-amber-300 font-bold">
+                              ৳{o.totalPriceBdt.toLocaleString('en-US')} • {o.paymentMethod} ({o.status})
+                            </span>
+                          </div>
+                          <div className="text-slate-300">
+                            ট্র্যাকিং: <span className="font-mono">{o.trackingId || '—'}</span> • লেজারে জমা: ৳{o.ledgerMatchedBdt.toLocaleString('en-US')} • {o.explanationBn}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* 4. Points & Unlinked Historical Demo Transactions */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="p-3 rounded-xl bg-slate-800/60 border border-slate-700 space-y-1.5">
+                    <div className="font-bold text-emerald-300">
+                      ৪) পয়েন্ট ব্যালেন্স প্রমাণ ({forensic.pointsBackingProof.totalAvailablePoints.toLocaleString('en-US')} পয়েন্ট):
+                    </div>
+                    {forensic.pointsBackingProof.accounts.map((p) => (
+                      <div key={p.uid} className="p-2 rounded-lg bg-slate-950/60 border border-slate-700 text-[11px]">
+                        <div className="flex justify-between font-bold text-white">
+                          <span>{p.companyUserId} ({p.displayName})</span>
+                          <span className="font-mono">{p.availablePoints} pts</span>
+                        </div>
+                        <div className="text-slate-400 mt-0.5">{p.provenanceBn}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-800/60 border border-slate-700 space-y-1.5">
+                    <div className="font-bold text-purple-300">
+                      ৫) লেজার-বহির্ভূত পুরোনো লেনদেন ({forensic.unlinkedWalletTransactions.count} টি • ৳{forensic.unlinkedWalletTransactions.totalAmountBdt.toLocaleString('en-US')}):
+                    </div>
+                    {forensic.unlinkedWalletTransactions.transactions.length === 0 ? (
+                      <div className="text-[11px] text-emerald-300">সব ওয়ালেট লেনদেন ডাবল-এন্ট্রি লেজারের সাথে যুক্ত।</div>
+                    ) : (
+                      forensic.unlinkedWalletTransactions.transactions.map((t) => (
+                        <div key={t.id} className="p-2 rounded-lg bg-slate-950/60 border border-slate-700 text-[11px]">
+                          <div className="flex justify-between font-mono text-white">
+                            <span>#{t.id} {t.txRef}</span>
+                            <span>৳{t.amountBdt.toLocaleString('en-US')}</span>
+                          </div>
+                          <div className="text-slate-400">
+                            {t.txType} • {t.counterparty} • {t.status}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* 10 Owners/Partners Corporate Registry */}
             <div className="space-y-2">
@@ -1008,17 +1572,35 @@ export function BalancePermissionModal({
                           রেফারেন্স: {l.entryRef} • {formatDate(l.createdAt)}
                         </div>
                       </div>
-                      <div className="text-right">
-                        <span
-                          className={`font-mono font-bold text-sm ${
-                            l.direction === 'credit' ? 'text-emerald-700' : 'text-slate-900'
-                          }`}
-                        >
-                          {l.direction === 'credit' ? '+' : '-'}৳{Number(l.amount).toLocaleString('en-US')}
-                        </span>
-                        <div className="text-[10px] text-slate-500 font-mono">
-                          পূর্ব: ৳{Number(l.previousBalance).toLocaleString('en-US')} → বর্তমান: ৳{Number(l.newBalance).toLocaleString('en-US')}
+                      <div className="flex items-center gap-3">
+                        <div className="text-right">
+                          <span
+                            className={`font-mono font-bold text-sm ${
+                              l.direction === 'credit' ? 'text-emerald-700' : 'text-slate-900'
+                            }`}
+                          >
+                            {l.direction === 'credit' ? '+' : '-'}৳{Number(l.amount).toLocaleString('en-US')}
+                          </span>
+                          <div className="text-[10px] text-slate-500 font-mono">
+                            পূর্ব: ৳{Number(l.previousBalance).toLocaleString('en-US')} → বর্তমান: ৳{Number(l.newBalance).toLocaleString('en-US')}
+                          </div>
                         </div>
+                        {l.status === 'reversed' ? (
+                          <span className="px-2 py-1 rounded-lg bg-slate-100 text-slate-500 text-[10px] font-bold">
+                            Reversed
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={reversingLedgerId === l.id}
+                            onClick={() => void handleReverseLedger(l)}
+                            className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold inline-flex items-center gap-1 disabled:opacity-50"
+                            title="এই এন্ট্রির বিপরীতে রিভার্সাল এন্ট্রি তৈরি করুন"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            {reversingLedgerId === l.id ? '...' : 'Reverse'}
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}
